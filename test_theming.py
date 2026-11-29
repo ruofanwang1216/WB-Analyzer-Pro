@@ -108,7 +108,7 @@ class ThemingTests(unittest.TestCase):
     def test_analyze_lives_in_each_image_toolbar(self) -> None:
         window = self._make_window()
         window.show()
-        window._on_densitometry_mode()
+        window._on_figure_generation_clicked()
         for panel in window._image_panels:
             self.assertFalse(panel.analyze_btn.isHidden())
             self.assertIs(panel.analyze_btn.defaultAction(), window._act_analyze)

@@ -183,7 +183,7 @@ class _VideoSurface(QWidget):
 class VideoTutorialWindow(QDialog):
     """Plays the quick-start video; clicking a step in it jumps there."""
 
-    practiceRequested = Signal()
+    exampleRequested = Signal()
 
     def __init__(self, parent=None, *, language: str = "en") -> None:
         super().__init__(parent)
@@ -233,10 +233,10 @@ class VideoTutorialWindow(QDialog):
         self._mute_btn.setFixedWidth(40)
         self._mute_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         bar.addWidget(self._mute_btn)
-        self._practice_btn = QPushButton()
-        self._practice_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._practice_btn.clicked.connect(self._on_practice)
-        bar.addWidget(self._practice_btn)
+        self._example_btn = QPushButton()
+        self._example_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._example_btn.clicked.connect(self._on_example)
+        bar.addWidget(self._example_btn)
         root.addSpacing(8)
         root.addLayout(bar)
 
@@ -291,9 +291,9 @@ class VideoTutorialWindow(QDialog):
     def set_language(self, language: str) -> None:
         self._language = language
         self.setWindowTitle(tr("User Tutorial", language))
-        self._practice_btn.setText(tr("Hands-on practice", language))
-        self._practice_btn.setToolTip(
-            tr("Close the video and practise step by step with two built-in images.", language)
+        self._example_btn.setText(tr("Open example blot", language))
+        self._example_btn.setToolTip(
+            tr("Close the video and open the built-in example blot to try it yourself.", language)
         )
         self._play_btn.setToolTip(tr("Play / Pause", language))
         self._mute_btn.setToolTip(tr("Mute / Unmute", language))
@@ -319,9 +319,9 @@ class VideoTutorialWindow(QDialog):
             self._player.play()
 
     # ── internals ───────────────────────────────────────────────────────────
-    def _on_practice(self) -> None:
+    def _on_example(self) -> None:
         self.close()
-        self.practiceRequested.emit()
+        self.exampleRequested.emit()
 
     def _toggle_mute(self) -> None:
         self._audio.setMuted(not self._audio.isMuted())

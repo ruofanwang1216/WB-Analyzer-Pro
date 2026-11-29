@@ -97,7 +97,6 @@ USER_BLOT_FILES_DIR: Path = blot_files_dir()
 class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMixin, TemplateLibraryMixin, QWidget):
     """Container for the WB Plot Figure Generation mode."""
 
-    workflowEvent = Signal(str)
 
     # The workflow panel needs enough room for the two-column detection and
     # template controls without clipping.  It remains substantially narrower
@@ -132,8 +131,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._canvas_undo_queued = False
         self._roi_fill_mode = "auto"
         self._auto_fit_review_pending = False
-        self._tutorial_mode = False
-        self._tutorial_saved_roi_fill_mode: str | None = None
         self._language = language if language in {LANG_EN, LANG_ZH_CN} else LANG_EN
         self._current_step = 1
 
@@ -183,26 +180,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._context_controls_widget = widget
         if widget is not None:
             self._sidebar_layout.insertWidget(1, widget)
-
-    def set_tutorial_mode(self, enabled: bool) -> None:
-        """Enable tutorial-only dialog defaults without changing normal defaults."""
-        enabled = bool(enabled)
-        if enabled and not self._tutorial_mode:
-            self._tutorial_saved_roi_fill_mode = self._roi_fill_mode
-            # The tutorial demonstrates an exact user-drawn crop. Manual mode
-            # preserves that ROI instead of replacing it with Auto-Fit's much
-            # tighter band-only crop, which can make bands look oversized.
-            self._manual_detect_radio.setChecked(True)
-            self._roi_fill_mode = "manual"
-        elif not enabled and self._tutorial_mode:
-            restore = self._tutorial_saved_roi_fill_mode or "auto"
-            if restore == "manual":
-                self._manual_detect_radio.setChecked(True)
-            else:
-                self._auto_detect_radio.setChecked(True)
-            self._roi_fill_mode = restore
-            self._tutorial_saved_roi_fill_mode = None
-        self._tutorial_mode = enabled
 
     def set_language(self, language: str) -> None:
         """Refresh the WB image-layout workspace without touching project data."""
@@ -462,7 +439,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._step_scroll.ensureWidgetVisible(self._step_pages[number - 1], 0, 12)
 
     def reveal_widget(self, widget: QWidget | None) -> None:
-        """Scroll to the stage that holds a control (used by the tutorial)."""
+        """Scroll to the stage that holds a control."""
         if widget is None:
             return
         for index, section in enumerate(self._step_pages, start=1):
@@ -628,12 +605,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
-        panels_default = 1 if self._tutorial_mode else self._panels_spin.value()
-        blots_default = 2 if self._tutorial_mode else self._blots_spin.value()
-        lanes_default = 3 if self._tutorial_mode else self._lanes_spin.value()
-        panels_spin = self._make_structure_spin(1, 15, panels_default)
-        blots_spin = self._make_structure_spin(1, 15, blots_default)
-        lanes_spin = self._make_structure_spin(2, 12, lanes_default)
+        panels_spin = self._make_structure_spin(1, 15, self._panels_spin.value())
+        blots_spin = self._make_structure_spin(1, 15, self._blots_spin.value())
+        lanes_spin = self._make_structure_spin(2, 12, self._lanes_spin.value())
         panels_spin.setObjectName("frameTemplatePanelsSpin")
         blots_spin.setObjectName("frameTemplateBlotsSpin")
         lanes_spin.setObjectName("frameTemplateLanesSpin")
@@ -677,17 +651,12 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         outer.addWidget(buttons)
 
         self._retranslate_widget_tree(dialog)
-        if self._tutorial_mode:
-            self.workflowEvent.emit("frame_template_dialog_opened")
         dialog_result = dialog.exec()
         if dialog_result == QDialog.DialogCode.Accepted:
             self._panels_spin.setValue(panels_spin.value())
             self._blots_spin.setValue(blots_spin.value())
             self._lanes_spin.setValue(lanes_spin.value())
             self._on_apply_structure()
-            self.workflowEvent.emit("frame_template_applied")
-        elif self._tutorial_mode:
-            self.workflowEvent.emit("frame_template_dialog_cancelled")
 
     def _current_condition_targets(self) -> list[tuple[int, int]]:
         if self._project is None:
@@ -714,22 +683,16 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             targets,
             self._project,
             self._language,
-            self._tutorial_mode,
             preview_factory=_ConditionPreviewWidget,
             make_spin=self._make_structure_spin,
             request_custom_ranges=self._request_custom_lane_ranges,
             retranslate=self._retranslate_widget_tree,
         )
-        if self._tutorial_mode:
-            self.workflowEvent.emit("condition_template_dialog_opened")
         result = controller.exec()
         if result is None:
-            if self._tutorial_mode:
-                self.workflowEvent.emit("condition_template_dialog_cancelled")
             return
 
         self._apply_condition_templates_to_panels(result)
-        self.workflowEvent.emit("condition_template_applied")
 
     @staticmethod
     def _even_lane_group_ranges(
@@ -1398,8 +1361,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if self._current_step == 1:
             # Picking a frame is the start of filling it.
             self.go_to_step(2)
-        if self._tutorial_mode:
-            self.workflowEvent.emit("blot_frame_selected")
 
     def _on_canvas_blot_selection_cleared(self) -> None:
         self._active_slot_ref = None
@@ -1437,8 +1398,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             if self._auto_fit_overlay_handler is not None:
                 self._auto_fit_overlay_handler(None)
             applied = self._apply_manual_roi_to_selected_slot()
-        if applied:
-            self.workflowEvent.emit("blot_roi_applied")
         return applied
 
     def _apply_manual_roi_to_selected_slot(self) -> bool:

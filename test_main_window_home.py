@@ -112,7 +112,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         window.resize(1200, 800)
         window.show()
         self._app.processEvents()
-        window._on_densitometry_mode()
+        window._on_figure_generation_clicked()
 
         self.assertIs(window._main_splitter.widget(0), window._files_panel)
         self.assertIs(window._main_splitter.widget(1), window._workspace_splitter)
@@ -155,7 +155,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         self._app.processEvents()
         self.assertEqual(window._files_panel.width(), rail)  # Home
 
-        window._on_densitometry_mode()
+        window._on_figure_generation_clicked()
         self._app.processEvents()
         self.assertGreater(window._files_panel.width(), rail)
         self.assertFalse(window._param_panel_host.isHidden())
@@ -167,7 +167,7 @@ class MainWindowHomePageTests(unittest.TestCase):
 
     def test_tool_switches_preserve_sidebar_state(self) -> None:
         window = self._make_window()
-        window._on_densitometry_mode()
+        window._on_figure_generation_clicked()
         self.assertFalse(window._files_panel_collapsed)
 
         window._set_files_panel_collapsed(True)
@@ -178,7 +178,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertTrue(window._files_panel_collapsed)
 
         window._set_files_panel_collapsed(False)
-        window._on_densitometry_mode()
+        window._on_figure_generation_clicked()
         self.assertFalse(window._files_panel_collapsed)
         self.assertFalse(window._param_panel_host.isHidden())
 

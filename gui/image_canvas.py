@@ -586,15 +586,6 @@ class ImageCanvas(QGraphicsView):
         self._moving_fixed_roi = False
         self._fixed_roi_move_offset = QPointF()
         self._wb_plot_roi_only = False
-        self._tutorial_hint_item: QGraphicsRectItem | None = None
-        self._tutorial_cursor_item: QGraphicsPathItem | None = None
-        self._tutorial_hint_rect: QRectF | None = None
-        self._tutorial_cursor_progress = 0.0
-        self._tutorial_cursor_timer = QTimer(self)
-        self._tutorial_cursor_timer.setInterval(32)
-        self._tutorial_cursor_timer.timeout.connect(
-            self._advance_tutorial_roi_cursor
-        )
 
         # High-quality rendering for both shapes and pixmaps
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -620,7 +611,6 @@ class ImageCanvas(QGraphicsView):
         return ImageTransformParams(inverted=True)
 
     def _reset_image_state(self) -> None:
-        self.clear_tutorial_roi_hint()
         self._scene.clear()
         self._pixmap_item = None
         self._pixmap_original_size = None
@@ -1196,97 +1186,6 @@ class ImageCanvas(QGraphicsView):
             return None
         rect = self._pixmap_item.sceneBoundingRect()
         return QSizeF(rect.width(), rect.height())
-
-    def show_tutorial_roi_hint(self, rect: QRectF) -> None:
-        """Show a visual-only suggested ROI and a looping drag gesture."""
-        self.clear_tutorial_roi_hint()
-        if self._pixmap_item is None:
-            return
-        image_rect = self._pixmap_item.sceneBoundingRect()
-        hint = QRectF(rect).intersected(image_rect)
-        if hint.width() <= 4 or hint.height() <= 4:
-            return
-
-        hint_pen = QPen(QColor(222, 139, 0, 235), 3.0, Qt.PenStyle.DashLine)
-        hint_pen.setDashPattern([6.0, 4.0])
-        hint_pen.setCosmetic(True)
-        self._tutorial_hint_item = self._scene.addRect(
-            QRectF(hint.topLeft(), QSizeF(1.0, 1.0)),
-            hint_pen,
-            QBrush(QColor(255, 188, 45, 48)),
-        )
-        self._tutorial_hint_item.setZValue(1000)
-        self._tutorial_hint_item.setAcceptedMouseButtons(
-            Qt.MouseButton.NoButton
-        )
-
-        cursor_path = QPainterPath()
-        cursor_path.moveTo(0.0, 0.0)
-        cursor_path.lineTo(0.0, 25.0)
-        cursor_path.lineTo(6.5, 18.5)
-        cursor_path.lineTo(12.5, 31.0)
-        cursor_path.lineTo(17.5, 28.5)
-        cursor_path.lineTo(11.5, 16.5)
-        cursor_path.lineTo(21.0, 16.5)
-        cursor_path.closeSubpath()
-        self._tutorial_cursor_item = self._scene.addPath(
-            cursor_path,
-            QPen(QColor("#8A5600"), 2.0),
-            QBrush(QColor(255, 250, 235, 245)),
-        )
-        self._tutorial_cursor_item.setZValue(1002)
-        self._tutorial_cursor_item.setFlag(
-            QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations,
-            True,
-        )
-        self._tutorial_cursor_item.setAcceptedMouseButtons(
-            Qt.MouseButton.NoButton
-        )
-        self._tutorial_hint_rect = hint
-        self._tutorial_cursor_progress = 0.0
-        self._tutorial_cursor_timer.start()
-        self._advance_tutorial_roi_cursor()
-
-    def clear_tutorial_roi_hint(self) -> None:
-        self._tutorial_cursor_timer.stop()
-        for item in (
-            self._tutorial_hint_item,
-            self._tutorial_cursor_item,
-        ):
-            if item is not None and item.scene() is self._scene:
-                self._scene.removeItem(item)
-        self._tutorial_hint_item = None
-        self._tutorial_cursor_item = None
-        self._tutorial_hint_rect = None
-        self._tutorial_cursor_progress = 0.0
-
-    def _advance_tutorial_roi_cursor(self) -> None:
-        rect = self._tutorial_hint_rect
-        hint_item = self._tutorial_hint_item
-        cursor = self._tutorial_cursor_item
-        if rect is None or hint_item is None or cursor is None:
-            self._tutorial_cursor_timer.stop()
-            return
-        # Reproduce the real interaction: the ROI itself grows with the mouse.
-        # No cursor trail is drawn because the actual canvas does not show one.
-        self._tutorial_cursor_progress = (
-            self._tutorial_cursor_progress + 0.018
-        ) % 1.42
-        cycle = self._tutorial_cursor_progress
-        moving = cycle <= 1.0
-        cursor.setVisible(moving)
-        if not moving:
-            hint_item.setRect(rect)
-            return
-        eased = cycle * cycle * (3.0 - 2.0 * cycle)
-        start = rect.topLeft()
-        end = rect.bottomRight()
-        point = QPointF(
-            start.x() + (end.x() - start.x()) * eased,
-            start.y() + (end.y() - start.y()) * eased,
-        )
-        cursor.setPos(point)
-        hint_item.setRect(QRectF(start, point).normalized())
 
     def set_fixed_roi_mode(self, enabled: bool) -> bool:
         """Enable fixed-size main ROI placement for WB Plot cropping.

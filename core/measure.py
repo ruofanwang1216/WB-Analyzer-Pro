@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from core.image_transform import image_array_to_raw_luminance
+from core.image_transform import image_array_to_raw_luminance, saturation_ceiling
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -137,6 +137,7 @@ def quantify_roi(raw_image: np.ndarray, raw_roi_geometry: Any) -> dict[str, int 
             "Max": 0,
             "IntDen": 0.0,
             "RawIntDen": 0,
+            "Saturated": 0,
         }
     values = selected.astype(np.float64, copy=False)
     area = int(selected.size)
@@ -155,7 +156,20 @@ def quantify_roi(raw_image: np.ndarray, raw_roi_geometry: Any) -> dict[str, int 
         "Max": _reported_scalar(np.max(selected)),
         "IntDen": round(total, 3),
         "RawIntDen": raw_total,
+        "Saturated": saturated_pixel_count(selected),
     }
+
+
+def saturated_pixel_count(selected: np.ndarray) -> int:
+    """Pixels sitting at the detector ceiling inside one ROI.
+
+    Only raw 16-bit data can be "saturated"; 8-bit pictures are display-ready
+    exports whose white is not a measurement limit.  A band with saturated
+    pixels is clipped, so its volume is an underestimate.
+    """
+    if selected.size == 0 or selected.dtype.kind != "u" or selected.dtype.itemsize != 2:
+        return 0
+    return int(np.count_nonzero(selected >= saturation_ceiling(selected)))
 
 
 # ── Local background (auto-detected band boxes) ───────────────────────────────

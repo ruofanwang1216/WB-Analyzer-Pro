@@ -54,7 +54,6 @@ from gui.results_panel import ResultsPanel
 from gui.redesign_styles import restyle_param_panel
 from gui.status_messages import LocalizedStatusBar
 from gui.theme import install_combo_popup_fix
-from gui.tutorial import TutorialController, TutorialModeDialog
 from utils.logger import get_logger
 from utils.persistence import AppPersistence
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr
@@ -286,7 +285,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
                 min(saved_files_width[0], self._files_panel_max_width),
             )
         self._build_ui()
-        self._tutorial_controller = TutorialController(self)
         self._video_tutorial_window = None
         self._apply_persisted_ui_preferences()
         self._connect_signals()
@@ -1002,7 +1000,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._figure_preview_placeholder.setText(tr("Generated figure preview will appear here.", language))
         self._wb_plot_placeholder.setText(tr("WB Plot Figure Generation will appear here.", language))
         self._refresh_language_targets(language)
-        self._tutorial_controller.refresh_language()
 
         self._files_toggle_btn.setToolTip(tr(
             "Expand Uploaded Files panel"
@@ -1095,133 +1092,79 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
 
             if self._video_tutorial_window is None:
                 window = VideoTutorialWindow(self, language=self._language)
-                window.practiceRequested.connect(self._show_tutorial_selector)
+                window.exampleRequested.connect(self._load_example_blots)
                 self._video_tutorial_window = window
             self._video_tutorial_window.start()
         except Exception:
-            # Never leave the button dead: without the video player, go to
-            # the hands-on practice instead and say why.
+            # Never leave the button dead: without the video player, open the
+            # example blot instead and say why.
             log.exception("The tutorial video could not be opened")
             self._video_tutorial_window = None
+            self._load_example_blots()
             self._status_bar.showMessage(
                 tr(
-                    "The tutorial video could not be opened on this computer. Opening the hands-on practice instead.",
+                    "The tutorial video could not be opened on this computer. The example blot was opened instead.",
                     self._language,
                 ),
                 8000,
             )
-            self._show_tutorial_selector()
-
-    def _show_tutorial_selector(self) -> None:
-        chooser = TutorialModeDialog(self, language=self._language)
-        if chooser.exec() != QDialog.DialogCode.Accepted:
-            return
-        if chooser.selection is not None:
-            self._tutorial_controller.start(chooser.selection)
 
     @staticmethod
-    def _tutorial_asset_paths() -> dict[str, Path]:
+    def _example_blot_paths() -> list[Path]:
+        """The bundled example: a target protein blot and its loading control."""
         if getattr(sys, "frozen", False):
             root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
         else:
             root = Path(__file__).resolve().parents[1]
-        tutorial_dir = root / "assets" / "tutorial"
-        return {
-            "loading": tutorial_dir / "tutorial_loading_control.tif",
-            "target": tutorial_dir / "tutorial_target_protein.tif",
-        }
+        example_dir = root / "assets" / "tutorial"
+        return [
+            example_dir / "tutorial_target_protein.tif",
+            example_dir / "tutorial_loading_control.tif",
+        ]
 
-    def _select_tutorial_image(self, role: str) -> bool:
-        path = self._tutorial_asset_paths().get(role)
-        if path is None:
-            return False
-        resolved = path.expanduser().resolve()
-        for index, state in enumerate(self._slot_states):
-            current = state.get("path")
-            if current and Path(current).expanduser().resolve() == resolved:
-                self._set_active_slot_from_interaction(index)
-                return True
-        return False
-
-    def _load_tutorial_images(self) -> bool:
-        """Load bundled examples without changing the normal Import workflow."""
-        assets = self._tutorial_asset_paths()
-        missing_files = [path for path in assets.values() if not path.is_file()]
-        if missing_files:
+    def _load_example_blots(self) -> bool:
+        """Open the bundled example blots in the Quantify workspace."""
+        paths = self._example_blot_paths()
+        if any(not path.is_file() for path in paths):
             QMessageBox.critical(
                 self,
-                tr("Tutorial Images Missing", self._language),
+                tr("Example Blot Missing", self._language),
                 tr(
-                    "The built-in tutorial images could not be found. Please reinstall the application.",
+                    "The built-in example blot could not be found. Please reinstall the application.",
                     self._language,
                 ),
             )
             return False
-
         loaded_paths = {
             str(Path(state["path"]).expanduser().resolve())
             for state in self._slot_states
             if state.get("path")
         }
-        required_new_slots = sum(
-            str(path.resolve()) not in loaded_paths for path in assets.values()
-        )
-        if required_new_slots > self._available_image_slot_count():
+        new_paths = [path for path in paths if str(path.resolve()) not in loaded_paths]
+        if len(new_paths) > self._available_image_slot_count():
             QMessageBox.information(
                 self,
-                tr("Tutorial Needs Two Image Windows", self._language),
+                tr("Not Enough Free Image Windows", self._language),
                 tr(
-                    "The tutorial needs two free image windows. Remove enough currently open images, then click Import Images again.",
+                    "The example needs two free image windows. Remove an open image first.",
                     self._language,
                 ),
             )
             return False
-
-        ordered_paths = [assets["loading"], assets["target"]]
-        self._complete_upload(
-            results=[],
-            selected_paths=ordered_paths,
-            direct_tiffs=ordered_paths,
-            unsupported=[],
-        )
-        tutorial_paths = {str(path.resolve()) for path in ordered_paths}
-        now_loaded = {
-            str(Path(state["path"]).expanduser().resolve())
-            for state in self._slot_states
-            if state.get("path")
-        }
-        if not tutorial_paths.issubset(now_loaded):
-            return False
-        self._select_tutorial_image("loading")
+        if self._home_mode_active or self._is_wb_plot_workspace_active():
+            self._on_figure_generation_clicked()
+        if new_paths:
+            self._complete_upload(
+                results=[],
+                selected_paths=new_paths,
+                direct_tiffs=new_paths,
+                unsupported=[],
+            )
         self._status_bar.showMessage(
-            tr(
-                "Loaded the built-in Loading Control and Target Protein tutorial images.",
-                self._language,
-            ),
+            tr("Opened the example blot: a target protein and its loading control.", self._language),
             5000,
         )
         return True
-
-    def _tutorial_images_ready(self) -> bool:
-        """Return whether both bundled tutorial canvases have quantitative data."""
-        required = {
-            str(path.expanduser().resolve())
-            for path in self._tutorial_asset_paths().values()
-        }
-        ready: set[str] = set()
-        for index, state in enumerate(self._slot_states):
-            current = state.get("path")
-            if not current:
-                continue
-            resolved = str(Path(current).expanduser().resolve())
-            canvas = self._image_panels[index].canvas
-            if (
-                resolved in required
-                and not canvas.is_loading()
-                and canvas.has_image_transform_source()
-            ):
-                ready.add(resolved)
-        return ready == required
 
     def _toggle_files_panel(self) -> None:
         self._set_files_panel_collapsed(not self._files_panel_collapsed)
@@ -1277,7 +1220,7 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
 
     @property
     def _analyze_toolbar_btn(self) -> QToolButton:
-        """The Analyze button of the active image (used by the tutorial)."""
+        """The Analyze button of the active image."""
         index = self._active_slot_index
         if index is None or not (0 <= index < len(self._image_panels)):
             index = 0
@@ -1303,94 +1246,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._set_workspace_focus_target("image")
         self._sync_workspace_tabs()
         self._status_bar.clearMessage()
-
-    def _restore_initial_home_after_tutorial(self) -> None:
-        """Discard tutorial artifacts and reproduce the fresh-launch Home UI."""
-        self._active_slot_index = None
-        self._image_path = None
-        self._lane_rects.clear()
-        self._band_roi = None
-        self._auto_detections = []
-        for index, panel in enumerate(self._image_panels):
-            self._slot_states[index] = {
-                "path": None,
-                "selected": False,
-                "lane_rects": [],
-                "band_roi": None,
-                "auto_detections": [],
-                "image_operation_history": [],
-            }
-            self._reset_canvas_widget(panel.canvas)
-            panel.set_filename("")
-        self.canvas = self._image_panels[0].canvas
-        self._refresh_image_panel_layout()
-        self._converted_documents.clear()
-        self._refresh_uploaded_files_list()
-        self.results_panel.clear()
-
-        if self._embedded_column_table is not None:
-            self._embedded_column_table.set_figure_preview_host(None)
-            self._embedded_column_table.deleteLater()
-        self._embedded_column_table = None
-        self._figure_windows.clear()
-        self._clear_container_layout(self._figure_table_host)
-        self._clear_container_layout(self._figure_preview_host)
-        self._figure_table_placeholder = QLabel(
-            tr("Figure Generation table will appear here.", self._language)
-        )
-        self._figure_table_placeholder.setStyleSheet(
-            f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px;"
-        )
-        self._figure_table_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._figure_table_host_layout.addWidget(self._figure_table_placeholder)
-        self._figure_preview_placeholder = QLabel(
-            tr("Generated figure preview will appear here.", self._language)
-        )
-        self._figure_preview_placeholder.setStyleSheet(
-            f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px;"
-        )
-        self._figure_preview_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._figure_preview_host_layout.addWidget(self._figure_preview_placeholder)
-
-        if self._figure_mode_window is not None:
-            self._figure_mode_window.set_context_controls_widget(None)
-            self._figure_mode_window.setParent(None)
-            self._figure_mode_window.deleteLater()
-        self._figure_mode_window = None
-        self._clear_container_layout(self._wb_plot_workspace_host)
-        self._wb_plot_placeholder = QLabel(
-            tr("WB Plot Figure Generation will appear here.", self._language)
-        )
-        self._wb_plot_placeholder.setStyleSheet(
-            f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px;"
-        )
-        self._wb_plot_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._wb_plot_workspace_layout.addWidget(self._wb_plot_placeholder)
-
-        self._show_home_page()
-        self._status_bar.clearMessage()
-
-    def _on_densitometry_mode(self) -> None:
-        """Open the analysis-first view of the existing densitometry workspace."""
-        self._home_mode_active = False
-        self._mode_container.setCurrentWidget(self._main_splitter)
-        self._set_import_toolbar_visible(True)
-        if self._figure_mode_window is not None:
-            self._figure_mode_window.set_context_controls_widget(None)
-        self._figure_workspace.setVisible(False)
-        self._restore_param_panel()
-        self._results_dock.setVisible(True)
-        self._set_analyze_toolbar_visible(True)
-        self._act_analyze.setEnabled(
-            self._band_roi is not None or self._quant_auto_active()
-        )
-        self._workspace_toolbar_action.setVisible(True)
-        self._set_workspace_focus_target("image")
-        self._sync_workspace_tabs()
-        self._status_bar.showMessage(
-            tr("Opened Densitometry workspace.", self._language),
-            3000,
-        )
 
     def _show_figure_workspace(self, page: str = "densitometry") -> None:
         self._figure_workspace.setVisible(True)
@@ -1475,14 +1330,8 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         table_window.setParent(self)
         table_window.set_figure_preview_host(self._figure_preview_host)
         table_window.panelFocusRequested.connect(self._on_workspace_panel_focus_requested)
-        table_window.activeTargetRowChanged.connect(
-            self._tutorial_controller.notify_table_row_selected
-        )
-        table_window.tutorialEvent.connect(
-            self._tutorial_controller.notify_column_table_event
-        )
         self._embedded_column_table = table_window
-        # Results flow straight into the table and chart (also in the tutorial).
+        # Results flow straight into the table and chart.
         table_window.set_auto_figure_enabled(True)
         table_window.set_language(self._language)
         self._figure_windows = [table_window]
@@ -1503,18 +1352,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._apply_layout_sizes()
         self._sync_workspace_tabs()
 
-        tutorial_direct_column = (
-            self._tutorial_controller.active
-            and self._tutorial_controller.mode == "densitometry"
-            and self._tutorial_controller.current_step_key == "create_column_table"
-        )
-        if tutorial_direct_column and self._embedded_column_table is not None:
-            # The lesson starts from its own 3 × 2 table, not the user's.
-            self._embedded_column_table.set_figure_preview_host(None)
-            self._embedded_column_table.deleteLater()
-            self._embedded_column_table = None
-            self._figure_windows.clear()
-
         if self._embedded_column_table is not None:
             self._set_workspace_focus_target("image")
             self._status_bar.showMessage(
@@ -1523,30 +1360,9 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             )
             return
 
+        # The table simply appears with a sensible default; its size is
+        # edited in place above the table.
         samples, replicates = 3, 3
-        if tutorial_direct_column:
-            # The tutorial still walks through the setup dialog step by step.
-            setup = ColumnSetupDialog(self, default_samples=3, default_replicates=2)
-            setup.set_language(self._language)
-            self._tutorial_controller.notify_column_setup_opened()
-            if setup.exec() != QDialog.DialogCode.Accepted:
-                self._tutorial_controller.notify_column_setup_cancelled()
-                return
-            setup_values = setup.get_input()
-            if setup_values.samples <= 0 or setup_values.replicates <= 0:
-                QMessageBox.warning(
-                    self,
-                    tr("Invalid Input", self._language),
-                    tr(
-                        "Number of samples and replicates must be positive integers.",
-                        self._language,
-                    ),
-                )
-                return
-            samples, replicates = setup_values.samples, setup_values.replicates
-
-        # Outside the tutorial the table simply appears with a sensible
-        # default; its size is edited in place above the table.
         table_window = ColumnTableWindow(
             samples=samples,
             replicates=replicates,
@@ -1560,7 +1376,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             tr("Opened Densitometry workspace.", self._language),
             4000,
         )
-        self._tutorial_controller.notify_column_table_ready()
 
     def _loaded_slot_indices(self) -> list[int]:
         return [idx for idx, state in enumerate(self._slot_states) if state["path"]]
@@ -1876,12 +1691,10 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
     def _on_roi_changed_for_slot(self, slot_index: int, roi: QRectF) -> None:
         self._set_active_slot_from_interaction(slot_index)
         self._on_roi_changed(roi)
-        self._tutorial_controller.notify_roi_changed()
 
     def _on_band_roi_changed_for_slot(self, slot_index: int, band_roi: QRectF) -> None:
         self._set_active_slot_from_interaction(slot_index)
         self._on_band_roi_changed(band_roi)
-        self._tutorial_controller.notify_band_roi_changed()
 
     def _on_auto_rois_changed_for_slot(self, slot_index: int, detections: list[dict]) -> None:
         self._set_active_slot_from_interaction(slot_index)
@@ -2146,9 +1959,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._figure_mode_window.set_fixed_roi_cancel_handler(self._on_cancel_fixed_wb_plot_roi)
             self._figure_mode_window.set_fixed_roi_size_selected_handler(self._on_select_fixed_wb_plot_roi_size)
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
-            self._figure_mode_window.workflowEvent.connect(
-                self._tutorial_controller.notify_wb_event
-            )
             self._wb_plot_workspace_layout.addWidget(self._figure_mode_window, 1)
         # Always resynchronise on entry. This covers both a workspace created
         # after the language changed and an existing workspace shown again.
@@ -2436,7 +2246,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             f"Autofilled {inserted_count} value(s) into {target_desc}.",
             4000,
         )
-        self._tutorial_controller.notify_autofill_completed()
 
     # ── Actions ────────────────────────────────────────────────────────────────
 
@@ -2838,7 +2647,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             )
             self._auto_fill_table_from_results(df)
             log.info("Analysis complete: %s rows measured in-memory", len(df))
-            self._tutorial_controller.notify_analysis_started()
 
         except Exception as e:
             QMessageBox.critical(self, "Result Error", f"Failed to compile results:\n{e}")
@@ -2954,20 +2762,20 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         ]
 
     def dragEnterEvent(self, event) -> None:  # type: ignore[override]
-        if self._droppable_paths(event) and not self._tutorial_controller.active:
+        if self._droppable_paths(event):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dragMoveEvent(self, event) -> None:  # type: ignore[override]
-        if self._droppable_paths(event) and not self._tutorial_controller.active:
+        if self._droppable_paths(event):
             event.acceptProposedAction()
         else:
             event.ignore()
 
     def dropEvent(self, event) -> None:  # type: ignore[override]
         paths = self._droppable_paths(event)
-        if not paths or self._tutorial_controller.active:
+        if not paths:
             event.ignore()
             return
         event.acceptProposedAction()

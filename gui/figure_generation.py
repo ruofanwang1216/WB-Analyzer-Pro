@@ -1888,7 +1888,6 @@ class ColumnTableWindow(QMainWindow):
     """Editable Prism-style column table window."""
     panelFocusRequested = Signal(str)
     activeTargetRowChanged = Signal(int)
-    tutorialEvent = Signal(str)
     _ROWS_PER_REPLICATE = 3
 
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
@@ -2713,7 +2712,6 @@ class ColumnTableWindow(QMainWindow):
         if self._negative_btn is not None:
             self._negative_btn.setText("Click a Group Header…")
         self._set_hint("Negative control mode: click one group header at the top.")
-        self.tutorialEvent.emit("negative_control_requested")
 
     def _on_group_header_clicked(self, group_index: int) -> None:
         self.panelFocusRequested.emit("table")
@@ -2731,7 +2729,6 @@ class ColumnTableWindow(QMainWindow):
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
             self._set_hint(f"Negative control selected: {self._group_names[group_index]}")
-            self.tutorialEvent.emit("negative_control_selected")
             if self._auto_figure_enabled:
                 self.auto_generate_figure()
 
@@ -3294,7 +3291,6 @@ class ColumnTableWindow(QMainWindow):
             # Geometry is only reliable after the new preview has entered the
             # layout, so fit on the next event-loop turn.
             QTimer.singleShot(0, self.fit_figure_preview)
-            self.tutorialEvent.emit("figure_generated")
             return True
 
         if silent:
@@ -3319,5 +3315,4 @@ class ColumnTableWindow(QMainWindow):
         dialog.show()
         dialog.raise_()
         dialog.activateWindow()
-        self.tutorialEvent.emit("figure_generated")
         return True

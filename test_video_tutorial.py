@@ -88,13 +88,13 @@ def test_packaged_app_keeps_what_the_video_player_needs():
     assert '"PySide6.QtMultimedia"' in spec
 
 
-def test_a_broken_video_player_falls_back_to_hands_on_practice(monkeypatch):
+def test_a_broken_video_player_opens_the_example_blot_instead(monkeypatch):
     _app()
     from gui.main_window import MainWindow
 
     window = MainWindow()
     opened = []
-    monkeypatch.setattr(window, "_show_tutorial_selector", lambda: opened.append(True))
+    monkeypatch.setattr(window, "_load_example_blots", lambda: opened.append(True))
 
     def broken(*_args, **_kwargs):
         raise ImportError("could not import module 'PySide6.QtNetwork'")

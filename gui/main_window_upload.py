@@ -216,20 +216,6 @@ class UploadMixin:
             "memory-mapped" if self._image_panels[slot_index].canvas.is_memory_mapped() else "decoded",
             image_path,
         )
-        if (
-            self._tutorial_controller.active
-            and self._tutorial_controller.current_step_key == "import_images"
-            and self._tutorial_images_ready()
-        ):
-            self._select_tutorial_image("loading")
-            self._status_bar.showMessage(
-                tr(
-                    "Loaded the built-in Loading Control and Target Protein tutorial images.",
-                    self._language,
-                ),
-                5000,
-            )
-            self._tutorial_controller.notify_images_imported()
 
     def _on_image_load_failed_for_slot(
         self,
@@ -264,8 +250,6 @@ class UploadMixin:
         QMessageBox.critical(self, "Image Load Error", message)
 
     def _upload_files(self) -> None:
-        if self._tutorial_controller.handle_import_request():
-            return
         if self._upload_thread is not None and self._upload_thread.isRunning():
             self._status_bar.showMessage(
                 tr("An upload is already in progress — please wait.", self._language)
@@ -496,11 +480,7 @@ class UploadMixin:
                     seen_display_tiffs.add(key)
                     selected_display_tiffs.append(candidate)
 
-        if (
-            selected_display_tiffs
-            and self._home_mode_active
-            and not self._tutorial_controller.active
-        ):
+        if selected_display_tiffs and self._home_mode_active:
             # Importing from Home goes straight to the Quantify workspace so
             # the lane settings and Analyze are on screen without a detour.
             self._on_figure_generation_clicked()

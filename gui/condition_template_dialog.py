@@ -309,7 +309,6 @@ class ConditionTemplateDialogController:
         targets: list[tuple[int, int]],
         project: FigureProject,
         language: str,
-        tutorial_mode: bool,
         *,
         preview_factory: Callable[[QWidget], "ConditionPreviewWidget"],
         make_spin: Callable[[int, int, int], QSpinBox],
@@ -323,7 +322,6 @@ class ConditionTemplateDialogController:
         self.targets = list(targets)
         self._project = project
         self._language = language
-        self._tutorial_mode = tutorial_mode
         self._preview_factory = preview_factory
         self._make_spin = make_spin
         self._request_custom_ranges = request_custom_ranges
@@ -1197,8 +1195,6 @@ class ConditionTemplateDialogController:
         self.outer.addLayout(button_row)
         cancel_btn.clicked.connect(self.dialog.reject)
         create_btn.clicked.connect(self.dialog.accept)
-        if self._tutorial_mode:
-            self.create_level()
         self.set_rows_mode(False)
         self.set_groups_mode(False)
         self._retranslate(self.dialog)
