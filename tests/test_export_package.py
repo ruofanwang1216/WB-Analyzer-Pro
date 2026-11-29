@@ -166,7 +166,7 @@ class ExportPackageTests(FlowCase):
 
     def test_package_adds_the_blot_figure_once_one_exists(self) -> None:
         window = self._named_window()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         self._pump(0.3)
         window._figure_mode_window._on_use_measured_bands()
         self._pump(0.5)
@@ -178,6 +178,52 @@ class ExportPackageTests(FlowCase):
             self.assertEqual(skipped, [])
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             self.assertEqual([crop["label"] for crop in record["figure_crops"]], ["pERK", "GAPDH"])
+
+    def test_measured_bands_become_labelled_strips_with_lane_names(self) -> None:
+        window = self._named_window()
+        table = window._embedded_column_table
+        names = ["Ctrl", "A", "B", "C", "D", "E"]
+        table._group_names[:] = names
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+
+        figure._measured_btn.click()
+        self._pump(0.5)
+
+        panel = figure._project.panels[0]
+        self.assertEqual([slot.label for slot in panel.blot_slots], ["pERK", "GAPDH"])
+        rows = self._rows(window)
+        for slot, row in zip(panel.blot_slots, rows):
+            crop = slot.bounding_box
+            xs = [m["box_x"] for m in row.measurements]
+            ys = [m["box_y"] for m in row.measurements]
+            # The strip is one continuous crop round the measured boxes.
+            self.assertLessEqual(crop.x, min(xs))
+            self.assertGreaterEqual(crop.x + crop.w, max(xs) + row.measurements[0]["box_width"])
+            self.assertLessEqual(crop.y, min(ys))
+            self.assertEqual(slot.lane_count, 6)
+            # Lane names sit over the measured lanes.
+            centres = [lane.x_offset + lane.width / 2 for lane in slot.lane_rois]
+            expected = [
+                (m["box_x"] + m["box_width"] / 2 - crop.x) / crop.w for m in row.measurements
+            ]
+            for centre, wanted in zip(centres, expected):
+                self.assertAlmostEqual(centre, wanted, places=3)
+        # Both strips of one image share their left and right edges.
+        first, second = (slot.bounding_box for slot in panel.blot_slots)
+        self.assertEqual((first.x, first.w), (second.x, second.w))
+        self.assertEqual(panel.condition_table.rows[0][1:], names)
+
+    def test_use_measured_bands_without_rows_explains_what_to_do(self) -> None:
+        window = self._open()
+        window._open_layout_workspace()
+        self._pump(0.2)
+        with patch("gui.localization.QMessageBox.information") as information:
+            window._figure_mode_window._measured_btn.click()
+
+        information.assert_called_once()
+        self.assertIn("Quantify & Plot", information.call_args.args[2])
 
     def test_each_export_gets_its_own_folder(self) -> None:
         window = self._named_window()

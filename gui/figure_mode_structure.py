@@ -76,7 +76,7 @@ class FigureStructureMixin:
                 self._canvas.restore_state_snapshot(canvas_state, repopulate_scene=False)
             elif overlay_data:
                 self._canvas._restore_overlay_from_data(overlay_data)
-            self._rebuild_step4()
+            self._rebuild_fill_step()
             self._recompute_and_refresh()
             return True
 
@@ -98,7 +98,7 @@ class FigureStructureMixin:
             )
         self._project.global_layout.show_condition_table = table_style != "none"
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh()
         return True
 
@@ -129,7 +129,7 @@ class FigureStructureMixin:
                 old_panel_count,
                 n_panels,
             )
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.fit_frame_content_to_view()
 

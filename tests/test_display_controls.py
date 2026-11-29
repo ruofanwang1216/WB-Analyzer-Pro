@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 from PySide6.QtWidgets import QApplication
 
-sys.path.insert(0, str(Path(__file__).parent / "vendor" / "wb_tiff_exporter"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "vendor" / "wb_tiff_exporter"))
 
 from scn_parser import _DisplayTransform, _display_settings_description  # noqa: E402
 from tiff_writer import build_grayscale16_tiff  # noqa: E402

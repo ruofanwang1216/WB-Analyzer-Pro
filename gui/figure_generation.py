@@ -352,10 +352,6 @@ class FigureControlDialog(QDialog):
     def _emit_changed(self) -> None:
         self.styleChanged.emit()
 
-    @staticmethod
-    def _copy_color(value: QColor) -> QColor:
-        return QColor(value)
-
     def _apply_defaults(self) -> None:
         _copy_style_config_into(self._cfg, FigureStyleConfig())
 
@@ -1084,10 +1080,6 @@ class _PrismBarPlotWidget(QWidget):
                 values.extend(float(v) for v in vals)
         return [v for v in values if math.isfinite(v)]
 
-    def _resolve_y_range(self, _peak_values: list[float] | None = None) -> tuple[float, float]:
-        y_min, y_max, _interval = self._resolve_axis()
-        return y_min, y_max
-
     def _resolve_axis(self) -> tuple[float, float, float]:
         cfg = self._style_config
         values = self._data_values()
@@ -1137,25 +1129,6 @@ class _PrismBarPlotWidget(QWidget):
                 text = text[1:]
             labels.append(text)
         return labels
-
-    @staticmethod
-    def _axis_max(values: list[float]) -> float:
-        if not values:
-            return 1.0
-        peak = max(values)
-        if peak <= 0:
-            return 1.0
-        magnitude = 10 ** math.floor(math.log10(peak))
-        scaled = peak / magnitude
-        if scaled <= 1:
-            nice = 1
-        elif scaled <= 2:
-            nice = 2
-        elif scaled <= 5:
-            nice = 5
-        else:
-            nice = 10
-        return nice * magnitude
 
     @staticmethod
     def _pen_style(name: str) -> Qt.PenStyle:

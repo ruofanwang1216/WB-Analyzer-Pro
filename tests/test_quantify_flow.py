@@ -53,7 +53,7 @@ class FlowCase(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         window.resize(1300, 850)
         window.show()
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         paths = []
         for index, image in enumerate(images, start=1):
             path = str(Path(folder.name) / f"blot{index}.tif")
@@ -148,13 +148,13 @@ class QuantifyFlowTests(FlowCase):
         path = str(Path(folder.name) / "blot.tif")
         Image.fromarray(self._one_row_blot()).save(path)
         window.show()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         window._slot_states[0]["path"] = path
         window._image_panels[0].canvas.load_image_blocking(path)
         window._refresh_image_panel_layout()
         self.assertFalse(window._quant_session.has_rows())
 
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
 
         self.assertEqual(len(self._rows(window)), 1)
         self.assertEqual(len(window.canvas._auto_band_items), 6)
@@ -481,7 +481,7 @@ class QuantifyFlowTests(FlowCase):
     def test_auto_fit_detection_finds_the_bands_inside_a_region(self) -> None:
         window = self._open(self._one_row_blot())
 
-        found = window._wb_plot_lane_fit_detections(QRectF(10, 10, 240, 70), 6)
+        found = window._layout_auto_fit_detections(QRectF(10, 10, 240, 70), 6)
 
         self.assertIsNotNone(found)
         detections, metadata = found
@@ -490,8 +490,8 @@ class QuantifyFlowTests(FlowCase):
         centres = [lane["bands"][0]["band_rect"].center().x() for lane in detections]
         for got, want in zip(centres, CENTRES):
             self.assertLess(abs(got - want), 4.0)
-        self.assertIsNone(window._wb_plot_lane_fit_detections(QRectF(10, 10, 240, 70), None))
-        self.assertIsNone(window._wb_plot_lane_fit_detections(None, 6))
+        self.assertIsNone(window._layout_auto_fit_detections(QRectF(10, 10, 240, 70), None))
+        self.assertIsNone(window._layout_auto_fit_detections(None, 6))
 
 
 if __name__ == "__main__":

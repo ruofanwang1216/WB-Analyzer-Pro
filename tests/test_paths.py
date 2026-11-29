@@ -206,7 +206,7 @@ class SavedBlotFileMigrationTests(_FakeHome):
 
 class SingleVersionSourceTests(unittest.TestCase):
     def test_build_files_do_not_hardcode_the_version(self) -> None:
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parent.parent
         for name in ("pyinstaller.spec", "installer.iss"):
             text = (root / name).read_text(encoding="utf-8")
             self.assertNotIn(VERSION, text, name)

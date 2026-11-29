@@ -10,12 +10,13 @@ from PIL import Image
 from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, QSize, QSizeF, QTimer, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QKeyEvent, QPainter, QPen, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFrame, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsSceneMouseEvent, QGroupBox,
+    QApplication, QComboBox, QFrame, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsSceneMouseEvent, QGroupBox,
     QLabel, QPushButton, QRadioButton, QSpinBox, QToolButton, QInputDialog,
 )
 
 import core.template_engine as template_module
 import gui.figure_mode_window as figure_mode_module
+from core.condition_template import even_lane_group_ranges
 from core.figure_project import ImageBBox, LaneROI, SourceRef
 from core.layout_engine import (
     LayoutEngine,
@@ -1486,8 +1487,8 @@ class FigureModeStructureTests(unittest.TestCase):
     def test_sidebar_uses_two_step_workflow_and_compact_template_browser(self) -> None:
         window = FigureModeWindow()
 
-        self.assertEqual(window._grp1.title_text(), "Step 1: Choose Layout")
-        self.assertEqual(window._grp4.title_text(), "Step 2: Fill Blot Frames")
+        self.assertEqual(window._layout_group.title_text(), "Step 1: Choose Layout")
+        self.assertEqual(window._fill_group.title_text(), "Step 2: Fill Blot Frames")
         self.assertEqual(window._SIDEBAR_WIDTH, 248)
         self.assertEqual(window._step_panel.width(), 248)
         self.assertTrue(window._auto_detect_radio.isChecked())
@@ -1495,9 +1496,9 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(window._auto_fit_v_margin.value(), 4)
         self.assertEqual(window._auto_fit_h_margin.singleStep(), 1)
         self.assertEqual(window._auto_fit_v_margin.singleStep(), 1)
-        self.assertEqual(window._grp5.title_text(), "Saved Blot Files")
-        self.assertEqual(window._grp5._step_badge.text(), "3")
-        self.assertEqual(window._grp6._step_badge.text(), "4")
+        self.assertEqual(window._saved_blots_group.title_text(), "Saved Blot Files")
+        self.assertEqual(window._saved_blots_group._step_badge.text(), "3")
+        self.assertEqual(window._export_group._step_badge.text(), "4")
 
         # All three stages are stacked on one screen in the right panel.
         sections = window._step_pages
@@ -1509,10 +1510,10 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(
             [badge.text() for badge in window._step_badges], ["1", "2", "3"]
         )
-        self.assertTrue(sections[0].isAncestorOf(window._grp1))
+        self.assertTrue(sections[0].isAncestorOf(window._layout_group))
         self.assertTrue(sections[0].isAncestorOf(window._saved_blot_files_btn))
-        self.assertTrue(sections[1].isAncestorOf(window._grp4))
-        self.assertTrue(sections[2].isAncestorOf(window._grp6))
+        self.assertTrue(sections[1].isAncestorOf(window._fill_group))
+        self.assertTrue(sections[2].isAncestorOf(window._export_group))
         self.assertTrue(sections[2].isAncestorOf(window._save_panel))
         self.assertFalse(any(section.isHidden() for section in sections))
         # No paging controls are left.
@@ -1525,19 +1526,22 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertFalse(window._step_panel.isAncestorOf(window._bold_btn))
         self.assertTrue(window._annotation_panel.isAncestorOf(window._bold_btn))
         self.assertEqual(window.current_step(), 1)
-        self.assertFalse(window._grp4.isHidden())
-        self.assertFalse(window._grp4._expanded)
+        self.assertFalse(window._fill_group.isHidden())
+        self.assertFalse(window._fill_group._expanded)
 
         self.assertIsNotNone(window._panels_spin)
         self.assertIsNotNone(window._template_list)
         self.assertIsNotNone(window._blot_file_list)
         button_texts = [
-            button.text() for button in window._grp1.findChildren(QPushButton)
+            button.text() for button in window._layout_group.findChildren(QPushButton)
         ]
-        # Step 1: two full-width buttons, then three small ones in a row.
+        # Step 1: the one-click figure first, then the manual ways to build one.
         self.assertEqual(
             button_texts,
-            ["New Blot Frames", "Add Conditions", "Saved Templates", "+ Frame", "Saved Blots"],
+            [
+                "Use Measured Bands", "New Blot Frames", "Add Conditions",
+                "Saved Templates", "+ Frame", "Saved Blots",
+            ],
         )
         self.assertNotIn("Apply Template", button_texts)
         self.assertNotIn("Apply Structure", button_texts)
@@ -1569,61 +1573,62 @@ class FigureModeStructureTests(unittest.TestCase):
             {window._export_pdf_btn.styleSheet()},
         )
         self.assertNotIn("Or create a new layout", [
-            label.text() for label in window._grp1.findChildren(QLabel)
+            label.text() for label in window._layout_group.findChildren(QLabel)
         ])
         self.assertTrue(window._template_list.isHidden())
-        self.assertEqual(window._grp1.findChildren(QGroupBox), [])
+        self.assertEqual(window._layout_group.findChildren(QGroupBox), [])
         # No numbered rail, nested cards or helper sentences.
         visible_labels = [
-            label.text() for label in window._grp1.findChildren(QLabel)
-            if label is not window._grp1._title_label
-            and label is not window._grp1._step_badge
+            label.text() for label in window._layout_group.findChildren(QLabel)
+            if label is not window._layout_group._title_label
+            and label is not window._layout_group._step_badge
         ]
         self.assertEqual(visible_labels, [])
         self.assertEqual(
             [
-                frame.objectName() for frame in window._grp1.findChildren(QFrame)
+                frame.objectName() for frame in window._layout_group.findChildren(QFrame)
                 if frame.objectName().startswith("step1")
             ],
             [],
         )
         create_frame = next(
-            button for button in window._grp1.findChildren(QPushButton)
+            button for button in window._layout_group.findChildren(QPushButton)
             if button.text() == "New Blot Frames"
         )
         add_extra = next(
-            button for button in window._grp1.findChildren(QPushButton)
+            button for button in window._layout_group.findChildren(QPushButton)
             if button.text() == "+ Frame"
         )
         self.assertEqual(create_frame.height(), 36)
         self.assertEqual(window._saved_templates_btn.height(), 30)
         self.assertEqual(add_extra.height(), 30)
-        # The first two buttons span the row; the two saved libraries share
+        # The first three buttons span the row; the two saved libraries share
         # the next one; + Frame has the last.
         conditions = next(
-            button for button in window._grp1.findChildren(QPushButton)
+            button for button in window._layout_group.findChildren(QPushButton)
             if button.text() == "Add Conditions"
         )
         grid = create_frame.parentWidget().layout()
-        self.assertEqual(grid.getItemPosition(grid.indexOf(create_frame)), (0, 0, 1, 2))
-        self.assertEqual(grid.getItemPosition(grid.indexOf(conditions)), (1, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(window._measured_btn)), (0, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(create_frame)), (1, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(conditions)), (2, 0, 1, 2))
         self.assertEqual(
             [
                 grid.getItemPosition(grid.indexOf(button))[:2]
                 for button in (window._saved_templates_btn, window._saved_blot_files_btn)
             ],
-            [(2, 0), (2, 1)],
+            [(3, 0), (3, 1)],
         )
-        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (3, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (4, 0, 1, 2))
         self.assertEqual(create_frame.objectName(), "step1PrimaryButton")
         self.assertEqual(add_extra.objectName(), "step1TextButton")
         create_condition = next(
-            button for button in window._grp1.findChildren(QPushButton)
+            button for button in window._layout_group.findChildren(QPushButton)
             if button.text() == "Add Conditions"
         )
         self.assertEqual(create_condition.objectName(), "step1SecondaryButton")
         self.assertLessEqual(
-            window._grp1.minimumSizeHint().width(),
+            window._layout_group.minimumSizeHint().width(),
             window._SIDEBAR_WIDTH,
         )
 
@@ -1639,7 +1644,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertTrue(window._auto_fit_alignment.isHidden())
         self.assertEqual(window._auto_fit_alignment.currentData(), "auto")
         # The how-to sits behind a "?" next to the Fill heading, not as text.
-        fill_labels = [label.text() for label in window._grp4.findChildren(QLabel)]
+        fill_labels = [label.text() for label in window._fill_group.findChildren(QLabel)]
         self.assertNotIn("select then hit Enter/Return", fill_labels)
         self.assertNotIn("Detection", fill_labels)
         self.assertTrue(window._step_desc_lbl.isHidden())
@@ -1806,15 +1811,15 @@ class FigureModeStructureTests(unittest.TestCase):
 
     def test_even_lane_group_ranges_cover_all_lanes(self) -> None:
         self.assertEqual(
-            FigureModeWindow._even_lane_group_ranges(6, 0),
+            even_lane_group_ranges(6, 0),
             [],
         )
         self.assertEqual(
-            FigureModeWindow._even_lane_group_ranges(6, 2),
+            even_lane_group_ranges(6, 2),
             [(1, 3), (4, 6)],
         )
         self.assertEqual(
-            FigureModeWindow._even_lane_group_ranges(7, 3),
+            even_lane_group_ranges(7, 3),
             [(1, 3), (4, 5), (6, 7)],
         )
 
@@ -1854,12 +1859,8 @@ class FigureModeStructureTests(unittest.TestCase):
         window = FigureModeWindow()
         window._project = TemplateEngine.build_project("normal_wb", 1, 2, 6)
 
-        window._apply_condition_template(
-            attach_current=True,
-            target_panel_idx=0,
-            lane_count=6,
-            condition_rows=3,
-            group_ranges=[(1, 3), (4, 6)],
+        window._apply_condition_templates_to_panels(
+            [(0, 6, 3, [(1, 3), (4, 6)])]
         )
 
         table = window._project.panels[0].condition_table
@@ -1893,22 +1894,6 @@ class FigureModeStructureTests(unittest.TestCase):
                 line.y_pt,
                 title.y_pt + title.h_pt - 1.0,
             )
-
-    def test_condition_template_cannot_create_an_independent_panel(self) -> None:
-        window = FigureModeWindow()
-        window._project = TemplateEngine.build_project("normal_wb", 1, 2, 6)
-        original_panel_count = len(window._project.panels)
-
-        window._apply_condition_template(
-            attach_current=False,
-            target_panel_idx=None,
-            lane_count=6,
-            condition_rows=2,
-            group_ranges=[(1, 6)],
-        )
-
-        self.assertEqual(len(window._project.panels), original_panel_count)
-        self.assertIsNone(window._project.panels[0].condition_table)
 
     def test_condition_dialog_plus_adds_a_second_lane_group_level(self) -> None:
         window = FigureModeWindow()
@@ -2331,12 +2316,8 @@ class FigureModeStructureTests(unittest.TestCase):
         window = FigureModeWindow()
         window._project = TemplateEngine.build_project("normal_wb", 1, 2, 6)
 
-        window._apply_condition_template(
-            attach_current=True,
-            target_panel_idx=0,
-            lane_count=6,
-            condition_rows=2,
-            group_ranges=[(1, 3), (4, 6)],
+        window._apply_condition_templates_to_panels(
+            [(0, 6, 2, [(1, 3), (4, 6)])]
         )
         self.assertIsNotNone(window._project.panels[0].condition_table)
         self.assertTrue(window._annot_undo_btn.isEnabled())
@@ -3107,31 +3088,31 @@ class FigureModeStructureTests(unittest.TestCase):
 
     def test_apply_frame_keeps_layout_section_expanded(self) -> None:
         window = FigureModeWindow()
-        window._grp1.set_expanded(True)
+        window._layout_group.set_expanded(True)
 
         window._on_apply_structure()
 
-        self.assertTrue(window._grp1._expanded)
+        self.assertTrue(window._layout_group._expanded)
 
     def test_apply_template_keeps_layout_section_expanded(self) -> None:
         window = FigureModeWindow()
-        window._grp1.set_expanded(True)
+        window._layout_group.set_expanded(True)
 
         window._on_apply_template()
 
-        self.assertTrue(window._grp1._expanded)
+        self.assertTrue(window._layout_group._expanded)
 
     def test_roi_controls_expand_only_for_selected_blot_frame(self) -> None:
         window = FigureModeWindow()
         window._on_apply_structure()
 
-        self.assertFalse(window._grp4._expanded)
+        self.assertFalse(window._fill_group._expanded)
 
         window._on_canvas_blot_selected(SourceRef(panel_idx=0, slot_idx=0))
-        self.assertTrue(window._grp4._expanded)
+        self.assertTrue(window._fill_group._expanded)
 
         window._on_canvas_blot_selection_cleared()
-        self.assertFalse(window._grp4._expanded)
+        self.assertFalse(window._fill_group._expanded)
 
     def test_clicking_a_blot_frame_does_not_nudge_it(self) -> None:
         window = FigureModeWindow()
@@ -3234,7 +3215,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(seen, [True, True])
         # The list is handed back so the next opening works too.
         self.assertTrue(window.isAncestorOf(window._blot_file_list))
-        self.assertTrue(window._grp5.isHidden())
+        self.assertTrue(window._saved_blots_group.isHidden())
 
     def test_saved_blot_files_dialog_previews_the_selected_file(self) -> None:
         old_dir = figure_mode_module.USER_BLOT_FILES_DIR
@@ -3621,7 +3602,7 @@ class FigureModeStructureTests(unittest.TestCase):
 
     def test_tight_auto_crop_keeps_edge_condition_cells_on_band_centres(self) -> None:
         crop = ImageBBox(21.0, 43.0, 48.0, 12.0)
-        rois = FigureModeWindow._lane_rois_for_auto_fit((30.0, 60.0), crop)
+        rois = FigureModeWindow._lane_rois_for_crop((30.0, 60.0), crop)
         expected_centers = [(30.0 - 21.0) / 48.0, (60.0 - 21.0) / 48.0]
         for roi, expected in zip(rois, expected_centers):
             self.assertAlmostEqual(roi.x_offset + roi.width / 2.0, expected)
@@ -4496,7 +4477,7 @@ class FigureModeStructureTests(unittest.TestCase):
                 2,
                 [[(1, 2), (3, 3)], [(1, 3)]],
             )
-        window._rebuild_step4()
+        window._rebuild_fill_step()
         window._recompute_and_refresh(fit_view=False)
 
         def geometry_snapshot() -> list[tuple]:
@@ -4572,12 +4553,8 @@ class FigureModeStructureTests(unittest.TestCase):
         window._recompute_and_refresh(fit_view=False)
         window._canvas_undo_stack.clear()
 
-        window._apply_condition_template(
-            attach_current=True,
-            target_panel_idx=0,
-            lane_count=4,
-            condition_rows=2,
-            group_ranges=[(1, 4)],
+        window._apply_condition_templates_to_panels(
+            [(0, 4, 2, [(1, 4)])]
         )
         self.assertIsNotNone(window._project.panels[0].condition_table)
 
@@ -4593,7 +4570,7 @@ class FigureModeStructureTests(unittest.TestCase):
         window._project = TemplateEngine.build_project("normal_wb", 2, 2, 4)
         window._active_template_id = "normal_wb"
         window._active_table_style = "none"
-        window._rebuild_step4()
+        window._rebuild_fill_step()
         window._recompute_and_refresh(fit_view=False)
 
         with TemporaryDirectory() as tmp:
@@ -4750,7 +4727,7 @@ class FigureModeStructureTests(unittest.TestCase):
         window._project = TemplateEngine.build_project("normal_wb", 1, 2, 4)
         window._active_template_id = "normal_wb"
         window._active_table_style = "none"
-        window._rebuild_step4()
+        window._rebuild_fill_step()
         window._recompute_and_refresh(fit_view=False)
         original_canvas_height = window._layout_result.canvas_height_pt
 

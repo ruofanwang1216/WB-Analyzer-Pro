@@ -52,7 +52,7 @@ class NativeCursorTests(unittest.TestCase):
     def test_no_gui_module_uses_a_bitmap_cursor_shape(self) -> None:
         pattern = re.compile(r"CursorShape\.(" + "|".join(_BITMAP_SHAPES) + r")\b")
         offenders = []
-        for path in sorted(Path(__file__).parent.glob("gui/*.py")):
+        for path in sorted(Path(__file__).resolve().parent.parent.glob("gui/*.py")):
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
                 if pattern.search(code):

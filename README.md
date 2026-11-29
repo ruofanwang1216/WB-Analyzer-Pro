@@ -1,48 +1,83 @@
 # WB Analyzer Pro
 
-Desktop app for Western blot band densitometry. Pure-Python analysis engine — no external tools required.
+Desktop app for Western blot quantification and figure layout, for Windows and
+macOS. The analysis runs in Python inside the app: no ImageJ or other program
+is needed.
 
-## Requirements
+## Install
 
-- macOS (primary target)
-- Python 3.10+
+Download the installer for your computer from the
+[Releases page](https://github.com/ruofanwang1216/WB-Analyzer-Pro/releases):
+a setup program for Windows, a `.dmg` for macOS.
 
-## Setup
+## How it works
 
-```bash
-cd WB-analyzer
-./run.sh
-```
+The app has two workspaces and one Export button.
 
-`run.sh` is the recommended launcher. It automatically selects a Python
-interpreter that already has the required GUI and analysis dependencies.
-It first checks the project-local `.venv`, then known local Python installs,
-and launches the app with the first compatible interpreter it finds.
+### ① Quantify & Plot
 
-If you want to prepare a specific interpreter manually:
+1. **Import** a blot: a Bio-Rad Image Lab document (`.scn`) or a TIFF. Drag the
+   file onto the window or click **Import Images**.
+2. The bands are **boxed and measured at once**. Each row of bands appears in
+   the **Band rows** list, the **data table** fills itself, and the **bar
+   chart** is drawn. There is no Analyze button: every change updates the
+   numbers.
+3. **Check and adjust** only what needs it:
+   - wrong number of boxes: change **Lanes**;
+   - wrong place: drag a box round the row of bands yourself;
+   - move a box by dragging it, resize a whole row by dragging an edge, nudge
+     with the arrow keys, remove with Delete;
+   - set each row's **role** (target, loading control, ignore) and type its
+     **protein** name;
+   - type the lane names in the data table header. The same names are used by
+     the chart and by the figure.
 
-```bash
-python3 -m pip install -r requirements.txt
-python3 check_env.py
-```
+The value in the table and chart is the **net volume**: the sum of the pixel
+values inside the box minus the local background (the median of the strips
+directly above and below the box, times the box area). **Raw volume** can be
+chosen instead. Bands that contain saturated pixels are flagged.
 
-## Workflow
+Measurements are always taken from the unmodified image file. Contrast,
+rotation and flips change the display only.
 
-1. **Import Images** — TIFF files or Bio-Rad Image Lab documents
-2. **Set lanes** — choose the number of lanes
-3. **Draw ROIs** — draw a lane ROI, then draw a band ROI
-4. **Analyze** — app measures the selected band ROIs
-5. **Export** — save only the outputs you explicitly request (CSV/Excel/TIFF export actions)
+### ② Figure Layout
 
-## Project Folder And Persistence
+Click **Use Measured Bands**: the figure is built from the rows measured in
+Quantify & Plot, one strip per target and loading row, cropped round its boxes
+and labelled with the protein and lane names. Everything stays editable:
+frames, labels, conditions table, text and lines. **New Blot Frames** starts
+from an empty layout instead, and **Saved Templates** / **Saved Blots** reuse
+earlier work.
 
-Everything the app saves lives in one per-user folder:
+### Export
+
+**Export** in the top bar writes one folder with everything a submission needs:
+
+| File | Content |
+| --- | --- |
+| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
+| `chart.pdf` | the bar chart as vector graphics |
+| `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
+| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined |
+| `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
+| `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis |
+
+The methods and legend text are generated from what was actually done (net or
+raw volume, loading control, baseline, number of replicates, saturation, gamma).
+
+## Language, theme, help
+
+The top bar switches between English and Chinese and between a light and a
+dark theme. **User Tutorial** plays a short video and can open a built-in
+example blot.
+
+## Where the app keeps its files
 
 ```
 <data folder>/
-├── config.json            # lightweight app/debug/UI state
-├── templates/             # your saved figure templates
-└── blot_files/            # your saved Blot Files and their images
+├── config.json     # window and language settings
+├── templates/      # your saved figure templates
+└── blot_files/     # your saved Blot Files and their images
 ```
 
 | Platform | Data folder | Logs |
@@ -52,12 +87,35 @@ Everything the app saves lives in one per-user folder:
 
 Versions up to 0.3.1 kept templates and Blot Files in `~/.wb_analyzer`. On
 first launch the app copies them into the data folder; the old folder is left
-untouched and can be deleted once you have confirmed everything is there.
+untouched.
 
-Analysis results are kept in memory during a session and are only written to disk
-when you explicitly export.
+Results are written to disk only when you click Export.
 
-## Notes
+## Run from source
 
-- ROI selection uses the manual lane-and-band workflow
-- The app no longer auto-saves per-run analysis artifacts
+Python 3.10 or newer.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 main.py
+```
+
+On macOS `./run.sh` picks an interpreter that has the dependencies, and
+`python3 check_env.py` lists what is missing.
+
+## Development
+
+```
+main.py        entry point
+config/        settings and file locations
+core/          detection, measurement, session, layout and export (no Qt widgets)
+gui/           the two workspaces
+utils/         translations (one catalog: utils/i18n.py), logging, settings file
+tests/         automated tests
+```
+
+Run the tests with `python -m pytest` (the Qt tests need
+`QT_QPA_PLATFORM=offscreen` on a machine without a display).
+
+Installers are built by `.github/workflows/build-release.yml` for both
+platforms; `build_macos_local.sh` builds the macOS `.dmg` locally.

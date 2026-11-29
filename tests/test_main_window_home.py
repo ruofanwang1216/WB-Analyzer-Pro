@@ -54,8 +54,8 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertTrue(window._results_dock.isHidden())
         self.assertTrue(window._open_toolbar_action.isVisible())
         self.assertTrue(window._workspace_toolbar_action.isVisible())
-        self.assertFalse(window._figure_generation_btn.isChecked())
-        self.assertFalse(window._wb_plot_generation_btn.isChecked())
+        self.assertFalse(window._quantify_tab_btn.isChecked())
+        self.assertFalse(window._layout_tab_btn.isChecked())
         self.assertLess(
             window._open_toolbar_btn.geometry().left(),
             window._workspace_toolbar_group.geometry().left(),
@@ -73,31 +73,31 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertFalse(hasattr(window, "_act_reset"))
 
     def test_top_tools_open_their_existing_workspaces(self) -> None:
-        densitometry = self._make_window()
-        densitometry._on_figure_generation_clicked()
+        window = self._make_window()
+        window._open_quantify_workspace()
         # The workspace opens ready to use: no dialogs, table already there.
-        self.assertFalse(densitometry._home_mode_active)
-        self.assertFalse(densitometry._files_panel_collapsed)
-        self.assertFalse(densitometry._figure_workspace.isHidden())
-        self.assertFalse(densitometry._param_panel_host.isHidden())
-        self.assertFalse(densitometry._results_dock.isHidden())
-        self.assertIsNotNone(densitometry._embedded_column_table)
+        self.assertFalse(window._home_mode_active)
+        self.assertFalse(window._files_panel_collapsed)
+        self.assertFalse(window._figure_workspace.isHidden())
+        self.assertFalse(window._param_panel_host.isHidden())
+        self.assertFalse(window._results_dock.isHidden())
+        self.assertIsNotNone(window._embedded_column_table)
         self.assertEqual(
-            densitometry._embedded_column_table.table_dimensions(), (3, 1)
+            window._embedded_column_table.table_dimensions(), (3, 1)
         )
-        self.assertIn("Import a blot image", densitometry._status_bar.currentMessage())
-        self.assertTrue(densitometry._figure_generation_btn.isChecked())
-        self.assertFalse(densitometry._wb_plot_generation_btn.isChecked())
+        self.assertIn("Import a blot image", window._status_bar.currentMessage())
+        self.assertTrue(window._quantify_tab_btn.isChecked())
+        self.assertFalse(window._layout_tab_btn.isChecked())
 
         wb_figure = self._make_window()
-        wb_figure._on_wb_plot_mode()
+        wb_figure._open_layout_workspace()
         self.assertFalse(wb_figure._home_mode_active)
-        self.assertTrue(wb_figure._wb_plot_generation_btn.isChecked())
-        self.assertFalse(wb_figure._figure_generation_btn.isChecked())
+        self.assertTrue(wb_figure._layout_tab_btn.isChecked())
+        self.assertFalse(wb_figure._quantify_tab_btn.isChecked())
         self.assertFalse(wb_figure._figure_workspace.isHidden())
         self.assertIs(
             wb_figure._figure_workspace_stack.currentWidget(),
-            wb_figure._wb_plot_workspace_host,
+            wb_figure._layout_workspace_host,
         )
 
     def test_lane_settings_sit_under_the_file_list(self) -> None:
@@ -105,7 +105,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         window.resize(1200, 800)
         window.show()
         self._app.processEvents()
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
 
         self.assertIs(window._main_splitter.widget(0), window._files_panel)
         self.assertIs(window._main_splitter.widget(1), window._workspace_splitter)
@@ -148,30 +148,30 @@ class MainWindowHomePageTests(unittest.TestCase):
         self._app.processEvents()
         self.assertEqual(window._files_panel.width(), rail)  # Home
 
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         self._app.processEvents()
         self.assertGreater(window._files_panel.width(), rail)
         self.assertFalse(window._param_panel_host.isHidden())
 
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         self._app.processEvents()
         self.assertEqual(window._files_panel.width(), rail)
         self.assertTrue(window._param_panel_host.isHidden())
 
     def test_tool_switches_preserve_sidebar_state(self) -> None:
         window = self._make_window()
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         self.assertFalse(window._files_panel_collapsed)
 
         window._set_files_panel_collapsed(True)
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         self.assertTrue(window._files_panel_collapsed)
 
         window._show_home_page()
         self.assertTrue(window._files_panel_collapsed)
 
         window._set_files_panel_collapsed(False)
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         self.assertFalse(window._files_panel_collapsed)
         self.assertFalse(window._param_panel_host.isHidden())
 
@@ -206,7 +206,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertFalse(window._figure_workspace.isHidden())
         self.assertFalse(window._results_dock.isHidden())
         self.assertIsNotNone(window._embedded_column_table)
-        self.assertTrue(window._figure_generation_btn.isChecked())
+        self.assertTrue(window._quantify_tab_btn.isChecked())
 
     def test_top_tabs_have_room_for_their_text_when_selected(self) -> None:
         from PySide6.QtGui import QFont, QFontMetrics
@@ -216,10 +216,10 @@ class MainWindowHomePageTests(unittest.TestCase):
         window.show()
         for language in (LANG_EN, LANG_ZH_CN):
             window._set_language(language, persist=False)
-            for select in (window._on_figure_generation_clicked, window._on_wb_plot_mode):
+            for select in (window._open_quantify_workspace, window._open_layout_workspace):
                 select()
                 self._app.processEvents()
-                for button in (window._figure_generation_btn, window._wb_plot_generation_btn):
+                for button in (window._quantify_tab_btn, window._layout_tab_btn):
                     font = QFont(button.font())
                     font.setPixelSize(14)
                     font.setBold(True)
@@ -235,7 +235,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         window.resize(1300, 850)
         window.show()
         self._app.processEvents()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         figure = window._figure_mode_window
         combos = {
             "language": window._language_combo,
@@ -262,14 +262,14 @@ class MainWindowHomePageTests(unittest.TestCase):
 
         window._set_language(LANG_ZH_CN, persist=False)
         self.assertEqual(window._act_open.text(), "导入图像")
-        self.assertEqual(window._figure_generation_btn.text(), "① 定量与作图")
-        self.assertEqual(window._wb_plot_generation_btn.text(), "② 图像排版")
+        self.assertEqual(window._quantify_tab_btn.text(), "① 定量与作图")
+        self.assertEqual(window._layout_tab_btn.text(), "② 图像排版")
         self.assertEqual(window._language_combo.currentData(), LANG_ZH_CN)
 
         window._set_language(LANG_EN, persist=False)
         self.assertEqual(window._act_open.text(), "Import Images")
-        self.assertEqual(window._figure_generation_btn.text(), "① Quantify && Plot")
-        self.assertEqual(window._wb_plot_generation_btn.text(), "② Figure Layout")
+        self.assertEqual(window._quantify_tab_btn.text(), "① Quantify && Plot")
+        self.assertEqual(window._layout_tab_btn.text(), "② Figure Layout")
 
     def test_image_rotation_menu_uses_compact_icon_actions(self) -> None:
         window = self._make_window()
@@ -301,22 +301,22 @@ class MainWindowHomePageTests(unittest.TestCase):
         before_entry._language_combo.setCurrentIndex(
             before_entry._language_combo.findData(LANG_ZH_CN)
         )
-        before_entry._on_wb_plot_mode()
+        before_entry._open_layout_workspace()
         figure = before_entry._figure_mode_window
-        self.assertEqual(figure._grp1.title_text(), "步骤 1：选择布局")
-        self.assertEqual(figure._grp4.title_text(), "步骤 2：填充印迹图框")
+        self.assertEqual(figure._layout_group.title_text(), "步骤 1：选择布局")
+        self.assertEqual(figure._fill_group.title_text(), "步骤 2：填充印迹图框")
         self.assertEqual(figure._saved_templates_btn.text(), "已保存模板")
         self.assertEqual(figure._annot_undo_btn.text(), "撤销")
         self.assertEqual(figure._fit_center_btn.text(), "适应")
 
         after_entry = self._make_window()
-        after_entry._on_wb_plot_mode()
+        after_entry._open_layout_workspace()
         after_entry._language_combo.setCurrentIndex(
             after_entry._language_combo.findData(LANG_ZH_CN)
         )
         figure = after_entry._figure_mode_window
-        self.assertEqual(figure._grp5.title_text(), "已保存印迹图文件")
-        self.assertEqual(figure._grp6.title_text(), "导出图形")
+        self.assertEqual(figure._saved_blots_group.title_text(), "已保存印迹图文件")
+        self.assertEqual(figure._export_group.title_text(), "导出图形")
         self.assertEqual(figure._export_pdf_btn.toolTip(), "将图形导出为 PDF")
         self.assertEqual(figure._align_text_boxes_combo.currentText(), "对齐文本框")
         self.assertEqual(after_entry._status_bar.currentMessage(), "已进入图像排版。")
@@ -324,18 +324,18 @@ class MainWindowHomePageTests(unittest.TestCase):
         after_entry._language_combo.setCurrentIndex(
             after_entry._language_combo.findData(LANG_EN)
         )
-        self.assertEqual(figure._grp1.title_text(), "Step 1: Choose Layout")
+        self.assertEqual(figure._layout_group.title_text(), "Step 1: Choose Layout")
         self.assertEqual(figure._annot_undo_btn.text(), "Undo")
 
     def test_restored_chinese_language_constructs_wb_figure_in_chinese(self) -> None:
         window = self._make_window({"language": LANG_ZH_CN})
 
         self.assertEqual(window._language_combo.currentData(), LANG_ZH_CN)
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
 
         figure = window._figure_mode_window
         self.assertEqual(figure._language, LANG_ZH_CN)
-        self.assertEqual(figure._grp1.title_text(), "步骤 1：选择布局")
+        self.assertEqual(figure._layout_group.title_text(), "步骤 1：选择布局")
         self.assertEqual(figure._saved_templates_btn.text(), "已保存模板")
         self.assertEqual(figure._annot_undo_btn.text(), "撤销")
 
@@ -343,7 +343,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         window = self._make_window()
         table = ColumnTableWindow(samples=2, replicates=2, parent=window)
         window._mount_column_table_in_workspace(table)
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
 
         window._language_combo.setCurrentIndex(
             window._language_combo.findData(LANG_ZH_CN)
@@ -353,7 +353,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertEqual(window.param_panel._roi_group.title(), "条带框")
         self.assertEqual(window.results_panel._title.text(), "条带行")
         self.assertEqual(window._export_btn.text(), "导出")
-        self.assertEqual(window._figure_mode_window._grp1.title_text(), "步骤 1：选择布局")
+        self.assertEqual(window._figure_mode_window._layout_group.title_text(), "步骤 1：选择布局")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "撤销")
         self.assertEqual(window._status_bar.currentMessage(), "已进入图像排版。")
         self.assertEqual(window._files_toggle_btn.toolTip(), "收起已上传文件面板")
@@ -366,9 +366,9 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertEqual(window.param_panel._roi_group.title(), "Band boxes")
         self.assertEqual(window.results_panel._title.text(), "Band rows")
         self.assertEqual(window._export_btn.text(), "Export")
-        self.assertEqual(window._figure_mode_window._grp1.title_text(), "Step 1: Choose Layout")
+        self.assertEqual(window._figure_mode_window._layout_group.title_text(), "Step 1: Choose Layout")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "Undo")
-        self.assertEqual(window._status_bar.currentMessage(), "Opened WB Figure Layout workspace.")
+        self.assertEqual(window._status_bar.currentMessage(), "Opened Figure Layout.")
         self.assertEqual(window._files_toggle_btn.toolTip(), "Collapse Uploaded Files panel")
 
     def test_no_english_sentence_is_left_on_screen_in_chinese(self) -> None:
@@ -381,8 +381,8 @@ class MainWindowHomePageTests(unittest.TestCase):
         from core.template_engine import TemplateEngine
 
         window = self._make_window()
-        window._on_figure_generation_clicked()
-        window._on_wb_plot_mode()
+        window._open_quantify_workspace()
+        window._open_layout_workspace()
         window._language_combo.setCurrentIndex(window._language_combo.findData(LANG_ZH_CN))
 
         names = {template.display_name for template in TemplateEngine.all_templates()}
@@ -408,7 +408,7 @@ class MainWindowHomePageTests(unittest.TestCase):
         window = self._make_window()
         table = ColumnTableWindow(samples=1, replicates=1, parent=window)
         window._mount_column_table_in_workspace(table)
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
 
         with patch.object(
             table,
@@ -421,7 +421,7 @@ class MainWindowHomePageTests(unittest.TestCase):
 
         self.assertEqual(window.param_panel._roi_group.title(), "条带框")
         self.assertEqual(window.results_panel._title.text(), "条带行")
-        self.assertEqual(window._figure_mode_window._grp1.title_text(), "步骤 1：选择布局")
+        self.assertEqual(window._figure_mode_window._layout_group.title_text(), "步骤 1：选择布局")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "撤销")
 
 

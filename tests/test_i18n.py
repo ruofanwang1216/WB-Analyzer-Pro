@@ -54,15 +54,15 @@ class ChineseLocalizationTests(unittest.TestCase):
         workspace = FigureModeWindow()
         workspace.set_language(LANG_ZH_CN)
 
-        self.assertEqual(workspace._grp1._title_label.text(), "步骤 1：选择布局")
-        self.assertEqual(workspace._grp4._title_label.text(), "步骤 2：填充印迹图框")
+        self.assertEqual(workspace._layout_group._title_label.text(), "步骤 1：选择布局")
+        self.assertEqual(workspace._fill_group._title_label.text(), "步骤 2：填充印迹图框")
         self.assertEqual(workspace._annot_undo_btn.text(), "撤销")
         self.assertFalse(hasattr(workspace, "_rotation_label"))
         self.assertFalse(hasattr(workspace, "_text_rotation_spin"))
         self.assertEqual(workspace._export_pdf_btn.toolTip(), "将图形导出为 PDF")
         self.assertEqual(workspace._export_tiff_btn.toolTip(), "将图形导出为 TIFF")
         step1_buttons = [
-            button.text() for button in workspace._grp1.findChildren(QPushButton)
+            button.text() for button in workspace._layout_group.findChildren(QPushButton)
         ]
         self.assertEqual(
             step1_buttons,
@@ -70,8 +70,8 @@ class ChineseLocalizationTests(unittest.TestCase):
         )
 
         workspace.set_language(LANG_EN)
-        self.assertEqual(workspace._grp1._title_label.text(), "Step 1: Choose Layout")
-        self.assertEqual(workspace._grp4._title_label.text(), "Step 2: Fill Blot Frames")
+        self.assertEqual(workspace._layout_group._title_label.text(), "Step 1: Choose Layout")
+        self.assertEqual(workspace._fill_group._title_label.text(), "Step 2: Fill Blot Frames")
         self.assertEqual(workspace._annot_undo_btn.text(), "Undo")
         self.assertEqual(workspace._export_pdf_btn.toolTip(), "Export Figure as PDF")
         self.assertEqual(workspace._export_tiff_btn.toolTip(), "Export Figure as TIFF")
@@ -80,8 +80,8 @@ class ChineseLocalizationTests(unittest.TestCase):
         workspace = FigureModeWindow(language=LANG_ZH_CN)
 
         self.assertEqual(workspace._language, LANG_ZH_CN)
-        self.assertEqual(workspace._grp1.title_text(), "步骤 1：选择布局")
-        self.assertEqual(workspace._grp4.title_text(), "步骤 2：填充印迹图框")
+        self.assertEqual(workspace._layout_group.title_text(), "步骤 1：选择布局")
+        self.assertEqual(workspace._fill_group.title_text(), "步骤 2：填充印迹图框")
         self.assertEqual(workspace._annot_undo_btn.text(), "撤销")
         self.assertEqual(workspace._fit_center_btn.text(), "适应")
 

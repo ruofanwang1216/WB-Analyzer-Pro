@@ -1,4 +1,4 @@
-"""gui/figure_canvas.py — Live-preview QGraphicsView for WB Plot figures.
+"""gui/figure_canvas.py — Live-preview QGraphicsView of the Figure Layout figure.
 
 Renders a LayoutResult into a QGraphicsScene.  Each LayoutItem becomes one or
 more QGraphicsItems:

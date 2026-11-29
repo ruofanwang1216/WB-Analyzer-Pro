@@ -3,6 +3,31 @@ from __future__ import annotations
 
 import gc
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _settle_app_after_each_test():
+    """Leave nothing behind that a later test's event loop would trip over.
+
+    Tests keep their windows alive.  An image still loading when its test
+    ends (and its temporary file is removed) would report a load error, as a
+    modal dialog, in the middle of a later test.  The dialog language is
+    app-wide and must not leak either.
+    """
+    yield
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from gui.localization import set_dialog_language
+    except ImportError:
+        return
+    if QApplication.instance() is not None:
+        for widget in QApplication.topLevelWidgets():
+            for panel in getattr(widget, "_image_panels", []):
+                panel.canvas.cancel_image_load(wait=True)
+    set_dialog_language("en")
+
 
 def pytest_sessionfinish(session, exitstatus) -> None:
     """Tear Qt down in a defined order before the interpreter exits.

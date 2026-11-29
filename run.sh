@@ -1,5 +1,5 @@
 #!/bin/bash
-# WB Densitometry launcher for macOS
+# WB Analyzer Pro launcher for macOS
 
 set -euo pipefail
 
@@ -33,7 +33,7 @@ sys.exit(0 if not missing else 1)
 }
 
 PYTHON_CANDIDATES=(
-  "/Users/skyewang/miniforge3/bin/python3"
+  "$HOME/miniforge3/bin/python3"
   "$SCRIPT_DIR/.venv/bin/python"
 )
 
@@ -50,7 +50,7 @@ for candidate in "${PYTHON_CANDIDATES[@]}"; do
 done
 
 if [[ -z "$SELECTED_PYTHON" ]]; then
-  echo "No compatible Python interpreter found for WB Densitometry." >&2
+  echo "No compatible Python interpreter found for WB Analyzer Pro." >&2
   echo "Checked:" >&2
   for candidate in "${PYTHON_CANDIDATES[@]}"; do
     echo "  $candidate" >&2

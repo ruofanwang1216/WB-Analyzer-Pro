@@ -39,7 +39,7 @@ from gui.localization import MessageBox
 class TemplateLibraryMixin:
     """Step 1 sidebar and the saved figure-template library."""
 
-    def _build_step1(self) -> _CollapseGroup:
+    def _build_layout_step(self) -> _CollapseGroup:
         grp = _CollapseGroup("Step 1: Choose Layout", step_number=1)
         bl = grp.body_layout()
         bl.setContentsMargins(0, 0, 0, 0)

@@ -415,10 +415,6 @@ class _ImagePanelWidget(QFrame):
         super().mousePressEvent(event)
 
 
-    def canvas_interacted(self) -> None:
-        """Make this panel the active one (same as clicking its header)."""
-        self.canvas.panel_interacted.emit()
-
     def _refresh_theme_icons(self) -> None:
         self.auto_straighten_action.setIcon(_image_operation_icon("auto-straighten"))
         self.flip_horizontal_action.setIcon(_image_operation_icon("flip-horizontal"))

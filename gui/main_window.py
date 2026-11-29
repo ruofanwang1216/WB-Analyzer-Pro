@@ -1,4 +1,4 @@
-"""Main application window — orchestrates pure-Python band densitometry."""
+"""Main application window: the Quantify & Plot and Figure Layout workspaces."""
 from __future__ import annotations
 
 import shutil
@@ -181,7 +181,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 18px; /* exact */
             }}
-            QPushButton#figure_generation_btn, QPushButton#wb_plot_generation_btn {{
+            QPushButton#quantify_tab_btn, QPushButton#layout_tab_btn {{
                 background-color: transparent;
                 border: none;
                 border-radius: 14px; /* exact */
@@ -189,10 +189,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 padding: 0px 16px;
                 font-size: 13px;
             }}
-            QPushButton#figure_generation_btn:hover, QPushButton#wb_plot_generation_btn:hover {{
+            QPushButton#quantify_tab_btn:hover, QPushButton#layout_tab_btn:hover {{
                 background-color: rgba(255, 255, 255, 0.6);
             }}
-            QPushButton#figure_generation_btn:checked, QPushButton#wb_plot_generation_btn:checked {{
+            QPushButton#quantify_tab_btn:checked, QPushButton#layout_tab_btn:checked {{
                 background-color: {COLOR_ACCENT};
                 color: #FEFEFE;
                 font-weight: 600;
@@ -282,20 +282,20 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         workspace_layout.setContentsMargins(4, 4, 4, 4)
         workspace_layout.setSpacing(2)
         self._workspace_toolbar_group.setFixedHeight(36)
-        self._figure_generation_btn = QPushButton("① Quantify && Plot")
-        self._figure_generation_btn.setObjectName("figure_generation_btn")
-        self._figure_generation_btn.setCheckable(True)
-        self._figure_generation_btn.setFixedHeight(28)
-        self._figure_generation_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._figure_generation_btn.clicked.connect(self._on_figure_generation_clicked)
-        workspace_layout.addWidget(self._figure_generation_btn)
-        self._wb_plot_generation_btn = QPushButton("② Figure Layout")
-        self._wb_plot_generation_btn.setObjectName("wb_plot_generation_btn")
-        self._wb_plot_generation_btn.setCheckable(True)
-        self._wb_plot_generation_btn.setFixedHeight(28)
-        self._wb_plot_generation_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._wb_plot_generation_btn.clicked.connect(self._on_wb_plot_mode)
-        workspace_layout.addWidget(self._wb_plot_generation_btn)
+        self._quantify_tab_btn = QPushButton("① Quantify && Plot")
+        self._quantify_tab_btn.setObjectName("quantify_tab_btn")
+        self._quantify_tab_btn.setCheckable(True)
+        self._quantify_tab_btn.setFixedHeight(28)
+        self._quantify_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._quantify_tab_btn.clicked.connect(self._open_quantify_workspace)
+        workspace_layout.addWidget(self._quantify_tab_btn)
+        self._layout_tab_btn = QPushButton("② Figure Layout")
+        self._layout_tab_btn.setObjectName("layout_tab_btn")
+        self._layout_tab_btn.setCheckable(True)
+        self._layout_tab_btn.setFixedHeight(28)
+        self._layout_tab_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._layout_tab_btn.clicked.connect(self._open_layout_workspace)
+        workspace_layout.addWidget(self._layout_tab_btn)
         self._workspace_toolbar_action = tb.addWidget(self._workspace_toolbar_group)
         self._workspace_toolbar_action.setVisible(True)
 
@@ -578,7 +578,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._figure_table_host_layout = QVBoxLayout(self._figure_table_host)
         self._figure_table_host_layout.setContentsMargins(0, 0, 0, 0)
         self._figure_table_host_layout.setSpacing(0)
-        self._figure_table_placeholder = QLabel("Figure Generation table will appear here.")
+        self._figure_table_placeholder = QLabel("The data table appears here.")
         self._figure_table_placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;")
         self._figure_table_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._figure_table_host_layout.addWidget(self._figure_table_placeholder)
@@ -601,23 +601,23 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._figure_right_splitter.setSizes([420, 280])
 
         self._figure_workspace_stack = QStackedWidget()
-        self._densitometry_figure_page = QWidget()
-        densitometry_layout = QVBoxLayout(self._densitometry_figure_page)
-        densitometry_layout.setContentsMargins(0, 0, 0, 0)
-        densitometry_layout.setSpacing(0)
-        densitometry_layout.addWidget(self._figure_right_splitter, 1)
+        self._quantify_page = QWidget()
+        quantify_layout = QVBoxLayout(self._quantify_page)
+        quantify_layout.setContentsMargins(0, 0, 0, 0)
+        quantify_layout.setSpacing(0)
+        quantify_layout.addWidget(self._figure_right_splitter, 1)
 
-        self._wb_plot_workspace_host = QWidget()
-        self._wb_plot_workspace_layout = QVBoxLayout(self._wb_plot_workspace_host)
-        self._wb_plot_workspace_layout.setContentsMargins(0, 0, 0, 0)
-        self._wb_plot_workspace_layout.setSpacing(0)
-        self._wb_plot_placeholder = QLabel("The figure appears here.")
-        self._wb_plot_placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;")
-        self._wb_plot_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._wb_plot_workspace_layout.addWidget(self._wb_plot_placeholder)
+        self._layout_workspace_host = QWidget()
+        self._layout_workspace_layout = QVBoxLayout(self._layout_workspace_host)
+        self._layout_workspace_layout.setContentsMargins(0, 0, 0, 0)
+        self._layout_workspace_layout.setSpacing(0)
+        self._layout_placeholder = QLabel("The figure appears here.")
+        self._layout_placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;")
+        self._layout_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._layout_workspace_layout.addWidget(self._layout_placeholder)
 
-        self._figure_workspace_stack.addWidget(self._densitometry_figure_page)
-        self._figure_workspace_stack.addWidget(self._wb_plot_workspace_host)
+        self._figure_workspace_stack.addWidget(self._quantify_page)
+        self._figure_workspace_stack.addWidget(self._layout_workspace_host)
         figure_workspace_layout.addWidget(self._figure_workspace_stack, 1)
 
         self._figure_workspace.setVisible(False)
@@ -655,8 +655,8 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             self._figure_workspace,
             self._figure_right_splitter,
             self._figure_workspace_stack,
-            self._densitometry_figure_page,
-            self._wb_plot_workspace_host,
+            self._quantify_page,
+            self._layout_workspace_host,
             stretch,
         )
         self.setAcceptDrops(True)
@@ -700,7 +700,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             self._persistence.remember_ui_state(files_panel_collapsed=collapsed)
 
     def _lane_settings_belong_on_screen(self) -> bool:
-        return not self._home_mode_active and not self._is_wb_plot_workspace_active()
+        return not self._home_mode_active and not self._layout_workspace_active()
 
     def _sync_param_panel_visibility(self) -> None:
         """Lay the sidebar out for the current workspace and fold state."""
@@ -769,7 +769,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         The selected tab is drawn bold, which is wider than the regular
         weight the button measured itself with, so its text was cut off.
         """
-        for button in (self._figure_generation_btn, self._wb_plot_generation_btn):
+        for button in (self._quantify_tab_btn, self._layout_tab_btn):
             font = QFont(button.font())
             font.setPixelSize(14)
             font.setBold(True)
@@ -781,10 +781,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
 
     def _sync_workspace_tabs(self) -> None:
         """Highlight the top tab of the workspace that is on screen."""
-        quant = not self._home_mode_active and not self._is_wb_plot_workspace_active()
-        layout = not self._home_mode_active and self._is_wb_plot_workspace_active()
-        self._figure_generation_btn.setChecked(quant)
-        self._wb_plot_generation_btn.setChecked(layout)
+        quant = not self._home_mode_active and not self._layout_workspace_active()
+        layout = not self._home_mode_active and self._layout_workspace_active()
+        self._quantify_tab_btn.setChecked(quant)
+        self._layout_tab_btn.setChecked(layout)
 
     def _sync_empty_state(self, has_images: bool) -> None:
         """Swap the image grid for the import hint while nothing is loaded."""
@@ -854,10 +854,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._act_open.setText(tr("Import Images", language))
         self._act_image_transform.setText(tr("Image Transform", language))
         # "&&" shows a literal ampersand instead of a keyboard mnemonic.
-        self._figure_generation_btn.setText(
+        self._quantify_tab_btn.setText(
             tr("① Quantify & Plot", language).replace("&", "&&")
         )
-        self._wb_plot_generation_btn.setText(tr("② Figure Layout", language))
+        self._layout_tab_btn.setText(tr("② Figure Layout", language))
         self._fit_workspace_tab_widths()
         self._refresh_empty_state_text()
         self._tutorial_btn.setText(tr("User Tutorial", language))
@@ -878,9 +878,9 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             language,
         ))
         if self._embedded_column_table is None:
-            self._figure_table_placeholder.setText(tr("Figure Generation table will appear here.", language))
+            self._figure_table_placeholder.setText(tr("The data table appears here.", language))
             self._figure_preview_placeholder.setText(tr("Generated figure preview will appear here.", language))
-        self._wb_plot_placeholder.setText(tr("The figure appears here.", language))
+        self._layout_placeholder.setText(tr("The figure appears here.", language))
         self._refresh_language_targets(language)
 
         self._files_toggle_btn.setToolTip(tr(
@@ -913,24 +913,18 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if self._home_mode_active:
             # Home needs no prompt; the empty canvas already says what to do.
             self._status_bar.clearMessage()
-        elif self._is_wb_plot_workspace_active():
+        elif self._layout_workspace_active():
             self._status_bar.showMessage(
-                tr("Opened WB Figure Layout workspace.", language)
-            )
-        elif not self._figure_workspace.isHidden():
-            self._status_bar.showMessage(
-                tr("Returned to Data Graphs workspace.", language)
+                tr("Opened Figure Layout.", language)
             )
         else:
-            self._status_bar.showMessage(
-                tr("Opened Densitometry workspace.", language)
-            )
+            self._status_bar.showMessage(tr("Opened Quantify & Plot.", language))
         if persist:
             self._persistence.remember_ui_state(language=language)
 
     def _refresh_language_targets(self, language: str) -> None:
         """Refresh every live tool independently so one failure cannot block others."""
-        # The visible WB Figure workspace is intentionally first. It is the
+        # The visible Figure Layout workspace is intentionally first. It is the
         # most time-sensitive target when the toolbar selector changes.
         candidates = [
             self._figure_mode_window,
@@ -1033,8 +1027,8 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 ),
             )
             return False
-        if self._home_mode_active or self._is_wb_plot_workspace_active():
-            self._on_figure_generation_clicked()
+        if self._home_mode_active or self._layout_workspace_active():
+            self._open_quantify_workspace()
         if new_paths:
             self._complete_upload(
                 results=[],
@@ -1074,24 +1068,24 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 widget.deleteLater()
 
     def _restore_param_panel(self) -> None:
-        self.param_panel.set_wb_plot_simplified(False)
-        self._set_wb_plot_roi_only(False)
+        self.param_panel.set_layout_simplified(False)
+        self._set_crop_box_only(False)
         if self.param_panel.parentWidget() is not self._param_panel_host:
             self.param_panel.setParent(self._param_panel_host)
             self._param_panel_layout.addWidget(self.param_panel)
         self._sync_param_panel_visibility()
 
-    def _dock_param_panel_in_wb_plot(self) -> None:
+    def _dock_param_panel_in_layout(self) -> None:
         if self._figure_mode_window is None:
             return
-        self.param_panel.set_wb_plot_simplified(True)
-        self._set_wb_plot_roi_only(True)
+        self.param_panel.set_layout_simplified(True)
+        self._set_crop_box_only(True)
         self._figure_mode_window.set_context_controls_widget(None)
         self._sync_param_panel_visibility()
 
-    def _set_wb_plot_roi_only(self, enabled: bool) -> None:
+    def _set_crop_box_only(self, enabled: bool) -> None:
         for panel in self._image_panels:
-            panel.canvas.set_wb_plot_roi_only(enabled)
+            panel.canvas.set_crop_box_only(enabled)
 
     def _set_import_toolbar_visible(self, visible: bool) -> None:
         """Expose image import only inside a selected workspace."""
@@ -1113,23 +1107,23 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._sync_workspace_tabs()
         self._status_bar.clearMessage()
 
-    def _show_figure_workspace(self, page: str = "densitometry") -> None:
+    def _show_figure_workspace(self, page: str = "quantify") -> None:
         self._figure_workspace.setVisible(True)
-        if page == "wb_plot":
-            self._figure_workspace_stack.setCurrentWidget(self._wb_plot_workspace_host)
+        if page == "layout":
+            self._figure_workspace_stack.setCurrentWidget(self._layout_workspace_host)
             self._results_dock.setVisible(False)
-            self._dock_param_panel_in_wb_plot()
+            self._dock_param_panel_in_layout()
         else:
-            self._figure_workspace_stack.setCurrentWidget(self._densitometry_figure_page)
+            self._figure_workspace_stack.setCurrentWidget(self._quantify_page)
             if self._figure_mode_window is not None:
                 self._figure_mode_window.set_context_controls_widget(None)
             self._restore_param_panel()
             self._results_dock.setVisible(True)
         total = max(sum(self._workspace_splitter.sizes()), 1)
-        left = max(420, int(total * 0.50 if page == "wb_plot" else total * 0.52))
+        left = max(420, int(total * 0.50 if page == "layout" else total * 0.52))
         right = max(360, total - left)
         self._workspace_splitter.setSizes([left, right])
-        if page != "wb_plot":
+        if page != "layout":
             self._figure_right_splitter.setSizes([430, 290])
         self._apply_workspace_focus_styles()
 
@@ -1195,18 +1189,18 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         table_window._show_chart_placeholder()
         self._figure_windows = [table_window]
         self._remember_layout_sizes()
-        self._show_figure_workspace("densitometry")
+        self._show_figure_workspace("quantify")
         self._apply_layout_sizes()
         self._set_workspace_focus_target("table")
 
-    def _on_figure_generation_clicked(self) -> None:
+    def _open_quantify_workspace(self) -> None:
         """Open the Quantify & Plot workspace: image, results, table, chart."""
         self._home_mode_active = False
         self._set_import_toolbar_visible(True)
         self._workspace_toolbar_action.setVisible(True)
         self._mode_container.setCurrentWidget(self._main_splitter)
         self._remember_layout_sizes()
-        self._show_figure_workspace("densitometry")
+        self._show_figure_workspace("quantify")
         self._apply_layout_sizes()
         self._sync_workspace_tabs()
 
@@ -1468,7 +1462,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._show_image_transform_dialog()
 
     def _on_panel_zoom_requested(self, slot_index: int, *, zoom_in: bool) -> None:
-        """Zoom one image panel and make it the active Densitometry image."""
+        """Zoom one image panel and make it the active image."""
         if slot_index not in self._loaded_slot_indices():
             return
         self._set_active_slot_from_interaction(slot_index)
@@ -1530,7 +1524,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._on_auto_rois_changed(detections)
 
     def _reset_zoom_active(self) -> None:
-        if self._is_wb_plot_workspace_active() and self._workspace_focus_target == "figure":
+        if self._layout_workspace_active() and self._workspace_focus_target == "figure":
             self._figure_mode_window.reset_zoom()
             return
         if self._embedded_column_table is not None and self._figure_workspace.isVisible():
@@ -1552,7 +1546,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self.canvas.reset_zoom()
 
     def _zoom_in_active(self) -> None:
-        if self._is_wb_plot_workspace_active() and self._workspace_focus_target == "figure":
+        if self._layout_workspace_active() and self._workspace_focus_target == "figure":
             self._figure_mode_window.zoom_in()
             return
         if self._embedded_column_table is not None and self._figure_workspace.isVisible():
@@ -1574,7 +1568,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self.canvas.zoom_in()
 
     def _zoom_out_active(self) -> None:
-        if self._is_wb_plot_workspace_active() and self._workspace_focus_target == "figure":
+        if self._layout_workspace_active() and self._workspace_focus_target == "figure":
             self._figure_mode_window.zoom_out()
             return
         if self._embedded_column_table is not None and self._figure_workspace.isVisible():
@@ -1716,10 +1710,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 band["display_name"] = f"Row {row_index}"
         return normalized
 
-    # ── WB Plot mode ──────────────────────────────────────────────────────────
+    # ── Figure Layout ──────────────────────────────────────────────────────────
 
-    def _on_wb_plot_mode(self) -> None:
-        """Show WB Plot generation beside the active WB image viewer."""
+    def _open_layout_workspace(self) -> None:
+        """Show Figure Layout beside the active image."""
         self._home_mode_active = False
         self._set_import_toolbar_visible(True)
         self._workspace_toolbar_action.setVisible(True)
@@ -1727,36 +1721,36 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if self._figure_mode_window is None:
             from gui.figure_mode_window import FigureModeWindow
 
-            self._clear_container_layout(self._wb_plot_workspace_host)
+            self._clear_container_layout(self._layout_workspace_host)
             self._figure_mode_window = FigureModeWindow(
-                self._wb_plot_workspace_host,
+                self._layout_workspace_host,
                 language=self._language,
             )
-            self._figure_mode_window.set_active_image_provider(self._active_wb_plot_source)
+            self._figure_mode_window.set_active_image_provider(self._active_layout_source)
             self._figure_mode_window.set_auto_fit_detection_handler(
-                self._run_wb_plot_auto_fit_detection
+                self._run_layout_auto_fit_detection
             )
             self._figure_mode_window.set_auto_fit_overlay_handler(
-                self._set_wb_plot_auto_fit_overlay
+                self._set_layout_auto_fit_overlay
             )
             self._figure_mode_window.set_same_size_crops_handler(self._set_same_size_crops)
             self._figure_mode_window.set_measured_rows_provider(self._measured_rows_for_figure)
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
-            self._wb_plot_workspace_layout.addWidget(self._figure_mode_window, 1)
+            self._layout_workspace_layout.addWidget(self._figure_mode_window, 1)
         # Always resynchronise on entry. This covers both a workspace created
         # after the language changed and an existing workspace shown again.
         self._figure_mode_window.set_language(self._language)
         self._remember_layout_sizes()
-        self._show_figure_workspace("wb_plot")
+        self._show_figure_workspace("layout")
         self._apply_layout_sizes()
         self._set_workspace_focus_target("figure")
         self._sync_workspace_tabs()
         self._status_bar.showMessage(
-            tr("Opened WB Figure Layout workspace.", self._language),
+            tr("Opened Figure Layout.", self._language),
             3000,
         )
 
-    def _active_wb_plot_source(self) -> dict[str, object]:
+    def _active_layout_source(self) -> dict[str, object]:
         if self._image_path is None:
             return {"error": "Upload or select a WB image first."}
         roi = self.canvas.get_roi()
@@ -1775,13 +1769,13 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             "raw_image_size": self.canvas.raw_image_size(),
         }
 
-    def _run_wb_plot_auto_fit_detection(
+    def _run_layout_auto_fit_detection(
         self,
         expected_lane_count: int | None,
         reuse_existing: bool,
     ) -> dict[str, object]:
         """Run/reuse guided detection without changing densitometry mode."""
-        source = self._active_wb_plot_source()
+        source = self._active_layout_source()
         if source.get("error"):
             return source
 
@@ -1792,7 +1786,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         search_roi = source["roi"]
         # The same native-depth lane-fitting detector as Quantify, so figure
         # crops get the same lane and band placement as the measured boxes.
-        lane_fit = self._wb_plot_lane_fit_detections(search_roi, expected_lane_count)
+        lane_fit = self._layout_auto_fit_detections(search_roi, expected_lane_count)
         if lane_fit is None:
             return {
                 "error": tr(
@@ -1815,7 +1809,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         source["reused"] = False
         return source
 
-    def _set_wb_plot_auto_fit_overlay(self, crop: QRectF | None) -> None:
+    def _set_layout_auto_fit_overlay(self, crop: QRectF | None) -> None:
         """Show/clear Auto-Fit review overlays in the active source viewer."""
         if crop is None:
             self.canvas.clear_auto_overlays()
@@ -1826,10 +1820,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             return
         self.canvas.set_final_crop_overlay(crop)
 
-    def _is_wb_plot_workspace_active(self) -> bool:
+    def _layout_workspace_active(self) -> bool:
         return (
             not self._figure_workspace.isHidden()
-            and self._figure_workspace_stack.currentWidget() is self._wb_plot_workspace_host
+            and self._figure_workspace_stack.currentWidget() is self._layout_workspace_host
             and self._figure_mode_window is not None
         )
 
@@ -1864,7 +1858,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         figure = self._figure_mode_window
         if (
             figure is not None
-            and self._is_wb_plot_workspace_active()
+            and self._layout_workspace_active()
             and event.matches(QKeySequence.StandardKey.Undo)
         ):
             figure._queue_canvas_undo()
@@ -1876,7 +1870,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if self.canvas.is_rotation_mode():
             self._on_rotate_requested()
             return
-        if self._is_wb_plot_workspace_active() and self._figure_mode_window is not None:
+        if self._layout_workspace_active() and self._figure_mode_window is not None:
             if self._figure_mode_window.apply_roi_to_selected_slot():
                 self._status_bar.showMessage(
                     tr("The box was applied to the selected blot frame.", self._language), 3000
@@ -1948,7 +1942,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
 
     def _on_roi_changed(self, roi: QRectF) -> None:
         """A box was drawn on the active image."""
-        if self._is_wb_plot_workspace_active():
+        if self._layout_workspace_active():
             # Figure Layout: the box is the crop for the selected blot frame.
             self._auto_detections = []
             self.canvas.clear_auto_overlays()
@@ -1968,7 +1962,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
 
     def _on_auto_rois_changed(self, detections: list[dict]) -> None:
         """Band boxes were edited on the active image."""
-        if not self._is_wb_plot_workspace_active():
+        if not self._layout_workspace_active():
             if self._active_slot_index is not None:
                 self._on_quant_boxes_edited(self._active_slot_index, detections)
             return
@@ -1983,7 +1977,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
 
     def _on_params_changed(self) -> None:
         """The lane count changed."""
-        if not self._is_wb_plot_workspace_active():
+        if not self._layout_workspace_active():
             self._on_quant_lane_count_changed()
 
     def _set_same_size_crops(self, enabled: bool) -> None:
@@ -2087,7 +2081,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
     def _current_workspace_key(self) -> str | None:
         if self._home_mode_active or self._figure_workspace.isHidden():
             return None
-        return "workspace_layout" if self._is_wb_plot_workspace_active() else "workspace_quant"
+        return "workspace_layout" if self._layout_workspace_active() else "workspace_quant"
 
     def _remember_layout_sizes(self) -> None:
         """Note where the dividers are before the workspace changes."""

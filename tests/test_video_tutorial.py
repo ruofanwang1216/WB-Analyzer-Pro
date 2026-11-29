@@ -81,7 +81,7 @@ def test_packaged_app_keeps_what_the_video_player_needs():
     """QtMultimedia fails to import in the installer when QtNetwork is excluded."""
     from pathlib import Path
 
-    spec = (Path(__file__).resolve().parent / "pyinstaller.spec").read_text(encoding="utf-8")
+    spec = (Path(__file__).resolve().parent.parent / "pyinstaller.spec").read_text(encoding="utf-8")
     excludes = spec.split("excludes=[", 1)[1].split("]", 1)[0]
     assert "PySide6.QtNetwork" not in excludes
     assert "PySide6.QtMultimedia" not in excludes

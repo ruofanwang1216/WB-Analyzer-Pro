@@ -40,12 +40,6 @@ class ImageOperationsMixin:
             "Custom rotation mode enabled — drag to align the red crosshair, then press Return/Enter to apply."
         )
 
-    def _on_cancel_rotate_requested(self) -> None:
-        if self._active_slot_index is None or self._image_path is None:
-            return
-        self.canvas.cancel_rotation_mode()
-        self._status_bar.showMessage("Custom rotation canceled.")
-
     def _image_operation_snapshot(self) -> dict | None:
         if self._active_slot_index is None or self._image_path is None:
             return None

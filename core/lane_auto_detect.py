@@ -216,17 +216,6 @@ def _flank_shoulder(profile: np.ndarray, peak: int, step: int, limit: int) -> tu
     return idx[start - 1], idx[end]
 
 
-def _shifted(column: np.ndarray, shift: int) -> np.ndarray:
-    """column moved so that out[y] == column[y + shift] (zeros outside)."""
-    out = np.zeros_like(column)
-    n = len(column)
-    if shift >= 0:
-        out[: n - shift] = column[shift:]
-    else:
-        out[-shift:] = column[: n + shift]
-    return out
-
-
 def _resolve_adjacent_bands(
     signal: np.ndarray, rows: list[dict], centres: np.ndarray, pitch: float
 ) -> None:

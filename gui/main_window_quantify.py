@@ -115,13 +115,7 @@ class QuantifyMixin:
         return (
             not self._home_mode_active
             and not self._figure_workspace.isHidden()
-            and not self._is_wb_plot_workspace_active()
-        )
-
-    def _quant_auto_active(self) -> bool:
-        return (
-            not self._is_wb_plot_workspace_active()
-            and self.canvas.is_quant_auto_review()
+            and not self._layout_workspace_active()
         )
 
     # ── Detection ─────────────────────────────────────────────────────────────
@@ -270,7 +264,7 @@ class QuantifyMixin:
 
     def _run_quant_auto_lane_detect(self) -> None:
         """"Detect again": box the active image afresh with the lane count shown."""
-        if self._is_wb_plot_workspace_active():
+        if self._layout_workspace_active():
             return
         index = self._quant_require_active_slot()
         if index is None:
@@ -579,7 +573,7 @@ class QuantifyMixin:
 
     # ── Figure Layout: Auto-Fit detection ─────────────────────────────────────
 
-    def _wb_plot_lane_fit_detections(
+    def _layout_auto_fit_detections(
         self, search_roi, expected_lane_count: int | None
     ) -> tuple[list[dict], dict] | None:
         """Bands inside a drawn region for Figure Layout Auto-Fit, or None.

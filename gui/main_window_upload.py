@@ -472,7 +472,7 @@ class UploadMixin:
         if selected_display_tiffs and self._home_mode_active:
             # Importing from Home goes straight to the Quantify workspace so
             # the lane settings and Analyze are on screen without a detour.
-            self._on_figure_generation_clicked()
+            self._open_quantify_workspace()
 
         if selected_display_tiffs:
             existing_loaded = {

@@ -260,7 +260,7 @@ class ParamPanel(QWidget):
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
-    def set_wb_plot_simplified(self, enabled: bool) -> None:
+    def set_layout_simplified(self, enabled: bool) -> None:
         """Hide the band box controls while Figure Layout is on screen."""
         self._roi_group.setVisible(not enabled)
 

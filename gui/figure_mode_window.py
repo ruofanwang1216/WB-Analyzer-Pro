@@ -49,7 +49,7 @@ from core.export_engine import (
 )
 from core.band_auto_fit import calculate_band_auto_fit, equalize_strip_heights
 from core.image_transform import geometry_transform_from_dict
-from core.condition_template import even_lane_group_ranges, make_condition_table
+from core.condition_template import make_condition_table
 from core.figure_project import (
     BlotSlot, ConditionTable, FigureProject,
     GlobalLayout, ImageBBox, LaneROI, Panel, SourceRef,
@@ -132,11 +132,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._current_step = 1
 
         # Dynamic sidebar sub-widgets rebuilt when project structure changes
-        self._step4_slot_widgets: list[QWidget] = []
+        self._fill_slot_widgets: list[QWidget] = []
 
         self._build_ui()
         # Build directly in the requested display language. This prevents a
-        # lazily-created WB Figure workspace from falling back to English.
+        # lazily-created Figure Layout workspace from falling back to English.
         self.set_language(self._language)
         self._undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self._undo_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -247,6 +247,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             slot.geometry_transform = geometry
             slot.preserve_image_aspect = True
             slot.saved_preview_path = ""
+            if len(row["boxes"]) == lane_count:
+                # Lane names sit over the measured lanes, also when they are unevenly spaced.
+                slot.lane_rois = self._lane_rois_for_crop(
+                    tuple(sorted(box.center().x() for box in row["boxes"])), crop
+                )
             if row.get("name"):
                 slot.label = str(row["name"])
             frame = self._canvas._blot_frames.get(
@@ -270,7 +275,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._project.global_layout.show_condition_table = True
             self._project.global_layout.condition_table_row_height_pt = 13.0
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.fit_frame_content_to_view()
         self.go_to_step(2)
@@ -386,15 +391,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         panel_outer.setContentsMargins(1, 1, 1, 1)
         panel_outer.setSpacing(0)
 
-        self._grp1 = self._build_step1()
-        self._grp4 = self._build_apply_roi_step()
-        self._grp5 = self._build_saved_blot_files_step()
-        self._grp6 = self._build_step6()
-        for grp in (self._grp1, self._grp4, self._grp5, self._grp6):
+        self._layout_group = self._build_layout_step()
+        self._fill_group = self._build_apply_roi_step()
+        self._saved_blots_group = self._build_saved_blot_files_step()
+        self._export_group = self._build_export_step()
+        for grp in (self._layout_group, self._fill_group, self._saved_blots_group, self._export_group):
             grp.set_flat(True)
         # Saved Blot Files open from a button, like Saved Templates.
-        self._grp5.setParent(self)
-        self._grp5.hide()
+        self._saved_blots_group.setParent(self)
+        self._saved_blots_group.hide()
 
         # The Fill how-to lives behind a "?" next to the heading, like the
         # ROI card in Quantify & Plot.  The hidden label only holds the text.
@@ -414,7 +419,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         self._fill_help_btn.clicked.connect(self._show_fill_help)
         # The hint above already says it; drop the repeated wording.
-        for label in self._grp4.findChildren(QLabel):
+        for label in self._fill_group.findChildren(QLabel):
             if label.text() in {"Detection", "select then hit Enter/Return"}:
                 label.setParent(self)
                 label.hide()
@@ -431,9 +436,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._step_badges: list[QLabel] = []
         self._step_pages: list[QWidget] = []
         section_contents: list[list[QWidget]] = [
-            [self._grp1],
-            [self._grp4],
-            [self._grp6, self._save_panel],
+            [self._layout_group],
+            [self._fill_group],
+            [self._export_group, self._save_panel],
         ]
         for number, widgets in enumerate(section_contents, start=1):
             section = QWidget()
@@ -562,9 +567,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         splitter.setHandleWidth(7)
 
         self._blot_file_list.setMaximumHeight(16777215)
-        self._grp5.setParent(splitter)
-        splitter.addWidget(self._grp5)
-        self._grp5.show()
+        self._saved_blots_group.setParent(splitter)
+        splitter.addWidget(self._saved_blots_group)
+        self._saved_blots_group.show()
 
         preview_panel = QWidget()
         preview_layout = QVBoxLayout(preview_panel)
@@ -611,8 +616,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._blot_file_list.currentItemChanged.disconnect(preview_on_select)
             self._blot_file_preview_canvas = None
             # Hand the list back before the dialog is destroyed.
-            self._grp5.setParent(self)
-            self._grp5.hide()
+            self._saved_blots_group.setParent(self)
+            self._saved_blots_group.hide()
             self._blot_file_dialog = None
             dialog.deleteLater()
 
@@ -774,13 +779,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         self._apply_condition_templates_to_panels(result)
 
-    @staticmethod
-    def _even_lane_group_ranges(
-        lane_count: int, group_count: int
-    ) -> list[tuple[int, int]]:
-        """Compatibility wrapper for the extracted grouping service."""
-        return even_lane_group_ranges(lane_count, group_count)
-
     def _request_custom_lane_ranges(
         self,
         lane_count: int,
@@ -836,31 +834,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._active_table_style = "custom"
         self._project.global_layout.show_condition_table = True
         self._project.global_layout.condition_table_row_height_pt = 13.0
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         # Preserve the user's current zoom/pan while the horizontal layout
         # aligns every blot stack below the tallest condition table.
         self._recompute_and_refresh(fit_view=False)
         self._canvas.restore_blot_view_state(blot_view_state)
-
-    def _apply_condition_template(
-        self,
-        *,
-        attach_current: bool,
-        target_panel_idx: int | None,
-        lane_count: int,
-        condition_rows: int,
-        group_ranges: object,
-    ) -> None:
-        if not attach_current or target_panel_idx is None:
-            return
-        self._apply_condition_templates_to_panels([
-            (
-                target_panel_idx,
-                lane_count,
-                condition_rows,
-                group_ranges,
-            )
-        ])
 
     # ── Draw band with ROI ────────────────────────────────────────────────
 
@@ -1004,9 +982,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if self._same_size_crops_handler is not None:
             self._same_size_crops_handler(bool(enabled))
 
-    def _rebuild_step4(self) -> None:
+    def _rebuild_fill_step(self) -> None:
         """Refresh the active target label after project structure changes."""
-        self._step4_slot_widgets.clear()
+        self._fill_slot_widgets.clear()
         if self._project is None:
             self._active_slot_ref = None
         elif self._active_slot_ref is not None:
@@ -1233,7 +1211,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 spin.setValue(val)
                 spin.blockSignals(False)
         self._active_slot_ref = None
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh()
         self._select_blot_file_id(blot_file_id)
 
@@ -1329,8 +1307,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         has_floating_slot = bool(self._canvas.selected_overlay_blot_items())
         has_target = has_structured_slot or has_floating_slot
-        self._grp4.setVisible(True)
-        self._grp4.set_expanded(has_target)
+        self._fill_group.setVisible(True)
+        self._fill_group.set_expanded(has_target)
 
     def _on_canvas_blot_selected(self, ref: SourceRef) -> None:
         if ref.panel_idx is None or ref.slot_idx is None:
@@ -1561,7 +1539,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 self._equalize_panel_strip_heights(ref.panel_idx, frame_width_pt)
             # Keep lane definitions and frame width unchanged. Only Auto-Fit
             # height follows the tight crop so contain-scaling fills the frame.
-            self._rebuild_step4()
+            self._rebuild_fill_step()
             self._recompute_and_refresh(fit_view=False)
             self._canvas.restore_blot_view_state(blot_view_state)
 
@@ -1627,7 +1605,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return None
 
     @staticmethod
-    def _lane_rois_for_auto_fit(
+    def _lane_rois_for_crop(
         source_centers_x: tuple[float, ...],
         crop: ImageBBox,
     ) -> list[LaneROI]:
@@ -1757,14 +1735,14 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         else:
             slot.preserve_image_aspect = False
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.restore_blot_view_state(blot_view_state)
         return True
 
     # ── Step 4: Export ────────────────────────────────────────────────────
 
-    def _build_step6(self) -> _CollapseGroup:
+    def _build_export_step(self) -> _CollapseGroup:
         grp = _CollapseGroup("Export Figure", step_number=4)
         bl = grp.body_layout()
 
@@ -2249,7 +2227,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             live_item.roi = dict(saved_item.get("roi") or {})
             live_item.transform = dict(saved_item.get("transform") or {})
 
-    def _on_reset_figure_generation(self) -> None:
+    def _on_reset_figure(self) -> None:
         self._project = None
         self._layout_result = None
         self._active_slot_ref = None
@@ -2282,7 +2260,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if self._template_list.count():
             self._template_list.setCurrentRow(0)
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._annot_undo_btn.setEnabled(False)
         self._on_canvas_selection_changed()
 

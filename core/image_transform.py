@@ -464,14 +464,6 @@ def image_array_to_raw_luminance(arr: np.ndarray) -> np.ndarray:
 # ── Display defaults carried by the image file ──────────────────────────────
 
 
-def encode_display_settings(params: ImageTransformParams, *, source: str = "") -> str:
-    """Return the TIFF ImageDescription text that stores display settings."""
-    payload: dict[str, Any] = image_transform_to_dict(params)
-    if source:
-        payload["source"] = source
-    return json.dumps({DISPLAY_SETTINGS_KEY: payload}, separators=(",", ":"))
-
-
 def embedded_display_settings(img: Any) -> ImageTransformParams | None:
     """Read display settings stored in a TIFF ImageDescription, if any."""
     try:

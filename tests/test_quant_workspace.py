@@ -227,7 +227,7 @@ class QuantWorkspaceTests(unittest.TestCase):
     def test_command_z_undoes_figure_layout_from_anywhere_in_the_window(self) -> None:
         window = MainWindowFactory.make()
         window.show()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         figure = window._figure_mode_window
         figure._on_apply_structure()
         original = self._first_label(figure)
@@ -258,7 +258,7 @@ class QuantWorkspaceTests(unittest.TestCase):
     def test_command_z_in_a_text_field_keeps_its_own_undo(self) -> None:
         window = MainWindowFactory.make()
         window.show()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         figure = window._figure_mode_window
         figure._on_apply_structure()
         self._change_first_label(figure, "Changed")
@@ -274,11 +274,11 @@ class QuantWorkspaceTests(unittest.TestCase):
     def test_command_z_leaves_figure_layout_alone_in_quantify(self) -> None:
         window = MainWindowFactory.make()
         window.show()
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         figure = window._figure_mode_window
         figure._on_apply_structure()
         self._change_first_label(figure, "Changed")
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
 
         self._press_undo(window._image_panels[0].canvas)
         for _ in range(5):
@@ -311,15 +311,15 @@ class QuantWorkspaceTests(unittest.TestCase):
         window.resize(1400, 900)
         window.show()
         self._app.processEvents()
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         self._app.processEvents()
         window._workspace_splitter.setSizes([500, 600])
         self._app.processEvents()
         chosen = window._workspace_splitter.sizes()
 
-        window._on_wb_plot_mode()
+        window._open_layout_workspace()
         self._app.processEvents()
-        window._on_figure_generation_clicked()
+        window._open_quantify_workspace()
         self._app.processEvents()
 
         restored = window._workspace_splitter.sizes()

@@ -562,7 +562,7 @@ class ImageCanvas(QGraphicsView):
         self._fixed_roi_viewport_size: QSizeF | None = None
         self._moving_fixed_roi = False
         self._fixed_roi_move_offset = QPointF()
-        self._wb_plot_roi_only = False
+        self._crop_box_only = False
 
         # High-quality rendering for both shapes and pixmaps
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -1197,9 +1197,9 @@ class ImageCanvas(QGraphicsView):
         self._fixed_roi_enabled = enabled
         self._moving_fixed_roi = False
 
-    def set_wb_plot_roi_only(self, enabled: bool) -> None:
-        """Use single large ROI behavior for WB Plot cropping."""
-        self._wb_plot_roi_only = enabled
+    def set_crop_box_only(self, enabled: bool) -> None:
+        """One crop box at a time, as Figure Layout needs."""
+        self._crop_box_only = enabled
         if enabled:
             self.set_quant_auto_review(False)
             self.clear_auto_overlays()
@@ -1366,9 +1366,6 @@ class ImageCanvas(QGraphicsView):
 
     def is_quant_auto_review(self) -> bool:
         return self._quant_auto_review
-
-    def is_fixed_roi_mode(self) -> bool:
-        return bool(self._fixed_roi_enabled)
 
     def refresh_auto_band_labels(self) -> None:
         self._refresh_auto_band_labels()
@@ -1705,15 +1702,6 @@ class ImageCanvas(QGraphicsView):
     def _angle_label_text(self) -> str:
         return f"Angle: {self._rotation_angle_deg:+.2f}°"
 
-    def get_image_scale(self) -> float:
-        """Return scale factor to convert scene coords → original image pixel coords.
-
-        Scene coordinates deliberately stay at full raw/presentation resolution,
-        even when a large display preview is sampled and its pixmap item is scaled.
-        Therefore scene coordinates already equal image coordinates.
-        """
-        return 1.0
-
     def zoom_in(self) -> None:
         """Zoom in 20%, centered on viewport center. Max 800%."""
         if self.transform().m11() < 8.0:
@@ -1793,7 +1781,7 @@ class ImageCanvas(QGraphicsView):
         # finished and the main window decides what it replaces.
         self._scene.clearSelection()
         self.clear_region()
-        if self._wb_plot_roi_only:
+        if self._crop_box_only:
             self.clear_auto_overlays()
         self._drawing = True
         self._draw_start = sp

@@ -33,7 +33,7 @@ EMU_PER_PT: int = 12700       # PPTX English Metric Units per typographic point
 # (468 pt × 1.5 = 702 scene-px wide) without being too large.
 SCREEN_SCALE: float = 1.5
 
-# WB Plot figure lanes should retain a stable visual width.  The blot strip and
+# Figure lanes should retain a stable visual width.  The blot strip and
 # condition-table columns grow or shrink with lane count instead of stretching a
 # small number of lanes across the full canvas width.
 DEFAULT_LANE_WIDTH_PT: float = 36.0

@@ -1,4 +1,4 @@
-"""core/figure_project.py — Data model for WB Plot Figure Generation.
+"""core/figure_project.py — Data model of a Figure Layout figure.
 
 Coordinate-system conventions (strict — never mix between spaces):
 

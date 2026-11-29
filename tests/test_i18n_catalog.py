@@ -13,7 +13,7 @@ from pathlib import Path
 
 from utils.i18n import LANG_ZH_CN, _ZH_CN, tr, tr_display, tr_rendered
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 GUI_FILES = sorted((ROOT / "gui").glob("*.py")) + [ROOT / "main.py"]
 SOURCE_FILES = GUI_FILES + sorted((ROOT / "core").glob("*.py"))
 

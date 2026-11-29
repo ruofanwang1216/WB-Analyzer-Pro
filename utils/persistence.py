@@ -16,7 +16,7 @@ class AppPersistence:
     """
     Owns lightweight app persistence:
     - stable per-user data folder (see config/paths.py)
-    - minimal config.json for app/debug/UI state
+    - minimal config.json for app and UI state
     - remembered defaults for user-triggered exports
     """
 
@@ -69,9 +69,6 @@ class AppPersistence:
                 "sidebar_collapsed": False,
                 "language": "en",
             },
-            "debug": {
-                "last_analysis": None,
-            },
         }
 
     def _ensure_config_exists(self) -> None:
@@ -98,7 +95,7 @@ class AppPersistence:
             encoding="utf-8",
         )
 
-    def update_config(self, *, paths: dict[str, Any] | None = None, ui: dict[str, Any] | None = None, debug: dict[str, Any] | None = None) -> None:
+    def update_config(self, *, paths: dict[str, Any] | None = None, ui: dict[str, Any] | None = None) -> None:
         data = self.read_config()
         data.setdefault("app", {})
         data["app"]["name"] = APP_NAME
@@ -114,9 +111,9 @@ class AppPersistence:
         if ui:
             data["ui"].update(ui)
 
-        data.setdefault("debug", {})
-        if debug:
-            data["debug"].update(debug)
+        # Earlier versions kept the last analysis here; the analysis record of
+        # an export replaces it.
+        data.pop("debug", None)
 
         self.write_config(data)
 
