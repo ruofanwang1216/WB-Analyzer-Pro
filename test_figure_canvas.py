@@ -1634,7 +1634,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertFalse(window._auto_disclosure.isHidden())
         self.assertTrue(window._auto_disclosure.is_expanded())
         self.assertEqual(window._auto_disclosure._header.height(), 30)
-        self.assertTrue(window._fixed_roi_disclosure.isHidden())
+        self.assertTrue(window._same_size_check.isHidden())
         self.assertTrue(window._selected_slot_lbl.isHidden())
         self.assertTrue(window._auto_fit_alignment.isHidden())
         self.assertEqual(window._auto_fit_alignment.currentData(), "auto")
@@ -1652,16 +1652,19 @@ class FigureModeStructureTests(unittest.TestCase):
         window._manual_detect_radio.setChecked(True)
 
         self.assertTrue(window._auto_disclosure.isHidden())
-        self.assertFalse(window._fixed_roi_disclosure.isHidden())
-        self.assertFalse(window._fixed_roi_disclosure.is_expanded())
-        fixed_button_texts = [
-            button.text()
-            for button in window._fixed_roi_disclosure.findChildren(QPushButton)
-        ]
-        self.assertEqual(
-            fixed_button_texts,
-            ["Fix ROI", "Cancel Fixed ROI"],
-        )
+        # Manual offers one choice: every hand-drawn crop the same size.
+        self.assertFalse(window._same_size_check.isHidden())
+        self.assertEqual(window._same_size_check.text(), "Same-size crops")
+        asked: list[bool] = []
+        window.set_same_size_crops_handler(asked.append)
+        window._same_size_check.setChecked(True)
+        self.assertEqual(asked, [True])
+
+        # Back in Auto the choice is switched off again.
+        window._auto_detect_radio.setChecked(True)
+        self.assertEqual(asked, [True, False])
+        self.assertTrue(window._same_size_check.isHidden())
+        self.assertFalse(window._same_size_check.isChecked())
 
     def test_saved_template_browser_previews_and_applies_selected_template(self) -> None:
         window = FigureModeWindow()
@@ -4369,7 +4372,6 @@ class FigureModeStructureTests(unittest.TestCase):
             slot.bounding_box,
             ImageBBox(16.0, 40.0, 101.0, 18.0),
         )
-        self.assertEqual(slot.lane_crops, [])
         self.assertTrue(slot.preserve_image_aspect)
         self.assertEqual(
             slot.geometry_transform,

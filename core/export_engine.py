@@ -39,7 +39,6 @@ from core.image_transform import (
     image_transform_from_dict,
     transform_pixels_16_to_8,
 )
-from core.lane_composition import compose_lane_crops
 from core.band_auto_fit import aspect_fit_placement
 from core.layout_engine import (
     EXPORT_DPI, LayoutItem, LayoutResult, SCREEN_DPI, SCREEN_SCALE,
@@ -244,7 +243,6 @@ def _crop_qimage(
     image_path: str,
     crop_px: dict | None,
     image_transform: dict | None = None,
-    lane_crops_px: list[dict] | None = None,
     geometry_transform: dict | None = None,
 ) -> QImage:
     """Load *image_path* and crop to *crop_px* (IMAGE_PX coordinates).
@@ -270,12 +268,8 @@ def _crop_qimage(
     )
     geometry = geometry_transform_from_dict(geometry_transform)
     if geometry.is_identity():
-        # The continuous crop is authoritative. Legacy Auto-Fit files may
-        # still contain per-lane raw-space crops.
         if crop_px:
             pixels = _crop_array(pixels, crop_px)
-        elif lane_crops_px:
-            pixels = compose_lane_crops(pixels, lane_crops_px)
         if pixels.size == 0:
             return QImage()
         display = transform_pixels_16_to_8(pixels, tone)
@@ -483,7 +477,6 @@ class PDFExporter:
                 item.image_path,
                 item.image_crop_px,
                 item.image_transform,
-                item.image_lane_crops_px,
                 geometry_transform=item.geometry_transform,
             )
             if not img.isNull():
@@ -771,7 +764,6 @@ class PPTXExporter:
                 item.image_path,
                 item.image_crop_px,
                 item.image_transform,
-                item.image_lane_crops_px,
                 geometry_transform=item.geometry_transform,
             )
             png_bytes = _qimage_to_png_bytes(image)

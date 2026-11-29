@@ -6,9 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QSizeF, QEvent
+from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QEvent
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -19,34 +17,30 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QStackedWidget,
-    QToolBar, QStatusBar, QDockWidget, QMessageBox,
+    QToolBar, QMessageBox,
     QFileDialog,  # noqa: F401 - used by the mixins; kept importable from here
-    QHBoxLayout, QToolButton, QPushButton, QFrame, QSizePolicy, QLabel, QListWidget, QDialog, QGridLayout, QComboBox,
+    QHBoxLayout, QToolButton, QPushButton, QFrame, QSizePolicy, QLabel, QListWidget, QGridLayout, QComboBox,
     QSpacerItem,
 )
 
 from config.settings import (
     APP_NAME,
     COLOR_ACCENT,
-    COLOR_ACCENT_DARK,
     COLOR_ACCENT_LIGHT,
     COLOR_ACCENT_TEXT,
     COLOR_BORDER,
     COLOR_BORDER_LIGHT,
-    COLOR_ROW_ALT,
     COLOR_SURFACE,
     COLOR_TEXT,
     COLOR_TEXT_HINT,
     COLOR_TEXT_MUTED,
 )
-from core.band_detector import group_auto_detected_rows
 from core.image_transform import (
     ImageTransformParams,
-    apply_geometry_to_display,
     geometry_transform_to_dict,
     image_transform_to_dict,
 )
-from gui.figure_generation import FigureTypeDialog, ColumnSetupDialog, ColumnTableWindow
+from gui.figure_generation import ColumnTableWindow
 from gui.image_canvas import ImageCanvas
 from gui.image_transform_dialog import ImageTransformDialog
 from gui.param_panel import ParamPanel
@@ -63,158 +57,21 @@ from gui.icons import (
     _panel_arrow_icon,
     _theme_toggle_icon,
 )
-from gui.workers import (
-    MeasurementWorker,
-    UploadConversionWorker,
-)
+from gui.workers import UploadConversionWorker
 from gui.image_panel_widgets import (
     AUTO_STRAIGHTEN_TOOLTIP,
     _ImagePanelWidget,
 )
 from gui.main_window_upload import UploadMixin
 from gui.main_window_image_ops import ImageOperationsMixin
-from gui.main_window_fixed_roi import FixedRoiMixin
-from gui.main_window_auto_lanes import AutoLaneMixin
+from gui.main_window_quantify import QuantifyMixin
 
 log = get_logger(__name__)
 
 _MAX_IMAGE_PANELS = 4
 
 
-def _infer_auto_fit_dark_on_light_pixels(
-    detector_pixels: np.ndarray,
-    search_roi: QRectF | None,
-) -> bool:
-    """Infer whether the rough ROI contains dark bands on a light background."""
-    try:
-        pixels = np.asarray(detector_pixels)
-        if pixels.ndim == 3:
-            rgb = pixels[:, :, :3].astype(np.float64)
-            pixels = (
-                0.299 * rgb[:, :, 0]
-                + 0.587 * rgb[:, :, 1]
-                + 0.114 * rgb[:, :, 2]
-            )
-        else:
-            pixels = pixels.astype(np.float64)
-        if pixels.ndim != 2 or pixels.size == 0:
-            return False
-
-        if search_roi is not None:
-            height, width = pixels.shape
-            left = max(0, min(width - 1, int(search_roi.left())))
-            top = max(0, min(height - 1, int(search_roi.top())))
-            right = max(left + 1, min(width, int(np.ceil(search_roi.right()))))
-            bottom = max(top + 1, min(height, int(np.ceil(search_roi.bottom()))))
-            pixels = pixels[top:bottom, left:right]
-        if pixels.size == 0:
-            return False
-
-        border = np.concatenate((
-            pixels[0, :].reshape(-1),
-            pixels[-1, :].reshape(-1),
-            pixels[:, 0].reshape(-1),
-            pixels[:, -1].reshape(-1),
-        ))
-        background = float(np.median(border))
-        low = float(np.percentile(pixels, 5.0))
-        high = float(np.percentile(pixels, 95.0))
-        dark_contrast = max(0.0, background - low)
-        light_contrast = max(0.0, high - background)
-        return dark_contrast > light_contrast
-    except Exception:
-        log.exception("Could not infer WB Auto-Fit polarity; using light-on-dark first")
-        return False
-
-
-def _infer_auto_fit_dark_on_light(
-    image_path: str,
-    search_roi: QRectF | None,
-) -> bool:
-    """Backward-compatible path wrapper for Auto-Fit polarity inference."""
-    from core.band_detector import load_auto_detection_pixels
-
-    try:
-        pixels = load_auto_detection_pixels(image_path)
-    except Exception:
-        log.exception("Could not load WB Auto-Fit pixels; using light-on-dark first")
-        return False
-    return _infer_auto_fit_dark_on_light_pixels(pixels, search_roi)
-
-
-def _run_auto_fit_guided_with_polarity_fallback(
-    image_path: str,
-    *,
-    search_roi: QRectF | None,
-    expected_lane_count: int | None,
-    sensitivity: float = 0.5,
-    detector_pixels: np.ndarray | None = None,
-) -> tuple[list[dict], dict]:
-    """Detect a figure strip and retry with reversed polarity when needed."""
-    from core.band_detector import auto_detect_guided, auto_detect_guided_pixels
-
-    common = {
-        "sensitivity": sensitivity,
-        "search_rect": search_roi,
-        "expected_lane_count": expected_lane_count,
-        "target_band_row": None,
-        "expected_rows_per_lane": None,
-        "return_metadata": True,
-    }
-    if detector_pixels is None:
-        primary_dark_on_light = _infer_auto_fit_dark_on_light(
-            image_path, search_roi
-        )
-        detector = auto_detect_guided
-        detector_source = image_path
-    else:
-        presentation_pixels = np.asarray(detector_pixels)
-        primary_dark_on_light = _infer_auto_fit_dark_on_light_pixels(
-            presentation_pixels, search_roi
-        )
-        detector = auto_detect_guided_pixels
-        detector_source = presentation_pixels
-
-    detections, metadata = detector(
-        detector_source,
-        dark_on_light=primary_dark_on_light,
-        **common,
-    )
-    total_bands = sum(len(lane.get("bands", [])) for lane in detections)
-    if total_bands > 0:
-        metadata = dict(metadata)
-        metadata["detected_polarity"] = (
-            "dark_on_light" if primary_dark_on_light else "light_on_dark"
-        )
-        return detections, metadata
-
-    reversed_detections, reversed_metadata = detector(
-        detector_source,
-        dark_on_light=not primary_dark_on_light,
-        **common,
-    )
-    reversed_total = sum(
-        len(lane.get("bands", [])) for lane in reversed_detections
-    )
-    if reversed_total > total_bands:
-        reversed_metadata = dict(reversed_metadata)
-        reversed_metadata["detected_polarity"] = (
-            "light_on_dark" if primary_dark_on_light else "dark_on_light"
-        )
-        return reversed_detections, reversed_metadata
-
-    metadata = dict(metadata)
-    metadata["detected_polarity"] = (
-        "dark_on_light" if primary_dark_on_light else "light_on_dark"
-    )
-    return detections, metadata
-
-
-# ── Background measurement worker ──────────────────────────────────────────
-
-# ── Main window ────────────────────────────────────────────────────────────────
-
-class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
+class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -222,22 +79,18 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self.setMinimumSize(900, 600)
 
         self._image_path: str | None = None
-        self._lane_rects: list[QRectF] = []      # N subdivided lane ROIs
-        self._band_roi: QRectF | None = None     # user-drawn band window
         self._auto_detections: list[dict] = []
         self._active_slot_index: int | None = None
         self._slot_states: list[dict] = [
             {
                 "path": None,
                 "selected": False,
-                "lane_rects": [],
-                "band_roi": None,
                 "auto_detections": [],
                 "image_operation_history": [],
+                "quant": None,
             }
             for _ in range(_MAX_IMAGE_PANELS)
         ]
-        self._current_mode = "manual"
         self._persistence = AppPersistence()
         self._persistence.update_config()
         saved_language = self._persistence.read_config().get("ui", {}).get("language", LANG_EN)
@@ -251,8 +104,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         )
 
         # Worker thread references (kept to avoid GC)
-        self._worker: MeasurementWorker | None = None
-        self._worker_thread: QThread | None = None
         self._upload_worker: UploadConversionWorker | None = None
         self._upload_thread: QThread | None = None
         self._pending_upload: dict[str, list[Path]] | None = None
@@ -273,7 +124,9 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._figure_mode_window = None
         self._workspace_focus_target: str = "image"
         self._home_mode_active = True
-        self._analyze_return_shortcuts: list[QShortcut] = []
+        self._return_shortcuts: list[QShortcut] = []
+        self._same_size_crops = False
+        self._init_quantify_state()
         self._image_transform_dialog: ImageTransformDialog | None = None
 
         self._persist_layout_on_close = False
@@ -290,7 +143,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._connect_signals()
         self._register_shortcuts()
         self._set_language(self._language, persist=False)
-        self.canvas.set_interaction_mode(self._current_mode)
 
     # ── UI construction ────────────────────────────────────────────────────────
 
@@ -392,10 +244,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._act_open.setShortcut(QKeySequence.StandardKey.Open)
 
         self._act_image_transform = QAction("Image Transform", self)
-
-        self._act_analyze = QAction("Analyze", self)
-        self._act_analyze.setShortcut(QKeySequence("Ctrl+Return"))
-        self._act_analyze.setEnabled(False)
 
         def _make_action_button(action: QAction, name: str) -> QToolButton:
             btn = QToolButton()
@@ -636,8 +484,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._image_panels = [_ImagePanelWidget() for _ in range(_MAX_IMAGE_PANELS)]
         for panel in self._image_panels:
             panel.setVisible(False)
-            # Analyze lives in each image's own toolbar (one shared action).
-            panel.analyze_btn.setDefaultAction(self._act_analyze)
         viewer_column_layout.addWidget(self._viewer_container, 1)
         # Keep `self.canvas` alias for backward compatibility with existing methods.
         self.canvas = self._image_panels[0].canvas
@@ -661,11 +507,8 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         viewer_column_layout.addWidget(self._empty_state, 1)
         self._center_splitter.addWidget(self._viewer_column)
 
-        # Results sit under the image.  The attribute keeps its old name.
-        self.results_panel = ResultsPanel(
-            default_export_dir_provider=self._persistence.default_results_export_dir,
-            export_dir_changed=self._persistence.remember_results_export_dir,
-        )
+        # The measured band rows sit under the images.
+        self.results_panel = ResultsPanel()
         self._results_dock = QFrame()
         self._results_dock.setObjectName("results_host")
         self._results_dock.setStyleSheet(
@@ -675,12 +518,12 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         results_host_layout.setContentsMargins(8, 4, 4, 8)
         results_host_layout.setSpacing(0)
         results_host_layout.addWidget(self.results_panel)
-        self._results_dock.setMinimumHeight(120)
+        self._results_dock.setMinimumHeight(170)
         self._results_dock.setVisible(False)
         self._center_splitter.addWidget(self._results_dock)
-        self._center_splitter.setStretchFactor(0, 4)
+        self._center_splitter.setStretchFactor(0, 3)
         self._center_splitter.setStretchFactor(1, 1)
-        self._center_splitter.setSizes([560, 190])
+        self._center_splitter.setSizes([520, 250])
         self._workspace_splitter.addWidget(self._center_splitter)
 
         self._figure_workspace = QWidget()
@@ -920,10 +763,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
     def _apply_persisted_ui_preferences(self) -> None:
         config = self._persistence.read_config()
         ui = config.get("ui", {})
-        saved_mode = ui.get("mode")
-        if isinstance(saved_mode, str):
-            self.param_panel.set_mode(saved_mode)
-            self._current_mode = self.param_panel.get_mode()
         collapsed = ui.get("sidebar_collapsed")
         if isinstance(collapsed, bool):
             self._set_files_panel_collapsed(collapsed, persist=False)
@@ -982,7 +821,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._refresh_theme_toggle()
         self._act_open.setText(tr("Import Images", language))
         self._act_image_transform.setText(tr("Image Transform", language))
-        self._act_analyze.setText(tr("Analyze", language))
         # "&&" shows a literal ampersand instead of a keyboard mnemonic.
         self._figure_generation_btn.setText(
             tr("① Quantify & Plot", language).replace("&", "&&")
@@ -1211,21 +1049,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         for panel in self._image_panels:
             panel.canvas.set_wb_plot_roi_only(enabled)
 
-    def _set_analyze_toolbar_visible(self, visible: bool) -> None:
-        """Show Analyze only while the densitometry workspace is selected."""
-        self._analyze_visible = bool(visible)
-        for panel in self._image_panels:
-            panel.analyze_btn.setVisible(self._analyze_visible)
-            panel._update_toolbar_layout()
-
-    @property
-    def _analyze_toolbar_btn(self) -> QToolButton:
-        """The Analyze button of the active image."""
-        index = self._active_slot_index
-        if index is None or not (0 <= index < len(self._image_panels)):
-            index = 0
-        return self._image_panels[index].analyze_btn
-
     def _set_import_toolbar_visible(self, visible: bool) -> None:
         """Expose image import only inside a selected workspace."""
         self._open_toolbar_action.setVisible(visible)
@@ -1241,7 +1064,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._sync_param_panel_visibility()
         self._results_dock.setVisible(False)
         self._set_import_toolbar_visible(True)
-        self._set_analyze_toolbar_visible(False)
         self._workspace_toolbar_action.setVisible(True)
         self._set_workspace_focus_target("image")
         self._sync_workspace_tabs()
@@ -1259,11 +1081,8 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
                 self._figure_mode_window.set_context_controls_widget(None)
             self._restore_param_panel()
             self._results_dock.setVisible(True)
-            self._act_analyze.setEnabled(
-            self._band_roi is not None or self._quant_auto_active()
-        )
         total = max(sum(self._workspace_splitter.sizes()), 1)
-        left = max(420, int(total * 0.50 if page == "wb_plot" else total * 0.58))
+        left = max(420, int(total * 0.50 if page == "wb_plot" else total * 0.52))
         right = max(360, total - left)
         self._workspace_splitter.setSizes([left, right])
         if page != "wb_plot":
@@ -1320,20 +1139,16 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         content.setParent(self._figure_table_host)
         self._figure_table_host_layout.addWidget(content)
 
-        self._embedded_preview_placeholder = QLabel(
-            tr("Generated figure preview will appear here.", self._language)
-        )
-        self._embedded_preview_placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;")
-        self._embedded_preview_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._figure_preview_host_layout.addWidget(self._embedded_preview_placeholder)
-
         table_window.setParent(self)
         table_window.set_figure_preview_host(self._figure_preview_host)
         table_window.panelFocusRequested.connect(self._on_workspace_panel_focus_requested)
+        # The table follows the band boxes; its value choice and its export
+        # come back to the measurements kept here.
+        table_window.metricChanged.connect(self._on_quant_metric_changed)
+        table_window.set_export_sheets_provider(self._quant_export_sheets)
         self._embedded_column_table = table_window
-        # Results flow straight into the table and chart.
-        table_window.set_auto_figure_enabled(True)
         table_window.set_language(self._language)
+        table_window._show_chart_placeholder()
         self._figure_windows = [table_window]
         self._remember_layout_sizes()
         self._show_figure_workspace("densitometry")
@@ -1344,7 +1159,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         """Open the Quantify & Plot workspace: image, results, table, chart."""
         self._home_mode_active = False
         self._set_import_toolbar_visible(True)
-        self._set_analyze_toolbar_visible(True)
         self._workspace_toolbar_action.setVisible(True)
         self._mode_container.setCurrentWidget(self._main_splitter)
         self._remember_layout_sizes()
@@ -1352,30 +1166,22 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._apply_layout_sizes()
         self._sync_workspace_tabs()
 
-        if self._embedded_column_table is not None:
-            self._set_workspace_focus_target("image")
-            self._status_bar.showMessage(
-                tr("Returned to Data Graphs workspace.", self._language),
-                3000,
-            )
-            return
-
-        # The table simply appears with a sensible default; its size is
-        # edited in place above the table.
-        samples, replicates = 3, 3
-        table_window = ColumnTableWindow(
-            samples=samples,
-            replicates=replicates,
-            parent=self,
-        )
-        table_window.set_language(self._language)
-        self._mount_column_table_in_workspace(table_window)
+        if self._embedded_column_table is None:
+            # The table takes the size of the measured data as soon as there is some.
+            table_window = ColumnTableWindow(samples=3, replicates=1, parent=self)
+            table_window.set_language(self._language)
+            self._mount_column_table_in_workspace(table_window)
+            self._sync_workspace_tabs()
         self._set_workspace_focus_target("image")
-        self._sync_workspace_tabs()
-        self._status_bar.showMessage(
-            tr("Opened Densitometry workspace.", self._language),
-            4000,
-        )
+        if self._loaded_slot_indices():
+            # Box and measure whatever is open and not looked at yet.
+            self._quant_detect_pending_slots()
+            self._refresh_quant_results()
+        else:
+            self._status_bar.showMessage(tr(
+                "Import a blot image: its bands are boxed and measured straight away.",
+                self._language,
+            ))
 
     def _loaded_slot_indices(self) -> list[int]:
         return [idx for idx, state in enumerate(self._slot_states) if state["path"]]
@@ -1464,6 +1270,7 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             lane_copy = {
                 "lane_index": lane["lane_index"],
                 "lane_rect": QRectF(lane["lane_rect"]),
+                "row_index": lane.get("row_index"),
                 "bands": [],
             }
             for band in lane.get("bands", []):
@@ -1482,15 +1289,11 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             return
         slot = self._slot_states[self._active_slot_index]
         slot["path"] = self._image_path
-        slot["lane_rects"] = [QRectF(rect) for rect in self._lane_rects]
-        slot["band_roi"] = QRectF(self._band_roi) if self._band_roi is not None else None
         slot["auto_detections"] = self._clone_auto_detections(self._auto_detections)
 
     def _load_slot_state(self, slot_index: int) -> None:
         slot = self._slot_states[slot_index]
         self._image_path = slot["path"]
-        self._lane_rects = [QRectF(rect) for rect in slot["lane_rects"]]
-        self._band_roi = QRectF(slot["band_roi"]) if slot["band_roi"] is not None else None
         self._auto_detections = self._clone_auto_detections(slot["auto_detections"])
 
     def _set_active_slot(self, slot_index: int | None) -> None:
@@ -1500,22 +1303,15 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         self._active_slot_index = slot_index
         if slot_index is None:
             self._image_path = None
-            self._lane_rects.clear()
-            self._band_roi = None
             self._auto_detections = []
             self.canvas = self._image_panels[0].canvas
-            self._act_analyze.setEnabled(False)
-            self._refresh_rotation_controls()
             self._sync_image_transform_dialog()
+            self._sync_quant_controls()
             return
         self.canvas = self._image_panels[slot_index].canvas
-        self.canvas.set_interaction_mode(self._current_mode)
         self._load_slot_state(slot_index)
-        self._act_analyze.setEnabled(
-            self._band_roi is not None or self._quant_auto_active()
-        )
-        self._refresh_rotation_controls()
         self._sync_image_transform_dialog()
+        self._sync_quant_controls()
 
     def _set_panel_checkbox(self, slot_index: int, checked: bool, enabled: bool) -> None:
         checkbox = self._image_panels[slot_index].select_checkbox
@@ -1580,7 +1376,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         if len(loaded) <= 1:
             self._set_panel_checkbox(slot_index, True, False)
             self._set_active_slot(slot_index)
-            self._refresh_detection_actions()
             return
 
         if checked:
@@ -1590,7 +1385,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         else:
             self._set_panel_checkbox(slot_index, False, True)
             self._set_active_slot(None)
-        self._refresh_detection_actions()
 
     def _on_panel_remove_requested(self, slot_index: int) -> None:
         slot = self._slot_states[slot_index]
@@ -1602,30 +1396,26 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._save_active_slot_state()
             self._active_slot_index = None
             self._image_path = None
-            self._lane_rects.clear()
-            self._band_roi = None
             self._auto_detections = []
 
+        removed_path = slot["path"]
         slot["path"] = None
         slot["selected"] = False
-        slot["lane_rects"] = []
-        slot["band_roi"] = None
         slot["auto_detections"] = []
         slot["image_operation_history"] = []
+        self._reset_quant_slot(slot_index, forget_image=removed_path)
         self._reset_canvas_widget(self._image_panels[slot_index].canvas)
         self._image_panels[slot_index].set_filename("")
 
         self._refresh_image_panel_layout()
         loaded = self._loaded_slot_indices()
         if not loaded:
-            self.param_panel.set_auto_edit_enabled(False)
             self.canvas.set_auto_edit_mode(False)
             self._status_bar.showMessage("No image loaded.")
         elif len(loaded) == 1:
             self._status_bar.showMessage("Image removed. Returned to single-image mode.")
         else:
             self._status_bar.showMessage("Image removed.")
-        self._refresh_detection_actions()
 
     def _on_panel_transform_requested(self, slot_index: int) -> None:
         if slot_index not in self._loaded_slot_indices():
@@ -1686,15 +1476,10 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._set_panel_checkbox(slot_index, True, False)
         self._set_active_slot(slot_index)
         self._set_workspace_focus_target("image")
-        self._refresh_detection_actions()
 
     def _on_roi_changed_for_slot(self, slot_index: int, roi: QRectF) -> None:
         self._set_active_slot_from_interaction(slot_index)
         self._on_roi_changed(roi)
-
-    def _on_band_roi_changed_for_slot(self, slot_index: int, band_roi: QRectF) -> None:
-        self._set_active_slot_from_interaction(slot_index)
-        self._on_band_roi_changed(band_roi)
 
     def _on_auto_rois_changed_for_slot(self, slot_index: int, detections: list[dict]) -> None:
         self._set_active_slot_from_interaction(slot_index)
@@ -1873,58 +1658,14 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._image_transform_dialog.set_params(params)
         self._status_bar.showMessage("Image Transform reset to the settings the image opened with.", 3000)
 
-    def _normalize_auto_detections(self, detections: list[dict], preserve_target_row: bool = False) -> list[dict]:
-        params = self.param_panel.get_params()
-        target_row = params.get("target_band_row")
-
-        existing_row_indices = any(
-            band.get("row_index") is not None
-            for lane in detections
-            for band in lane.get("bands", [])
-        )
-
-        if preserve_target_row and target_row is not None:
-            normalized = []
-            for lane in detections:
-                lane_copy = {
-                    "lane_index": lane["lane_index"],
-                    "lane_rect": QRectF(lane["lane_rect"]),
-                    "bands": [],
-                }
-                normalized.append(lane_copy)
-                for index, band in enumerate(sorted(lane.get("bands", []), key=lambda item: item["band_rect"].y()), start=1):
-                    band_copy = dict(band)
-                    band_copy["band_rect"] = QRectF(band["band_rect"])
-                    band_copy["row_index"] = int(target_row)
-                    band_copy["row_member_index"] = index
-                    band_copy["display_name"] = f"Row {int(target_row)}"
-                    lane_copy["bands"].append(band_copy)
-            return normalized
-
-        if existing_row_indices:
-            normalized = []
-            for lane in detections:
-                lane_copy = {
-                    "lane_index": lane["lane_index"],
-                    "lane_rect": QRectF(lane["lane_rect"]),
-                    "bands": [],
-                }
-                normalized.append(lane_copy)
-                for band in lane.get("bands", []):
-                    band_copy = dict(band)
-                    band_copy["band_rect"] = QRectF(band["band_rect"])
-                    lane_copy["bands"].append(band_copy)
-        else:
-            normalized = group_auto_detected_rows(
-                detections,
-                expected_rows_per_lane=params.get("expected_rows_per_lane"),
-                target_band_row=target_row,
-            )
-
+    def _normalize_auto_detections(self, detections: list[dict]) -> list[dict]:
+        """Copy detections for Figure Layout review, with every band given a row."""
+        normalized = self._clone_auto_detections(detections)
         for lane in normalized:
             counts: dict[int, int] = {}
             for band in lane["bands"]:
-                row_index = int(band.get("row_index", band.get("band_index", 1)))
+                row_index = int(band.get("row_index") or band.get("band_index") or 1)
+                band["row_index"] = row_index
                 counts[row_index] = counts.get(row_index, 0) + 1
                 band["row_member_index"] = counts[row_index]
                 band["global_band_index"] = row_index
@@ -1937,7 +1678,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         """Show WB Plot generation beside the active WB image viewer."""
         self._home_mode_active = False
         self._set_import_toolbar_visible(True)
-        self._set_analyze_toolbar_visible(False)
         self._workspace_toolbar_action.setVisible(True)
         self._mode_container.setCurrentWidget(self._main_splitter)
         if self._figure_mode_window is None:
@@ -1955,9 +1695,8 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._figure_mode_window.set_auto_fit_overlay_handler(
                 self._set_wb_plot_auto_fit_overlay
             )
-            self._figure_mode_window.set_fixed_roi_request_handler(self._on_add_fixed_wb_plot_roi)
-            self._figure_mode_window.set_fixed_roi_cancel_handler(self._on_cancel_fixed_wb_plot_roi)
-            self._figure_mode_window.set_fixed_roi_size_selected_handler(self._on_select_fixed_wb_plot_roi_size)
+            self._figure_mode_window.set_same_size_crops_handler(self._set_same_size_crops)
+            self._figure_mode_window.set_measured_rows_provider(self._measured_rows_for_figure)
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
             self._wb_plot_workspace_layout.addWidget(self._figure_mode_window, 1)
         # Always resynchronise on entry. This covers both a workspace created
@@ -2006,39 +1745,19 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             source["reused"] = True
             return source
 
-        image_path = str(source["image_path"])
         search_roi = source["roi"]
-        try:
-            from core.band_detector import load_auto_detection_pixels
-
-            # Auto-Fit deliberately bypasses the sampled GUI preview and tone
-            # controls.  Geometry is applied to the detector's established
-            # full-resolution 8-bit representation, placing every subsequent
-            # operation in presentation coordinates.
-            detector_pixels = load_auto_detection_pixels(image_path)
-            detector_pixels = apply_geometry_to_display(
-                detector_pixels,
-                self.canvas.get_geometry_transform(),
-            )
-            detector_height, detector_width = detector_pixels.shape
-            source["image_size"] = QSizeF(detector_width, detector_height)
-            # With a known lane count, use the same lane-fitting detector as
-            # densitometry auto-detect; the older guided detector remains the
-            # fallback (no lane count, or nothing found).
-            lane_fit = self._wb_plot_lane_fit_detections(search_roi, expected_lane_count)
-            if lane_fit is not None:
-                detections, metadata = lane_fit
-            else:
-                detections, metadata = _run_auto_fit_guided_with_polarity_fallback(
-                    image_path,
-                    sensitivity=0.5,
-                    search_roi=search_roi if isinstance(search_roi, QRectF) else None,
-                    expected_lane_count=expected_lane_count,
-                    detector_pixels=detector_pixels,
+        # The same native-depth lane-fitting detector as Quantify, so figure
+        # crops get the same lane and band placement as the measured boxes.
+        lane_fit = self._wb_plot_lane_fit_detections(search_roi, expected_lane_count)
+        if lane_fit is None:
+            return {
+                "error": tr(
+                    "No bands were found inside the box. Draw the box closer round the row of bands, "
+                    "or switch to Manual to use the box as drawn.",
+                    self._language,
                 )
-        except Exception as exc:
-            log.exception("WB Plot Auto-Fit detection failed")
-            return {"error": f"Band Auto-Fit detection failed: {exc}"}
+            }
+        detections, metadata = lane_fit
 
         self._auto_detections = self._normalize_auto_detections(detections)
         if self._active_slot_index is not None:
@@ -2046,9 +1765,7 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
                 self._clone_auto_detections(self._auto_detections)
             )
         self.canvas.set_auto_edit_mode(True)
-        self.canvas.set_auto_detect_overlays(
-            self._auto_detections, quiet_lanes=lane_fit is not None
-        )
+        self.canvas.set_auto_detect_overlays(self._auto_detections, quiet_lanes=True)
         source["auto_detections"] = self._clone_auto_detections(self._auto_detections)
         source["metadata"] = metadata
         source["reused"] = False
@@ -2083,15 +1800,14 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
         QShortcut(QKeySequence("Ctrl+="), self).activated.connect(self._zoom_in_active)
         QShortcut(QKeySequence("Ctrl+-"), self).activated.connect(self._zoom_out_active)
         QShortcut(QKeySequence("Ctrl+0"), self).activated.connect(self._reset_zoom_active)
-        # Enter / Return → Analyze only while working in an image canvas.
-        # Keeping this off the main window lets results-table Return continue
-        # to drive mean autofill into the Column table.
+        # Enter / Return in an image confirms a rotation, or (in Figure
+        # Layout) sends the drawn box to the selected blot frame.
         for panel in self._image_panels:
             for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
                 shortcut = QShortcut(QKeySequence(key), panel.canvas)
                 shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-                shortcut.activated.connect(self._trigger_analyze_from_return_shortcut)
-                self._analyze_return_shortcuts.append(shortcut)
+                shortcut.activated.connect(self._on_return_pressed_in_image)
+                self._return_shortcuts.append(shortcut)
 
     def keyPressEvent(self, event) -> None:  # type: ignore[override]
         """Command+Z anywhere in the window undoes the last Figure Layout step.
@@ -2112,34 +1828,19 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             return
         super().keyPressEvent(event)
 
-    def _trigger_analyze_from_return_shortcut(self) -> None:
+    def _on_return_pressed_in_image(self) -> None:
         if self.canvas.is_rotation_mode():
             self._on_rotate_requested()
             return
         if self._is_wb_plot_workspace_active() and self._figure_mode_window is not None:
             if self._figure_mode_window.apply_roi_to_selected_slot():
-                self._status_bar.showMessage("Applied active WB ROI to the selected plot target.", 3000)
-            return
-        if self._quant_auto_active() and self._act_analyze.isEnabled():
-            # Boxes are on the image (also inside a fixed ROI): Enter measures them.
-            self._act_analyze.trigger()
-            return
-        if (
-            self.param_panel.get_mode() == "manual"
-            and self.canvas.finish_fixed_lane_roi_placement()
-        ):
-            self._status_bar.showMessage(
-                "Fixed Lane ROI locked. Draw a band ROI, then click Analyze.",
-                4000,
-            )
-            return
-        if self._act_analyze.isEnabled():
-            self._act_analyze.trigger()
+                self._status_bar.showMessage(
+                    tr("The box was applied to the selected blot frame.", self._language), 3000
+                )
 
     def _connect_signals(self) -> None:
         self._act_open.triggered.connect(self._upload_files)
         self._act_image_transform.triggered.connect(self._show_image_transform_dialog)
-        self._act_analyze.triggered.connect(self._run_analysis)
         self._tutorial_btn.clicked.connect(self._show_video_tutorial)
         self._language_combo.currentIndexChanged.connect(self._on_language_changed)
 
@@ -2154,12 +1855,8 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
                 lambda path, message, i=idx: self._on_image_load_failed_for_slot(i, path, message)
             )
             panel.canvas.roi_changed.connect(lambda roi, i=idx: self._on_roi_changed_for_slot(i, roi))
-            panel.canvas.band_roi_changed.connect(lambda band_roi, i=idx: self._on_band_roi_changed_for_slot(i, band_roi))
             panel.canvas.auto_rois_changed.connect(lambda detections, i=idx: self._on_auto_rois_changed_for_slot(i, detections))
-            panel.canvas.rotation_angle_changed.connect(lambda angle, i=idx: self._on_rotation_angle_changed_for_slot(i, angle))
-            panel.canvas.rotation_mode_changed.connect(lambda enabled, i=idx: self._on_rotation_mode_changed_for_slot(i, enabled))
             panel.canvas.panel_interacted.connect(lambda i=idx: self._set_active_slot_from_interaction(i))
-            panel.canvas.roi_cleared.connect(lambda i=idx: self._on_canvas_roi_cleared_for_slot(i))
             panel.select_checkbox.toggled.connect(lambda checked, i=idx: self._on_panel_checkbox_toggled(i, checked))
             panel.zoom_out_btn.clicked.connect(
                 lambda _=False, i=idx: self._on_panel_zoom_requested(i, zoom_in=False)
@@ -2198,555 +1895,115 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             self._main_splitter.splitterMoved.connect(self._on_main_splitter_moved)
 
         self.param_panel.params_changed.connect(self._on_params_changed)
-        self.param_panel.status_message.connect(self._status_bar.showMessage)
-        self.param_panel.detect_requested.connect(self._detect_bands)
         self.param_panel.auto_lane_detect_requested.connect(self._run_quant_auto_lane_detect)
-        self.param_panel.manual_roi_requested.connect(self._start_manual_roi)
-        self.param_panel.custom_rotate_requested.connect(self._on_custom_rotate_requested)
-        self.param_panel.rotate_requested.connect(self._on_rotate_requested)
-        self.param_panel.cancel_rotate_requested.connect(self._on_cancel_rotate_requested)
-        self.param_panel.set_fixed_roi_request_handler(self._on_add_fixed_general_roi)
-        self.param_panel.set_fixed_roi_cancel_handler(self._on_cancel_fixed_general_roi)
-        self.param_panel.set_fixed_roi_size_selected_handler(self._on_select_fixed_general_roi_size)
-        self.results_panel.meanAutofillRequested.connect(self._on_mean_autofill_requested)
+        self.param_panel.clear_boxes_requested.connect(self._clear_quant_boxes)
+        self.results_panel.roleChanged.connect(self._on_quant_role_changed)
+        self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
 
-    def _active_column_table_window(self) -> ColumnTableWindow | None:
-        if self._embedded_column_table is not None:
-            return self._embedded_column_table
-        visible_windows = [w for w in self._figure_windows if w is not None and w.isVisible()]
-        if not visible_windows:
-            return None
-        for window in visible_windows:
-            if window.isActiveWindow():
-                return window
-        return visible_windows[-1]
-
-    def _on_mean_autofill_requested(self, selected_values: list[str]) -> None:
-        table_window = self._active_column_table_window()
-        if table_window is None:
-            return
-        if not selected_values:
-            self._status_bar.showMessage("No Mean values selected for autofill.", 3000)
-            return
-        if not table_window.has_active_target_row():
-            QMessageBox.information(
-                self,
-                "Select Target Row",
-                "Please click a Target band or Loading control row in the Column table first.",
-            )
-            return
-
-        inserted_count = table_window.autofill_active_row(selected_values)
-        if inserted_count <= 0:
-            self._status_bar.showMessage("No values inserted into the selected row.", 3000)
-            return
-
-        target_desc = table_window.active_target_description()
-        self._status_bar.showMessage(
-            f"Autofilled {inserted_count} value(s) into {target_desc}.",
-            4000,
-        )
-
-    # ── Actions ────────────────────────────────────────────────────────────────
-
-    def _on_canvas_roi_cleared_for_slot(self, slot_index: int) -> None:
-        """Reset state after the canvas cancels or clears a manual ROI set.
-        The canvas has already cleared its visual items; this updates the main-window state."""
-        if slot_index != self._active_slot_index:
-            # Make the right-clicked panel active first so state is consistent
-            self._set_active_slot(slot_index)
-        self._lane_rects.clear()
-        self._band_roi = None
-        self._auto_detections = []
-        self.param_panel.set_auto_edit_enabled(False)
-        self.canvas.set_auto_edit_mode(False)
-        self._save_active_slot_state()
-        self._refresh_detection_actions()
-        self._act_analyze.setEnabled(False)
-
-    def _start_manual_roi(self) -> None:
-        """Clear the active image's boxes and wait for the user to draw.
-
-        Drawing by hand always worked by dragging on the image, but nothing
-        on screen said so, least of all after Auto-detect had filled the
-        image with boxes.  This gives that route an explicit starting point.
-        """
-        loaded = self._loaded_slot_indices()
-        if not loaded:
-            self._status_bar.showMessage(
-                tr("Import an image first.", self._language), 4000
-            )
-            return
-        if self._active_slot_index is None:
-            if len(loaded) > 1:
-                self._status_bar.showMessage(
-                    tr("Click an image to select it first.", self._language), 4000
-                )
-                return
-            self._set_active_slot(loaded[0])
-        if self.canvas.is_rotation_mode():
-            self.canvas.cancel_rotation_mode()
-        self._leave_quant_auto_review()
-        self.canvas.clear_roi()
-        self._on_canvas_roi_cleared_for_slot(self._active_slot_index)
-        self._current_mode = "manual"
-        self.canvas.set_interaction_mode("manual")
-        self.canvas.setFocus()
-        self._status_bar.showMessage(
-            tr(
-                "Drag around the lanes, then drag around the band, then Analyze.",
-                self._language,
-            )
-        )
-
-    # ── ROI / lane helpers ─────────────────────────────────────────────────────
+    # ── Boxes on the images ────────────────────────────────────────────────────
 
     def _on_roi_changed(self, roi: QRectF) -> None:
-        """User drew large lane ROI → subdivide into lanes."""
+        """A box was drawn on the active image."""
         if self._is_wb_plot_workspace_active():
+            # Figure Layout: the box is the crop for the selected blot frame.
             self._auto_detections = []
-            self._band_roi = None
-            self._lane_rects = [QRectF(roi)]
             self.canvas.clear_auto_overlays()
-            self._act_analyze.setEnabled(False)
-            self._status_bar.showMessage(
-                f"WB Plot ROI set ({roi.width():.0f} × {roi.height():.0f} px) — select a blot target and press Return/Enter."
-            )
+            if self._same_size_crops:
+                size = self.canvas.get_fixed_roi_viewport_size()
+                if size is not None:
+                    for panel in self._image_panels:
+                        if panel.canvas is not self.canvas:
+                            panel.canvas.set_fixed_roi_viewport_size(size, enabled=True)
+            self._status_bar.showMessage(tr(
+                "Box drawn ({width} × {height} px). Select a blot frame and press Return/Enter.",
+                self._language, width=f"{roi.width():.0f}", height=f"{roi.height():.0f}",
+            ))
             return
-        self._leave_quant_auto_review()
-        self._auto_detections = []
-        self._band_roi = None
-        self._act_analyze.setEnabled(False)
-        self._recalculate_lanes(roi)
-        self.canvas.set_lane_overlays(self._lane_rects)
-        self.canvas.set_manual_band_labels(self._lane_rects, None)
-        self._refresh_detection_actions()
-        self._status_bar.showMessage(
-            f"Lane ROI set ({roi.width():.0f} × {roi.height():.0f} px) — "
-            f"now draw a band ROI to continue."
-        )
-        # With an image loaded, one box is the whole step: per-lane boxes are
-        # found (or evenly split) right away and can be adjusted before Analyze.
-        self._auto_boxes_for_new_roi()
-
-    def _on_band_roi_changed(self, band_roi: QRectF) -> None:
-        """User drew band ROI → ready to analyze."""
-        if self._is_wb_plot_workspace_active():
-            self._band_roi = None
-            self.canvas.clear_auto_overlays()
-            self._status_bar.showMessage("WB Plot mode uses one large ROI only.")
-            return
-        if self.param_panel.get_mode() != "manual":
-            self.canvas.clear_roi()
-            self._band_roi = None
-            self._auto_detections = []
-            self._act_analyze.setEnabled(False)
-            self._status_bar.showMessage("Band ROI drawing is only used in Manual mode.")
-            return
-
-        self._band_roi = band_roi
-        self.canvas.set_manual_band_labels(self._lane_rects, self._band_roi)
-        self._act_analyze.setEnabled(True)
-        self._status_bar.showMessage(
-            f"Band ROI set ({band_roi.width():.0f} × {band_roi.height():.0f} px) — "
-            f"click Analyze to measure."
-        )
-
-    def _on_params_changed(self) -> None:
-        """Lane count changed → recalculate the manual lane subdivision."""
-        roi = self.canvas.get_roi()
-        if roi:
-            if self._is_wb_plot_workspace_active():
-                self._lane_rects = [QRectF(roi)]
-                self.canvas.clear_auto_overlays()
-                self._refresh_detection_actions()
-                return
-            if self._quant_auto_active():
-                # Lane count changed during auto review → detect again.
-                self._run_quant_auto_lane_detect()
-                self._refresh_detection_actions()
-                return
-            self._recalculate_lanes(roi)
-            self.canvas.set_lane_overlays(self._lane_rects)
-            self.canvas.set_manual_band_labels(self._lane_rects, self._band_roi)
-        self._refresh_detection_actions()
-
-    def _recalculate_lanes(self, roi: QRectF) -> None:
-        """Subdivide main ROI into N equal lane ROIs."""
-        n = self.param_panel.get_lane_count()
-        lane_w = roi.width() / n
-        self._lane_rects = [
-            QRectF(roi.x() + i * lane_w, roi.y(), lane_w, roi.height())
-            for i in range(n)
-        ]
-
-    def _construct_band_rois(self) -> list[QRectF]:
-        """
-        For each lane, construct a band measurement ROI using:
-        - lane's x-range (left, width)
-        - band's y-range (top, height)
-
-        Coordinates are scaled from scene space to original image pixel space
-        before being passed to the pure-Python measurement pipeline.
-        """
-        if not self._band_roi:
-            raise ValueError("Band ROI not set")
-
-        scale = self.canvas.get_image_scale()
-
-        band_y = self._band_roi.y() * scale
-        band_h = self._band_roi.height() * scale
-
-        return [
-            QRectF(
-                lane.x() * scale,
-                band_y,
-                lane.width() * scale,
-                band_h,
-            )
-            for lane in self._lane_rects
-        ]
-
-    # ── Band detection ─────────────────────────────────────────────────────────
-
-    def _detect_bands(self) -> None:
-        from core.band_detector import detect_band_roi
-
-        loaded = self._loaded_slot_indices()
-        if len(loaded) > 1 and self._active_slot_index is None:
-            QMessageBox.warning(
-                self, "Select Image",
-                "Please select an image first."
-            )
-            return
-        if len(loaded) == 1:
-            self._set_active_slot(loaded[0])
-
-        roi = self.canvas.get_roi()
-        if roi is None:
-            QMessageBox.warning(self, "No ROI", "Draw a lane ROI first.")
-            return
-        if self._image_path is None:
-            QMessageBox.warning(self, "No Image", "Upload files first.")
-            return
-        if not self.canvas.get_geometry_transform().is_identity():
-            QMessageBox.information(
-                self,
-                "Manual Band ROI Required",
-                "After Rotate/Flip, draw the band ROI manually. This preserves "
-                "the exact inverse-mapped polygon instead of approximating it "
-                "with a raw-image bounding box.",
-            )
-            return
-
-        params = self.param_panel.get_params()
-        bands_per_lane = params["bands_per_lane"]
-        target_band = params["target_band"]
-        sensitivity = params.get("sensitivity", 0.5)
-
-        scale = self.canvas.get_image_scale()
-        roi_img = QRectF(
-            roi.x() * scale, roi.y() * scale,
-            roi.width() * scale, roi.height() * scale,
-        )
-
-        try:
-            band_roi_img = detect_band_roi(
-                image_path=self._image_path,
-                lane_roi=roi_img,
-                bands_per_lane=bands_per_lane,
-                target_band=target_band,
-                dark_on_light=False,
-                sensitivity=sensitivity,
-            )
-        except Exception as e:
-            log.error("Band detection error: %s", e)
-            QMessageBox.critical(
-                self, "Detection Error",
-                f"Band detection failed with an error:\n\n{e}"
-            )
-            return
-
-        if band_roi_img is None:
-            QMessageBox.warning(
-                self, "Detection Failed",
-                f"Could not detect band {target_band} of {bands_per_lane}.\n"
-                "Try adjusting the ROI or band settings, or draw the band ROI manually."
-            )
-            return
-
-        band_roi_scene = QRectF(
-            band_roi_img.x() / scale, band_roi_img.y() / scale,
-            band_roi_img.width() / scale, band_roi_img.height() / scale,
-        ) if scale > 0 else band_roi_img
-
-        self.canvas.set_band_roi(band_roi_scene)
-        self._band_roi = band_roi_scene
-        self._act_analyze.setEnabled(True)
-        self._status_bar.showMessage(
-            f"Band {target_band} detected — review overlay, then click Analyze."
-        )
+        if self._active_slot_index is not None:
+            self._on_quant_region_drawn(self._active_slot_index, roi)
 
     def _on_auto_rois_changed(self, detections: list[dict]) -> None:
-        """Keep WB Plot Auto-Fit review overlays synchronized with the source canvas."""
-        if self._quant_auto_active():
-            self._on_quant_auto_rois_edited(detections)
+        """Band boxes were edited on the active image."""
+        if not self._is_wb_plot_workspace_active():
+            if self._active_slot_index is not None:
+                self._on_quant_boxes_edited(self._active_slot_index, detections)
             return
-        self._auto_detections = self._normalize_auto_detections(detections, preserve_target_row=True)
+        # Figure Layout Auto-Fit review: keep the overlays in step with the edit.
+        self._auto_detections = self._normalize_auto_detections(detections)
         self.canvas.set_auto_detect_overlays(self._auto_detections)
         total_bands = sum(len(lane["bands"]) for lane in self._auto_detections)
-        self._act_analyze.setEnabled(False)
-        self._status_bar.showMessage(
-            f"Edited WB Plot Auto-Fit ROIs — {total_bands} band ROI(s) currently selected."
-        )
+        self._status_bar.showMessage(tr(
+            "{count} band box(es) on the image. Press Return/Enter to confirm the crop.",
+            self._language, count=total_bands,
+        ))
 
-    # ── Analysis ───────────────────────────────────────────────────────────────
+    def _on_params_changed(self) -> None:
+        """The lane count changed."""
+        if not self._is_wb_plot_workspace_active():
+            self._on_quant_lane_count_changed()
 
-    def _run_analysis(self) -> None:
-        """
-        Orchestrate pure-Python band measurement workflow:
-        1. Validate ROIs and parameters
-        2. Construct band measurement ROIs in memory
-        3. Record lightweight debug state in config.json
-        4. Launch MeasurementWorker (background thread)
-        """
-        loaded = self._loaded_slot_indices()
-        if len(loaded) > 1 and self._active_slot_index is None:
-            QMessageBox.warning(
-                self, "Select Image",
-                "Please select an image first."
-            )
+    def _set_same_size_crops(self, enabled: bool) -> None:
+        """Figure Layout: every crop box keeps the size of the one drawn first."""
+        self._same_size_crops = bool(enabled)
+        if not enabled:
+            for panel in self._image_panels:
+                panel.canvas.cancel_fixed_roi_mode()
             return
-        if len(loaded) == 1:
-            self._set_active_slot(loaded[0])
-
-        if self._image_path is None:
-            QMessageBox.warning(self, "No Image", "Please open an image first.")
-            return
-
-        if self._quant_auto_active():
-            self._run_quant_auto_analysis()
-            return
-
-        roi = self.canvas.get_roi()
-        band_roi = self.canvas.get_band_roi()
-        if roi is None:
-            QMessageBox.warning(self, "No ROI", "Please draw a large lane ROI first.")
-            return
-        if band_roi is None:
-            QMessageBox.warning(self, "No Band ROI", "Please draw a band ROI first.")
-            return
-
-        try:
-            band_rois = self._construct_band_rois()
-        except ValueError as e:
-            QMessageBox.critical(self, "ROI Error", str(e))
-            return
-        total_band_rois = len(band_rois)
-
-        self._persistence.remember_analysis_debug(
-            image_path=self._image_path,
-            mode="manual",
-            lane_count=len(self._lane_rects),
-            band_count=total_band_rois,
-        )
-        raw_band_rois = self.canvas.map_canvas_rois_to_raw(band_rois)
-        self._start_measurement_worker(
-            self._image_path,
-            raw_band_rois,
-        )
-
-    def _refresh_detection_actions(self) -> None:
-        """Keep detection controls in sync with image/mode state."""
-        has_image = (
-            bool(self._loaded_slot_indices())
-            and self._active_slot_index is not None
-            and not self.canvas.is_loading()
-            and self.canvas.has_image_transform_source()
-        )
-        is_manual = self.param_panel.get_mode() == "manual"
-        has_roi = self.canvas.get_roi() is not None
-        rotation_active = self._active_slot_index is not None and self.canvas.is_rotation_mode()
-
-        if rotation_active:
-            self.param_panel.set_auto_detect_enabled(False)
-            self.param_panel.set_auto_edit_enabled(False)
-            self.param_panel.set_detect_enabled(False)
-            self._act_analyze.setEnabled(False)
-            self._refresh_rotation_controls()
-            return
-
-        self.param_panel.set_auto_detect_enabled(has_image)
-        self.param_panel.set_auto_edit_enabled((self._active_slot_index is not None) and has_image and bool(self._auto_detections))
-
-        manual_enabled = (self._active_slot_index is not None) and has_image and is_manual and has_roi
-        self.param_panel.set_detect_enabled(manual_enabled)
-        self._refresh_rotation_controls()
-
-    def _start_measurement_worker(
-        self,
-        image_path: str,
-        band_rois: list,
-    ) -> None:
-        """Launch MeasurementWorker in background thread."""
-        if self._worker_thread is not None:
-            # Analyze can be re-enabled (e.g. by drawing a new band ROI) while
-            # a measurement is still running. Replacing a running QThread
-            # would destroy it mid-run and abort the app.
-            self._status_bar.showMessage("A measurement is already running — please wait…")
-            return
-        self._act_analyze.setEnabled(False)
-        self._status_bar.showMessage("Measuring — please wait…")
-
-        self._worker_thread = QThread(self)
-        self._worker = MeasurementWorker(
-            image_path,
-            band_rois,
-        )
-        self._worker.moveToThread(self._worker_thread)
-
-        self._worker_thread.started.connect(self._worker.run)
-        self._worker.progress.connect(self._status_bar.showMessage)
-        self._worker.finished.connect(self._on_measurement_done)   # bound method → AutoConnection → queued
-        self._worker.error.connect(self._on_measurement_error)
-        self._worker.finished.connect(self._worker_thread.quit)
-        self._worker.error.connect(self._worker_thread.quit)
-        self._worker_thread.finished.connect(self._on_measurement_thread_finished)
-        self._worker_thread.finished.connect(self._worker_thread.deleteLater)
-
-        self._worker_thread.start()
-
-    def _on_measurement_thread_finished(self) -> None:
-        # Drop the references before deleteLater runs so nothing can touch a
-        # deleted QThread, and so the next analysis can start.
-        self._worker = None
-        self._worker_thread = None
-
-    def _on_measurement_done(self, results: list[dict]) -> None:
-        """Aggregate measurement results and display. Runs in main thread."""
-        self._act_analyze.setEnabled(True)
-
-        try:
-            # Build results DataFrame
-            df = pd.DataFrame(results)
-            ordered_cols = [
-                "lane", "band", "Area", "Mean", "Min", "Max", "IntDen", "RawIntDen",
-                "Background", "Net Mean", "Net IntDen",
-            ]
-            available_cols = [col for col in ordered_cols if col in df.columns]
-            df = df[available_cols]
-            df.rename(columns={"lane": "Lane", "band": "Band"}, inplace=True)
-
-            self.results_panel.show_results(df)
-            self._status_bar.showMessage(
-                tr(
-                    "Done — {count} band ROI(s) measured. Results are in memory; use Export Results to save.",
-                    self._language,
-                    count=len(df),
-                )
-            )
-            self._auto_fill_table_from_results(df)
-            log.info("Analysis complete: %s rows measured in-memory", len(df))
-
-        except Exception as e:
-            QMessageBox.critical(self, "Result Error", f"Failed to compile results:\n{e}")
-            log.error("Result error: %s", e)
-
-    def _on_measurement_error(self, message: str) -> None:
-        """Handle measurement error."""
-        self._act_analyze.setEnabled(True)
-        self._status_bar.showMessage("Analysis failed — see error dialog.")
-        log.error("Measurement error: %s", message)
-        QMessageBox.critical(
-            self, "Measurement Error",
-            f"Measurement failed:\n\n{message}\n\n"
-            "Check that the image file is accessible and is a supported format\n"
-            "(TIFF, PNG, JPG — 8-bit or 16-bit grayscale, RGB)."
-        )
-
-    # ── Results → data table → chart ───────────────────────────────────────────
-
-    @staticmethod
-    def _split_results_into_band_rows(df: pd.DataFrame) -> list[pd.DataFrame]:
-        if "Lane" not in df.columns or len(df) <= 1:
-            return [df]
-        starts = [0]
-        previous: float | None = None
-        for position, lane in enumerate(df["Lane"].tolist()):
-            try:
-                current = float(lane)
-            except (TypeError, ValueError):
-                return [df]
-            if previous is not None and current <= previous:
-                starts.append(position)
-            previous = current
-        bounds = starts + [len(df)]
-        return [df.iloc[bounds[i]:bounds[i + 1]] for i in range(len(starts))]
-
-    def _auto_fill_table_from_results(self, df: pd.DataFrame) -> None:
-        """Send one finished analysis run into the data table and chart."""
-        table = self._embedded_column_table
-        if (
-            table is None
-            or not table.auto_fill_enabled()
-            or "Mean" not in df.columns
-        ):
-            return
-        # One table row per band row.  A manual run measures a single band
-        # across the lanes; an auto-detected run can hold several rows.
-        # Rows are listed lane by lane, so the lane number starting over
-        # marks the next band row.
-        runs = self._split_results_into_band_rows(df)
-        groups, _replicates = table.table_dimensions()
-        filled_rows: list[str] = []
-        written_total = 0
-        extra = 0
-        for run in runs:
-            values = [
-                self.results_panel._format_cell(value)
-                for value in run["Mean"].tolist()
-            ]
-            values = [value for value in values if value]
-            if not values:
+        size = None
+        if self.canvas.set_fixed_roi_mode(True):
+            size = self.canvas.get_fixed_roi_viewport_size()
+        for panel in self._image_panels:
+            if panel.canvas is self.canvas:
                 continue
-            filled = table.autofill_next(values)
-            if filled is None:
-                break
-            description, written = filled
-            filled_rows.append(description)
-            written_total += written
-            groups, _replicates = table.table_dimensions()
-            extra = max(extra, len(values) - groups)
-        if not filled_rows:
-            self._status_bar.showMessage(
-                tr(
-                    "Analysis done. The data table is full — click a row to overwrite it, or add replicates.",
-                    self._language,
-                ),
-                6000,
-            )
-            return
-        if len(filled_rows) > 1:
-            message = tr(
-                "Analysis done — {count} value(s) filled into {rows} table rows.",
-                self._language,
-                count=written_total,
-                rows=len(filled_rows),
-            )
-        else:
-            message = tr(
-                "Analysis done — {count} value(s) filled into {row}.",
-                self._language,
-                count=written_total,
-                row=filled_rows[0],
-            )
-        if extra > 0:
-            message += " " + tr(
-                "{extra} extra lane(s) did not fit; raise Groups to include them.",
-                self._language,
-                extra=extra,
-            )
-        self._status_bar.showMessage(message, 6000)
+            if size is not None:
+                panel.canvas.set_fixed_roi_viewport_size(size, enabled=True)
+            else:
+                panel.canvas.set_fixed_roi_mode(True)
+        self._status_bar.showMessage(tr(
+            "Same-size crops on: draw one box, then click any blot to place a box of the same size.",
+            self._language,
+        ), 6000)
+
+    def _measured_rows_for_figure(self) -> dict:
+        """Target and loading rows, and the lane names, for Figure Layout."""
+        rows: list[dict] = []
+        path_to_slot = {
+            state["path"]: index
+            for index, state in enumerate(self._slot_states)
+            if state.get("path")
+        }
+        for row in self._quant_session.rows():
+            if row.role == "ignore":
+                continue
+            slot_index = path_to_slot.get(row.image_key)
+            if slot_index is None:
+                continue
+            canvas = self._image_panels[slot_index].canvas
+            boxes = [
+                QRectF(m["box_x"], m["box_y"], m["box_width"], m["box_height"])
+                for m in row.measurements
+                if m.get("box_width")
+            ]
+            if not boxes:
+                continue
+            rows.append({
+                "image_path": row.image_key,
+                "image_name": row.image_name,
+                "row_number": row.row_number,
+                "role": row.role,
+                "replicate": row.replicate,
+                "name": row.name,
+                "boxes": boxes,
+                "image_size": canvas.image_scene_size(),
+                "image_transform": image_transform_to_dict(canvas.get_image_transform_params()),
+                "geometry_transform": geometry_transform_to_dict(canvas.get_geometry_transform()),
+            })
+        return {"rows": rows, "lane_names": self.lane_names()}
+
+    def lane_names(self) -> list[str]:
+        """The lane names typed in the data table header (one list for chart and figure)."""
+        table = self._embedded_column_table
+        return list(table.group_names()) if table is not None else []
 
     # ── Drag & drop import ─────────────────────────────────────────────────────
 
@@ -2866,11 +2123,6 @@ class MainWindow(AutoLaneMixin, FixedRoiMixin, ImageOperationsMixin, UploadMixin
             )
             event.ignore()
             return
-        if self._worker_thread is not None:
-            # Let an in-flight measurement finish instead of destroying its
-            # thread while it is still running.
-            self._worker_thread.quit()
-            self._worker_thread.wait()
         for panel in self._image_panels:
             panel.canvas.cancel_image_load(wait=True)
         shutil.rmtree(self._conversion_cache_dir, ignore_errors=True)

@@ -1,18 +1,19 @@
-"""Quantify & Plot workspace: results flow into the table and the chart."""
+"""Quantify & Plot workspace: the data table, its chart and window-level behaviour."""
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pandas as pd
 from PySide6.QtCore import QMimeData, QUrl
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
 from gui.figure_generation import ColumnTableWindow
 from gui.main_window import MainWindow
-from utils.i18n import LANG_ZH_CN
 
 
 def _cell(table: ColumnTableWindow, row: int, group: int) -> str:
@@ -20,117 +21,172 @@ def _cell(table: ColumnTableWindow, row: int, group: int) -> str:
     return item.text() if item is not None else ""
 
 
-class ColumnTableAutoFillTests(unittest.TestCase):
+def _measured(target: list[list[float | None] | None], loading: list[list[float | None] | None]) -> dict:
+    lanes = max((len(line) for line in target + loading if line), default=0)
+    return {"lanes": lanes, "replicates": len(target), "target": target, "loading": loading}
+
+
+class DataTableTests(unittest.TestCase):
+    """The data table follows the measured band rows and redraws its chart."""
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
 
-    def _table(self, samples: int = 3, replicates: int = 2) -> ColumnTableWindow:
+    def _table(self, samples: int = 3, replicates: int = 1) -> ColumnTableWindow:
         table = ColumnTableWindow(samples=samples, replicates=replicates)
-        table.set_auto_figure_enabled(True)
+        host = QWidget()
+        table.set_figure_preview_host(host)
+        self.addCleanup(host.close)
+        self.addCleanup(table.close)
         return table
 
-    def test_runs_fill_target_then_loading_then_next_replicate(self) -> None:
+    def test_table_takes_the_size_of_the_measured_rows(self) -> None:
         table = self._table()
 
-        first = table.autofill_next(["10", "20", "30"])
-        second = table.autofill_next(["5", "5", "5"])
-        third = table.autofill_next(["12", "18", "33"])
+        table.set_measured_rows(_measured(
+            [[10, 20, 30, 40], [12, 18, 33, 41]], [[5, 5, 5, 5], [6, 6, 6, 6]],
+        ))
 
-        self.assertEqual(first, ("Replicate 1 — Target band", 3))
-        self.assertEqual(second, ("Replicate 1 — Loading control", 3))
-        self.assertEqual(third, ("Replicate 2 — Target band", 3))
-        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
-        self.assertEqual([_cell(table, 1, g) for g in range(3)], ["5", "5", "5"])
-        self.assertEqual([_cell(table, 3, g) for g in range(3)], ["12", "18", "33"])
-        # The next run is aimed at the loading row of replicate 2.
-        self.assertEqual(table._active_target_row, 4)
-
-    def test_clicked_row_is_filled_first(self) -> None:
-        table = self._table()
-        table.set_active_target_row(4)
-
-        table.autofill_next(["1", "2", "3"])
-
-        self.assertEqual([_cell(table, 4, g) for g in range(3)], ["1", "2", "3"])
-        self.assertEqual(_cell(table, 0, 0), "")
-        # Then it wraps round to the first empty row.
-        self.assertEqual(table._active_target_row, 0)
-
-    def test_first_run_sets_the_number_of_groups(self) -> None:
-        table = self._table(samples=3, replicates=3)
-
-        table.autofill_next(["1", "2", "3", "4", "5", "6"])
-
-        self.assertEqual(table.table_dimensions(), (6, 3))
-        self.assertEqual(_cell(table, 0, 5), "6")
-
-    def test_full_table_reports_nothing_filled(self) -> None:
-        table = self._table(samples=2, replicates=1)
-        self.assertIsNotNone(table.autofill_next(["1", "2"]))
-        self.assertIsNotNone(table.autofill_next(["3", "4"]))
-
-        self.assertIsNone(table.autofill_next(["9", "9"]))
-        self.assertEqual(_cell(table, 0, 0), "1")
+        self.assertEqual(table.table_dimensions(), (4, 2))
+        self.assertEqual([_cell(table, 0, g) for g in range(4)], ["10", "20", "30", "40"])
+        self.assertEqual([_cell(table, 1, g) for g in range(4)], ["5", "5", "5", "5"])
+        self.assertEqual([_cell(table, 3, g) for g in range(4)], ["12", "18", "33", "41"])
+        self.assertEqual([_cell(table, 4, g) for g in range(4)], ["6", "6", "6", "6"])
 
     def test_chart_appears_once_a_target_and_loading_pair_exists(self) -> None:
         table = self._table()
-        host_window = MainWindowFactory.make()
-        host_window._mount_column_table_in_workspace(table)
-        table.set_auto_figure_enabled(True)
 
-        table.autofill_next(["10", "20", "30"])
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]))
         self.assertFalse(table.has_generated_figure())
 
-        with patch.object(QMessageBox, "warning") as warning:
-            table.autofill_next(["5", "5", "5"])
-
-        warning.assert_not_called()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
         self.assertTrue(table.has_generated_figure())
-        # The first group is the baseline until the user picks another.
+        # The first lane is the baseline until another one is chosen.
         self.assertEqual(table._negative_control_group_index, 0)
-        self.assertEqual(_cell(table, 2, 0), "1")
-        self.assertEqual(_cell(table, 2, 1), "2")
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
 
-    def test_resize_keeps_values_names_and_baseline(self) -> None:
-        table = self._table(samples=3, replicates=2)
-        table.autofill_next(["10", "20", "30"])
-        table.autofill_next(["5", "5", "5"])
-        table._group_names[1] = "Drug A"
+    def test_chart_and_ratios_go_when_the_pair_goes(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]))
+
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual([_cell(table, 1, g) for g in range(3)], ["", "", ""])
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["", "", ""])
+
+    def test_missing_box_leaves_its_cell_empty(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[10, None, 30]], [[5, 5, 5]]))
+
+        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "", "30"])
+        self.assertEqual(_cell(table, 2, 1), "")
+
+    def test_values_are_shown_without_noise_digits(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[1234567.0, 0.125, 2.5]], [[1, 1, 1]]))
+
+        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["1234567", "0.12", "2.5"])
+
+    def test_lane_names_and_baseline_survive_a_new_lane_count(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+        table._group_names[1] = "Drug"
         table._negative_control_group_index = 1
 
-        table.resize_table(4, 3)
+        table.set_measured_rows(_measured([[10, 20, 30, 40]], [[5, 5, 5, 5]]))
 
-        self.assertEqual(table.table_dimensions(), (4, 3))
-        self.assertEqual([_cell(table, 0, g) for g in range(4)], ["10", "20", "30", ""])
-        self.assertEqual(_cell(table, 1, 2), "5")
-        self.assertEqual(table._group_names[1], "Drug A")
+        self.assertEqual(table.group_names()[:2], ["Group A", "Drug"])
         self.assertEqual(table._negative_control_group_index, 1)
-        self.assertEqual(table._samples_spin.value(), 4)
-        self.assertEqual(table._replicates_spin.value(), 3)
+        self.assertEqual(_cell(table, 2, 1), "1")
 
-        table.resize_table(2, 1)
-        self.assertEqual([_cell(table, 0, g) for g in range(2)], ["10", "20"])
+    def test_renaming_a_lane_is_announced(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+        seen: list[bool] = []
+        table.groupNamesChanged.connect(lambda: seen.append(True))
 
-    def test_manual_button_still_warns_without_a_baseline(self) -> None:
-        table = ColumnTableWindow(samples=2, replicates=1)
-        with patch.object(QMessageBox, "warning") as warning:
-            self.assertFalse(table._on_figures_generation_clicked())
-        warning.assert_called_once()
+        table._begin_inline_header_edit(2)
+        table._header_editor.setText("siRNA")
+        table._commit_header_edit()
 
-    def test_reset_in_workspace_clears_values_without_dialogs(self) -> None:
-        table = self._table(samples=2, replicates=1)
-        table.autofill_next(["1", "2"])
-        with (
-            patch("gui.figure_generation.FigureTypeDialog.exec") as type_dialog,
-            patch.object(
-                QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes
-            ),
-        ):
+        self.assertEqual(table.group_names(), ["Group A", "Group B", "siRNA"])
+        self.assertEqual(seen, [True])
+
+    def test_value_choice_is_net_by_default_and_reports_a_change(self) -> None:
+        table = self._table()
+        seen: list[str] = []
+        table.metricChanged.connect(seen.append)
+
+        self.assertEqual(table.value_metric(), "net")
+        table._metric_combo.setCurrentIndex(1)
+
+        self.assertEqual(seen, ["raw"])
+        self.assertEqual(table.value_metric(), "raw")
+
+    def test_following_the_images_locks_size_and_hides_clear(self) -> None:
+        table = self._table()
+
+        self.assertTrue(table.auto_fill_enabled())
+        self.assertFalse(table._samples_spin.isEnabled())
+        self.assertTrue(table._reset_btn.isHidden())
+
+        table._auto_fill_checkbox.setChecked(False)
+
+        self.assertFalse(table.auto_fill_enabled())
+        self.assertTrue(table._samples_spin.isEnabled())
+        self.assertFalse(table._reset_btn.isHidden())
+
+    def test_hand_typed_values_redraw_the_chart(self) -> None:
+        table = self._table(samples=2)
+        table._auto_fill_checkbox.setChecked(False)
+        for row, values in ((0, ("10", "30")), (1, ("5", "5"))):
+            for group, text in enumerate(values):
+                table._table.item(row, 2 + group).setText(text)
+
+        table._auto_figure_timer.stop()
+        self.assertTrue(table.auto_generate_figure())
+
+        self.assertEqual([_cell(table, 2, g) for g in range(2)], ["1", "3"])
+
+    def test_clear_table_empties_a_hand_typed_table_after_asking(self) -> None:
+        table = self._table(samples=2)
+        table._auto_fill_checkbox.setChecked(False)
+        table._table.item(0, 2).setText("7")
+
+        with patch("gui.figure_generation.QMessageBox.question", return_value=QMessageBox.StandardButton.No):
             table._on_reset_table_clicked()
-        type_dialog.assert_not_called()
-        self.assertEqual(table.table_dimensions(), (2, 1))
+        self.assertEqual(_cell(table, 0, 0), "7")
+
+        with patch("gui.figure_generation.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+            table._on_reset_table_clicked()
         self.assertEqual(_cell(table, 0, 0), "")
+        self.assertEqual(table.table_dimensions(), (2, 1))
+
+    def test_export_adds_the_measurement_sheets(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+        table.set_export_sheets_provider(lambda: {
+            "Band measurements": pd.DataFrame([{"Image": "a.tif", "Lane": 1}]),
+            "Method": pd.DataFrame([{"Item": "Software", "Value": "test"}]),
+        })
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "out.xlsx"
+            table.export_table_xlsx(path)
+            book = pd.ExcelFile(path)
+            sheets = book.sheet_names
+            summary = book.parse("Figure Summary")
+            book.close()
+
+        self.assertEqual(
+            sheets,
+            ["Data table", "Figure Calculations", "Figure Summary", "Band measurements", "Method"],
+        )
+        self.assertEqual(list(summary["Normalized Mean"]), [1.0, 2.0, 3.0])
 
 
 class MainWindowFactory:
@@ -153,69 +209,6 @@ class QuantWorkspaceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
-
-    def _results(self, means: list[float]) -> list[dict]:
-        return [
-            {"lane": index + 1, "band": f"#{index + 1}", "Area": 10.0, "Mean": mean}
-            for index, mean in enumerate(means)
-        ]
-
-    def test_analysis_results_flow_into_table_and_chart(self) -> None:
-        window = MainWindowFactory.make()
-        window._on_figure_generation_clicked()
-        table = window._embedded_column_table
-
-        window._on_measurement_done(self._results([10.0, 20.0, 30.0]))
-        window._on_measurement_done(self._results([5.0, 5.0, 5.0]))
-
-        self.assertEqual(_cell(table, 0, 1), "20.0")
-        self.assertEqual(_cell(table, 1, 2), "5.0")
-        self.assertTrue(table.has_generated_figure())
-        self.assertIn("Replicate 1", window._status_bar.currentMessage())
-
-    def test_run_with_several_band_rows_fills_one_table_row_each(self) -> None:
-        window = MainWindowFactory.make()
-        window._on_figure_generation_clicked()
-        table = window._embedded_column_table
-        results = [
-            {
-                "lane": lane,
-                # As the measurement reports it: one "#N" label per box.
-                "band": f"#{(band - 1) * 3 + lane}",
-                "Area": 10.0,
-                "Mean": float(band * 100 + lane),
-            }
-            for band in (1, 2)
-            for lane in (1, 2, 3)
-        ]
-
-        window._on_measurement_done(results)
-
-        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["101.0", "102.0", "103.0"])
-        self.assertEqual([_cell(table, 1, g) for g in range(3)], ["201.0", "202.0", "203.0"])
-        self.assertEqual(table.table_dimensions(), (3, 3))
-        self.assertTrue(table.has_generated_figure())
-
-    def test_auto_fill_can_be_switched_off(self) -> None:
-        window = MainWindowFactory.make()
-        window._on_figure_generation_clicked()
-        table = window._embedded_column_table
-        table._auto_fill_checkbox.setChecked(False)
-
-        window._on_measurement_done(self._results([10.0, 20.0, 30.0]))
-
-        self.assertEqual(_cell(table, 0, 0), "")
-
-    def test_status_message_is_localised(self) -> None:
-        window = MainWindowFactory.make({"language": LANG_ZH_CN})
-        window._on_figure_generation_clicked()
-
-        window._on_measurement_done(self._results([10.0, 20.0, 30.0]))
-
-        self.assertEqual(
-            window._status_bar.currentMessage(),
-            "分析完成：已把 3 个数值填入“重复 1 — 目的蛋白条带”。",
-        )
 
     @staticmethod
     def _change_first_label(figure, text: str) -> None:
@@ -295,74 +288,6 @@ class QuantWorkspaceTests(unittest.TestCase):
         self.assertEqual(self._first_label(figure), "Changed")
         self.assertTrue(figure._canvas_undo_stack)
         window.close()
-
-    def test_draw_manually_needs_an_image(self) -> None:
-        window = MainWindowFactory.make()
-        window._on_figure_generation_clicked()
-        button = window.param_panel._manual_roi_btn
-        self.assertEqual(button.text(), "Draw manually")
-
-        button.click()
-
-        self.assertEqual(window._status_bar.currentMessage(), "Import an image first.")
-
-    def test_draw_manually_clears_boxes_and_returns_to_hand_drawing(self) -> None:
-        import tempfile
-        from pathlib import Path
-
-        import numpy as np
-        from PIL import Image
-        from PySide6.QtCore import QRectF
-
-        window = MainWindowFactory.make()
-        window._on_figure_generation_clicked()
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "blot.tif"
-            pixels = np.full((120, 240), 60000, dtype=np.uint16)
-            for lane in range(4):
-                pixels[50:62, 20 + lane * 55:55 + lane * 55] = 8000
-            Image.fromarray(pixels).save(path)
-            canvas = window._image_panels[0].canvas
-            canvas.load_image_blocking(path)
-            window._slot_states[0]["path"] = str(path)
-            window._slot_states[0]["selected"] = True
-            window._refresh_image_panel_layout()
-            self.assertEqual(window._active_slot_index, 0)
-
-            # Boxes from an automatic pass are on the image.
-            window.param_panel.lane_count.setValue(4)
-            roi = QRectF(10, 30, 220, 60)
-            with patch.object(canvas, "get_roi", return_value=roi):
-                window._on_roi_changed(roi)
-                window._run_quant_auto_lane_detect()
-            self.assertTrue(canvas.is_quant_auto_review())
-            self.assertTrue(canvas._auto_band_items)
-
-            window.param_panel._manual_roi_btn.click()
-
-            self.assertFalse(canvas.is_quant_auto_review())
-            self.assertFalse(canvas._auto_band_items)
-            self.assertIsNone(canvas._roi_item)
-            self.assertEqual(window._lane_rects, [])
-            self.assertIsNone(window._band_roi)
-            self.assertFalse(window._act_analyze.isEnabled())
-            self.assertEqual(window._current_mode, "manual")
-            self.assertEqual(
-                window._status_bar.currentMessage(),
-                "Drag around the lanes, then drag around the band, then Analyze.",
-            )
-
-            # Drawing a box now always yields adjustable per-lane boxes.
-            with patch.object(canvas, "get_roi", return_value=roi):
-                window._on_roi_changed(roi)
-            self.assertEqual(len(window._lane_rects), 4)
-            self.assertTrue(canvas.is_quant_auto_review())
-            self.assertEqual(len(canvas._auto_band_items), 4)
-        window.close()
-
-    def test_draw_manually_is_translated(self) -> None:
-        window = MainWindowFactory.make({"language": LANG_ZH_CN})
-        self.assertEqual(window.param_panel._manual_roi_btn.text(), "手动框选")
 
     def test_dropped_images_are_imported(self) -> None:
         window = MainWindowFactory.make()

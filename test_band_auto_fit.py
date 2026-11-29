@@ -1,16 +1,11 @@
 import unittest
-from tempfile import TemporaryDirectory
-from unittest.mock import patch
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 from PySide6.QtCore import QRectF
 
-from core.band_detector import load_auto_detection_pixels
 from core.band_auto_fit import aspect_fit_placement, calculate_band_auto_fit
 from core.figure_project import ImageBBox
-from core.image_transform import GeometryTransform, apply_geometry_to_display
-from gui.main_window import _run_auto_fit_guided_with_polarity_fallback
 
 
 def _lane(index: int, x: float, band_y: float, band_h: float = 10.0) -> dict:
@@ -94,7 +89,6 @@ class BandAutoFitTests(unittest.TestCase):
         )
         self.assertAlmostEqual(result.crop_box.x, 19.0)
         self.assertAlmostEqual(result.crop_box.x + result.crop_box.w, 101.0)
-        self.assertEqual(result.lane_crop_boxes, ())
 
     def test_crop_margins_are_exact_around_signal_not_lane_boxes(self) -> None:
         lanes = [_lane(1, 20, 40, 20), _lane(2, 50, 40, 20)]
@@ -174,9 +168,6 @@ class BandAutoFitTests(unittest.TestCase):
             alignment="auto",
             expected_lane_count=4,
         )
-        self.assertEqual(result.lane_crop_boxes, ())
-        self.assertEqual(result.composite_width, result.crop_box.w)
-        self.assertEqual(result.composite_height, result.crop_box.h)
 
     def test_auto_alignment_uses_stable_top_edge_for_downward_smear(self) -> None:
         lanes = [
@@ -221,9 +212,6 @@ class BandAutoFitTests(unittest.TestCase):
             expected_lane_count=2,
         )
         self.assertEqual(result.alignment_used, "peak")
-        self.assertEqual(result.lane_crop_boxes, ())
-        self.assertEqual(result.composite_width, result.crop_box.w)
-        self.assertEqual(result.composite_height, result.crop_box.h)
         first_peak_in_crop = 46.0 - result.crop_box.y
         second_peak_in_crop = 56.0 - result.crop_box.y
         self.assertAlmostEqual(
@@ -246,7 +234,7 @@ class BandAutoFitTests(unittest.TestCase):
             expected_lane_count=2,
         )
         self.assertNotEqual(result.alignment_used, "peak")
-        self.assertLessEqual(result.composite_height, 20.0)
+        self.assertLessEqual(result.crop_box.h, 20.0)
 
     def test_requested_missing_row_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
@@ -258,205 +246,61 @@ class BandAutoFitTests(unittest.TestCase):
                 target_row=2,
             )
 
-    def test_auto_fit_retries_dark_bands_on_light_background(self) -> None:
-        fallback = [_lane(1, 20, 42)]
-        with (
-            patch("gui.main_window._infer_auto_fit_dark_on_light", return_value=False),
-            patch(
-                "core.band_detector.auto_detect_guided",
-                side_effect=[
-                    ([], {"failure_stage": "horizontal_zone"}),
-                    (fallback, {"failure_stage": None}),
-                ],
-            ) as detector,
-        ):
-            detections, metadata = (
-                _run_auto_fit_guided_with_polarity_fallback(
-                    "source.png",
-                    search_roi=QRectF(0, 0, 100, 80),
-                    expected_lane_count=1,
-                )
-            )
+    def test_lane_fit_detection_feeds_one_crop_for_dark_bands_on_light_background(self) -> None:
+        """The detector Auto-Fit uses finds four dark bands; the crop hugs them."""
+        from core.lane_auto_detect import detect_lanes_in_roi
 
-        self.assertEqual(detections, fallback)
-        self.assertEqual(metadata["detected_polarity"], "dark_on_light")
-        self.assertEqual(detector.call_count, 2)
-        self.assertFalse(detector.call_args_list[0].kwargs["dark_on_light"])
-        self.assertTrue(detector.call_args_list[1].kwargs["dark_on_light"])
-
-    def test_auto_fit_detects_four_dark_bands_on_light_background(self) -> None:
-        with TemporaryDirectory() as tmp:
-            path = f"{tmp}/dark_bands.png"
-            image = Image.new("L", (420, 120), 245)
-            draw = ImageDraw.Draw(image)
-            for index in range(4):
-                draw.rounded_rectangle(
-                    (25 + index * 95, 45, 90 + index * 95, 70),
-                    radius=10,
-                    fill=25,
-                )
-            image.filter(ImageFilter.GaussianBlur(3)).save(path)
-
-            rois = [QRectF(10, 20, 400, 80), QRectF(0, 0, 420, 120)]
-            runs = []
-            for roi in rois:
-                detections, metadata = _run_auto_fit_guided_with_polarity_fallback(
-                    path,
-                    search_roi=roi,
-                    expected_lane_count=4,
-                )
-                result = calculate_band_auto_fit(
-                    detections,
-                    search_roi=roi,
-                    image_width=420,
-                    image_height=120,
-                    horizontal_margin_px=0,
-                    vertical_margin_px=0,
-                    alignment="auto",
-                    expected_lane_count=4,
-                )
-                runs.append((detections, metadata, result))
-
-        detections, metadata, first_result = runs[0]
-        self.assertEqual(metadata["detected_polarity"], "dark_on_light")
-        self.assertEqual(len(detections), 4)
-        self.assertEqual(sum(len(lane["bands"]) for lane in detections), 4)
-        for lane in detections:
-            band = lane["bands"][0]
-            rect = band["band_rect"]
-            self.assertGreaterEqual(band["peak_y"], rect.y())
-            self.assertLessEqual(band["peak_y"], rect.y() + rect.height())
-        self.assertEqual(first_result.crop_box, runs[1][2].crop_box)
-
-    def test_guided_pixels_identity_matches_existing_path_api_exactly(self) -> None:
-        with TemporaryDirectory() as tmp:
-            path = f"{tmp}/identity.png"
-            image = Image.new("L", (420, 120), 245)
-            draw = ImageDraw.Draw(image)
-            for index in range(4):
-                draw.rounded_rectangle(
-                    (25 + index * 95, 45, 90 + index * 95, 70),
-                    radius=10,
-                    fill=25,
-                )
-            image.filter(ImageFilter.GaussianBlur(3)).save(path)
-            roi = QRectF(10, 20, 400, 80)
-            path_result = _run_auto_fit_guided_with_polarity_fallback(
-                path,
-                search_roi=roi,
-                expected_lane_count=4,
-            )
-            pixels_result = _run_auto_fit_guided_with_polarity_fallback(
-                path,
-                detector_pixels=load_auto_detection_pixels(path),
-                search_roi=roi,
-                expected_lane_count=4,
-            )
-
-        self.assertEqual(pixels_result, path_result)
-
-    def test_auto_fit_detects_after_rotation_flip_and_combinations(self) -> None:
-        image = Image.new("L", (420, 160), 245)
+        image = Image.new("L", (420, 120), 245)
         draw = ImageDraw.Draw(image)
         for index in range(4):
             draw.rounded_rectangle(
-                (25 + index * 95, 65, 90 + index * 95, 90),
-                radius=10,
-                fill=25,
+                (25 + index * 95, 45, 90 + index * 95, 70), radius=10, fill=25,
             )
-        horizontal_presentation = np.asarray(
-            image.filter(ImageFilter.GaussianBlur(3)),
-            dtype=np.uint8,
-        )
-        transforms = (
-            GeometryTransform(rotation=12.0),
-            GeometryTransform(rotation=-12.0),
-            GeometryTransform(flip_x=True),
-            GeometryTransform(flip_y=True),
-            GeometryTransform(rotation=9.0, flip_x=True),
-            GeometryTransform(rotation=-9.0, flip_y=True),
-            GeometryTransform(rotation=7.0, flip_x=True, flip_y=True),
-        )
+        pixels = np.asarray(image.filter(ImageFilter.GaussianBlur(3)), dtype=np.uint8)
 
-        for geometry in transforms:
-            with self.subTest(geometry=geometry):
-                flip_count = int(geometry.flip_x) + int(geometry.flip_y)
-                inverse_rotation = (
-                    geometry.rotation if flip_count == 1 else -geometry.rotation
-                )
-                raw_pixels = apply_geometry_to_display(
-                    horizontal_presentation,
-                    GeometryTransform(
-                        rotation=inverse_rotation,
-                        flip_x=geometry.flip_x,
-                        flip_y=geometry.flip_y,
-                    ),
-                )
-                presentation_pixels = apply_geometry_to_display(
-                    raw_pixels,
-                    geometry,
-                )
-                height, width = presentation_pixels.shape
-                roi = QRectF(0, 0, width, height)
+        crops = []
+        for roi in (QRectF(10, 20, 400, 80), QRectF(0, 0, 420, 120)):
+            found = detect_lanes_in_roi(
+                pixels, (roi.x(), roi.y(), roi.width(), roi.height()), 4,
+            )
+            self.assertFalse(found["light_on_dark"])
+            detections = [
+                {
+                    "lane_index": lane["lane_index"],
+                    "lane_rect": QRectF(*lane["lane_rect"]),
+                    "bands": [
+                        {
+                            "band_index": band["band_index"],
+                            "row_index": band["row_index"],
+                            "band_rect": QRectF(*band["band_rect"]),
+                            "signal_rect": QRectF(*band["signal_rect"]),
+                        }
+                        for band in lane["bands"]
+                    ],
+                }
+                for lane in found["lanes"]
+            ]
+            self.assertEqual(len(detections), 4)
+            self.assertEqual(sum(len(lane["bands"]) for lane in detections), 4)
+            result = calculate_band_auto_fit(
+                detections,
+                search_roi=roi,
+                image_width=420,
+                image_height=120,
+                horizontal_margin_px=0,
+                vertical_margin_px=0,
+                alignment="auto",
+                expected_lane_count=4,
+            )
+            crops.append(result.crop_box)
 
-                detections, metadata = (
-                    _run_auto_fit_guided_with_polarity_fallback(
-                        "unused-path",
-                        detector_pixels=presentation_pixels,
-                        search_roi=roi,
-                        expected_lane_count=4,
-                    )
-                )
-                result = calculate_band_auto_fit(
-                    detections,
-                    search_roi=roi,
-                    image_width=width,
-                    image_height=height,
-                    horizontal_margin_px=4,
-                    vertical_margin_px=4,
-                    expected_lane_count=4,
-                )
-
-                self.assertEqual(metadata["detected_polarity"], "dark_on_light")
-                self.assertEqual(len(detections), 4)
-                self.assertEqual(
-                    sum(len(lane["bands"]) for lane in detections),
-                    4,
-                )
-                signal_rects = [
-                    band.get("signal_rect", band["band_rect"])
-                    for lane in detections
-                    for band in lane["bands"]
-                ]
-                expected_left = max(
-                    0.0,
-                    min(rect.x() for rect in signal_rects) - 4.0,
-                )
-                expected_top = max(
-                    0.0,
-                    min(rect.y() for rect in signal_rects) - 4.0,
-                )
-                expected_right = min(
-                    float(width),
-                    max(rect.right() for rect in signal_rects) + 4.0,
-                )
-                expected_bottom = min(
-                    float(height),
-                    max(rect.bottom() for rect in signal_rects) + 4.0,
-                )
-                self.assertEqual(
-                    result.crop_box,
-                    ImageBBox(
-                        expected_left,
-                        expected_top,
-                        expected_right - expected_left,
-                        expected_bottom - expected_top,
-                    ),
-                )
-                self.assertGreaterEqual(result.crop_box.x, 0.0)
-                self.assertGreaterEqual(result.crop_box.y, 0.0)
-                self.assertLessEqual(result.crop_box.x + result.crop_box.w, width)
-                self.assertLessEqual(result.crop_box.y + result.crop_box.h, height)
+        # The crop spans the four bands and nothing else, whatever box was drawn.
+        for crop in crops:
+            self.assertLess(crop.x, 40)
+            self.assertGreater(crop.x + crop.w, 360)
+            self.assertLess(crop.h, 60)
+        self.assertAlmostEqual(crops[0].x, crops[1].x, delta=4)
+        self.assertAlmostEqual(crops[0].w, crops[1].w, delta=6)
 
 
 class EqualizeStripHeightsTests(unittest.TestCase):

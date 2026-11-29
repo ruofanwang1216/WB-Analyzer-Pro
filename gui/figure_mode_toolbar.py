@@ -7,17 +7,15 @@ from __future__ import annotations
 import copy
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFontComboBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -27,9 +25,6 @@ from core.layout_engine import LayoutResult
 from gui import theming
 from gui.figure_mode_widgets import _FlowLayout
 from gui.figure_mode_styles import (
-    _PANEL_BTN_H,
-    _PANEL_BTN_STYLE,
-    _PANEL_HEADING_STYLE,
     _SAVE_BTN_STYLE,
 )
 from utils.i18n import tr

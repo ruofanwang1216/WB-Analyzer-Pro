@@ -101,8 +101,8 @@ class FigureStructureMixin:
         self._recompute_and_refresh()
         return True
 
-    def _on_apply_structure(self) -> None:
-        if not self._confirm_save_current_template_before_apply():
+    def _on_apply_structure(self, *, confirm: bool = True) -> None:
+        if confirm and not self._confirm_save_current_template_before_apply():
             return
         n_panels = self._panels_spin.value()
         n_blots  = self._blots_spin.value()
@@ -314,8 +314,6 @@ class FigureStructureMixin:
                     slot = old_slots[si]
                 else:
                     slot = skeleton.panels[pi].blot_slots[si]
-                if slot.lane_count != max(1, n_lanes):
-                    slot.lane_crops = []
                 slot.lane_count = max(1, n_lanes)
                 if slot.bounding_box is not None or slot.lane_rois:
                     slot.reset_equal_lanes()
@@ -354,7 +352,6 @@ class FigureStructureMixin:
             slot.bounding_box = None
             slot.image_transform = None
             slot.geometry_transform = None
-            slot.lane_crops = []
             slot.preserve_image_aspect = False
             slot.saved_preview_path = ""
             slot.lane_count = max(1, n_lanes)

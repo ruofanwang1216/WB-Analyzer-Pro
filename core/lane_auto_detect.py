@@ -243,7 +243,6 @@ def _resolve_adjacent_bands(
     adjacent band) and ``row["lane_shifts"]`` (each lane's vertical offset
     from the row's reference position) on rows where one is found.
     """
-    from scipy.ndimage import gaussian_filter1d
 
     h, w = signal.shape
     half = max(2, int(round(0.3 * pitch)))

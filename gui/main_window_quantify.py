@@ -1,20 +1,23 @@
-"""Automatic lane/band detection for the densitometry (quantification) workflow.
+"""The Quantify workspace: band boxes, live measurement, rows and their roles.
 
 Mixed into MainWindow (gui.main_window); methods rely on its attributes.
 
-Flow: the user draws one large ROI and sets the lane count, then clicks
-"Detect bands".  Detected boxes are shown as editable items (drag to
-move/resize, Delete to remove, drag on empty space to add) and Analyze
-measures every remaining box.
+Flow: when an image opens, its band rows are found on the whole image and
+boxed (core.blot_auto_detect).  The boxes are measured straight away and every
+change to them — moving, resizing, deleting, another lane count, a region
+drawn by hand — is measured again at once.  The measured rows feed the Band
+rows list, the data table and the chart; nothing has to be confirmed.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QRectF
-from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QRectF, QTimer
 
-from utils.i18n import LANG_ZH_CN
+from core.quant_session import QuantSession
+from utils.i18n import tr
 from utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -45,11 +48,75 @@ def _presentation_pixels(raw: np.ndarray, transform) -> np.ndarray:
     return np.asarray(image, dtype=np.float32)
 
 
-class AutoLaneMixin:
-    """Auto lane/band detection inside the densitometry lane ROI."""
+def _snapped(rect: QRectF) -> tuple[float, float, float, float]:
+    """A box on whole pixels, so equal boxes cover equal numbers of pixels."""
+    return (
+        float(round(rect.x())),
+        float(round(rect.y())),
+        float(max(1, round(rect.width()))),
+        float(max(1, round(rect.height()))),
+    )
 
-    def _quant_auto_msg(self, en: str, zh: str) -> str:
-        return zh if getattr(self, "_language", None) == LANG_ZH_CN else en
+
+class QuantifyMixin:
+    """Band boxes and live measurement of the Quantify workspace."""
+
+    # ── State ─────────────────────────────────────────────────────────────────
+
+    def _init_quantify_state(self) -> None:
+        self._quant_session = QuantSession()
+        self._quant_measure_timer = QTimer(self)
+        self._quant_measure_timer.setSingleShot(True)
+        self._quant_measure_timer.setInterval(120)
+        self._quant_measure_timer.timeout.connect(self._quant_measure_dirty_slots)
+        self._quant_dirty_slots: set[int] = set()
+
+    @staticmethod
+    def _new_quant_state() -> dict:
+        return {
+            "detections": [],        # lane frames with their band boxes
+            "lane_count": None,      # lanes on this image (None until detected)
+            "light_on_dark": True,
+            "whole_image": True,     # boxes still come from whole-image detection
+            "regions": [],           # regions the user drew, in drawing order
+            "adjacent": False,       # a faint adjacent band was seen
+            "detected": False,       # detection has run for this image
+        }
+
+    def _quant_state(self, slot_index: int) -> dict:
+        slot = self._slot_states[slot_index]
+        state = slot.get("quant")
+        if state is None:
+            state = self._new_quant_state()
+            slot["quant"] = state
+        return state
+
+    def _reset_quant_slot(self, slot_index: int, *, forget_image: str | None = None) -> None:
+        """Forget the boxes of one image (it was removed, replaced or transformed)."""
+        self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        self._quant_dirty_slots.discard(slot_index)
+        if forget_image:
+            self._quant_session.remove_image(forget_image)
+            self._refresh_quant_results()
+
+    def _quant_image_changed(self, slot_index: int) -> None:
+        """The image was rotated or flipped: its old boxes no longer fit."""
+        previous = self._quant_state(slot_index)
+        lane_count = previous["lane_count"] if previous["detected"] else None
+        self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        self._quant_dirty_slots.discard(slot_index)
+        if self._quantify_on_screen():
+            self._quant_detect_slot(slot_index, lane_count=lane_count)
+        else:
+            self._image_panels[slot_index].canvas.clear_auto_overlays()
+            self._quant_measure_slot(slot_index)
+
+    def _quantify_on_screen(self) -> bool:
+        return (
+            not self._home_mode_active
+            and not self._figure_workspace.isHidden()
+            and not self._is_wb_plot_workspace_active()
+        )
 
     def _quant_auto_active(self) -> bool:
         return (
@@ -57,19 +124,468 @@ class AutoLaneMixin:
             and self.canvas.is_quant_auto_review()
         )
 
-    def _leave_quant_auto_review(self) -> None:
-        self.param_panel.set_adjacent_band_option(False)
-        if self.canvas.is_quant_auto_review():
-            self.canvas.set_quant_auto_review(False)
+    # ── Detection ─────────────────────────────────────────────────────────────
+
+    def _quant_pixels(self, slot_index: int) -> np.ndarray | None:
+        canvas = self._image_panels[slot_index].canvas
+        raw = canvas.raw_pixels_for_estimation()
+        if raw is None:
+            return None
+        return _presentation_pixels(raw, canvas.get_geometry_transform())
+
+    @staticmethod
+    def _lane_frames(lanes: list[dict], row_base: int = 0) -> list[dict]:
+        """Detector lanes → canvas lane frames, boxes snapped to whole pixels."""
+        frames: list[dict] = []
+        for lane in lanes:
+            bands = []
+            rows = set()
+            for band in lane["bands"]:
+                row_index = row_base + int(band.get("row_index", 1))
+                rows.add(row_index)
+                bands.append({
+                    "band_rect": QRectF(*_snapped(QRectF(*band["band_rect"]))),
+                    "band_index": band.get("band_index", 1),
+                    "row_index": row_index,
+                })
+            frames.append({
+                "lane_index": lane["lane_index"],
+                "lane_rect": QRectF(*lane["lane_rect"]),
+                "row_index": next(iter(rows)) if len(rows) == 1 else None,
+                "bands": bands,
+            })
+        return frames
+
+    @staticmethod
+    def _renumber_rows(frames: list[dict]) -> list[dict]:
+        """Number the band rows 1..n from the top of the image down."""
+        centres: dict[int, list[float]] = {}
+        for frame in frames:
+            for band in frame["bands"]:
+                row = band.get("row_index")
+                if row is not None:
+                    centres.setdefault(int(row), []).append(band["band_rect"].center().y())
+        order = sorted(centres, key=lambda row: sum(centres[row]) / len(centres[row]))
+        new_number = {row: position for position, row in enumerate(order, start=1)}
+        for frame in frames:
+            for band in frame["bands"]:
+                row = band.get("row_index")
+                if row is not None:
+                    band["row_index"] = new_number[int(row)]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = new_number.get(int(frame["row_index"]))
+        return frames
+
+    def _quant_detect_slot(self, slot_index: int, *, lane_count: int | None = None) -> bool:
+        """Find and box the band rows of a whole image.  True when boxes were placed."""
+        from core.blot_auto_detect import detect_blot
+
+        slot = self._slot_states[slot_index]
+        if not slot.get("path"):
+            return False
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return False
+        state = self._quant_state(slot_index)
+        include_adjacent = (
+            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
+        )
+        try:
+            result = detect_blot(pixels, lane_count, include_adjacent=include_adjacent)
+        except Exception:  # detection must never take the window down
+            log.exception("Whole-image band detection failed")
+            result = {"rows": [], "lane_count": 0, "light_on_dark": True, "adjacent_rows": []}
+        state["detected"] = True
+        state["whole_image"] = True
+        state["regions"] = []
+        state["light_on_dark"] = bool(result.get("light_on_dark", True))
+        state["adjacent"] = bool(result.get("adjacent_rows"))
+        frames: list[dict] = []
+        for row in result["rows"]:
+            frames.extend(self._lane_frames(row["lanes"]))
+        state["detections"] = self._renumber_rows(frames)
+        if result["rows"]:
+            state["lane_count"] = int(result["lane_count"])
+        elif lane_count:
+            state["lane_count"] = int(lane_count)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+        name = Path(slot["path"]).name
+        if result["rows"]:
+            self._status_bar.showMessage(tr(
+                "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
+                "Wrong count? Change Lanes. Wrong place? Drag a box round the bands.",
+                self._language, name=name, rows=len(result["rows"]), lanes=result["lane_count"],
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "{name}: no clear band row was found. Set Lanes, then drag a box round a row of bands.",
+                self._language, name=name,
+            ))
+        return bool(result["rows"])
+
+    def _quant_detect_pending_slots(self) -> None:
+        """Box every open image that has not been looked at yet."""
+        if not self._quantify_on_screen():
+            return
+        for slot_index in self._loaded_slot_indices():
+            canvas = self._image_panels[slot_index].canvas
+            if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+                continue
+            state = self._quant_state(slot_index)
+            if not state["detected"]:
+                self._quant_detect_slot(slot_index)
+            else:
+                self._quant_show_slot(slot_index)
+        self._sync_quant_controls()
+
+    def _quant_show_slot(self, slot_index: int) -> None:
+        """Draw one image's boxes and keep the mirrors of the active image current."""
+        state = self._quant_state(slot_index)
+        canvas = self._image_panels[slot_index].canvas
+        canvas.clear_region()
+        if state["detections"]:
+            canvas.set_auto_detect_overlays(
+                self._clone_auto_detections(state["detections"]), quiet_lanes=True
+            )
+            canvas.set_quant_auto_review(True)
+        else:
+            canvas.set_quant_auto_review(False)
+            canvas.clear_auto_overlays()
+        if slot_index == self._active_slot_index:
+            self._auto_detections = self._clone_auto_detections(state["detections"])
+            self._sync_quant_controls()
+
+    def _sync_quant_controls(self) -> None:
+        """Show the active image's lane count and adjacent-band choice."""
+        index = self._active_slot_index
+        if index is None or not self._slot_states[index].get("path"):
+            self.param_panel.set_adjacent_band_option(False)
+            return
+        state = self._quant_state(index)
+        if state["lane_count"]:
+            self.param_panel.set_lane_count_quietly(int(state["lane_count"]))
+        if self.param_panel.adjacent_band_option_available() != bool(state["adjacent"]):
+            self.param_panel.set_adjacent_band_option(bool(state["adjacent"]))
+
+    def _run_quant_auto_lane_detect(self) -> None:
+        """"Detect again": box the active image afresh with the lane count shown."""
+        if self._is_wb_plot_workspace_active():
+            return
+        index = self._quant_require_active_slot()
+        if index is None:
+            return
+        self._quant_detect_slot(index, lane_count=self.param_panel.get_lane_count())
+
+    def _quant_require_active_slot(self) -> int | None:
+        loaded = self._loaded_slot_indices()
+        if not loaded:
+            self._status_bar.showMessage(tr("Import an image first.", self._language), 4000)
+            return None
+        if self._active_slot_index is None:
+            if len(loaded) > 1:
+                self._status_bar.showMessage(
+                    tr("Click an image to select it first.", self._language), 4000
+                )
+                return None
+            self._set_active_slot(loaded[0])
+        return self._active_slot_index
+
+    def _clear_quant_boxes(self) -> None:
+        """"Clear boxes": remove every box of the active image."""
+        index = self._quant_require_active_slot()
+        if index is None:
+            return
+        state = self._quant_state(index)
+        state["detections"] = []
+        state["regions"] = []
+        state["whole_image"] = False
+        state["adjacent"] = False
+        self._quant_show_slot(index)
+        self._quant_measure_slot(index)
+        self._status_bar.showMessage(tr(
+            "Boxes cleared. Drag a box round a row of bands to measure it.", self._language,
+        ))
+
+    def _on_quant_lane_count_changed(self) -> None:
+        """Another lane count for the active image: place the boxes again."""
+        index = self._active_slot_index
+        if index is None or not self._slot_states[index].get("path"):
+            return
+        state = self._quant_state(index)
+        lane_count = self.param_panel.get_lane_count()
+        if state["whole_image"] or not state["regions"]:
+            self._quant_detect_slot(index, lane_count=lane_count)
+            return
+        state["lane_count"] = lane_count
+        regions = [QRectF(region) for region in state["regions"]]
+        state["detections"] = []
+        state["regions"] = []
+        for region in regions:
+            self._quant_detect_region(index, region, announce=False)
+        self._quant_show_slot(index)
+        self._quant_measure_slot(index)
+
+    def _on_quant_region_drawn(self, slot_index: int, roi: QRectF) -> None:
+        """The user dragged a box round some bands: detect the lanes inside it."""
+        if not self._slot_states[slot_index].get("path"):
+            return
+        state = self._quant_state(slot_index)
+        state["lane_count"] = self.param_panel.get_lane_count()
+        self._quant_detect_region(slot_index, roi, announce=True)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+
+    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+        from core.lane_auto_detect import detect_lanes_in_roi
+
+        state = self._quant_state(slot_index)
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return
+        lane_count = int(state["lane_count"] or self.param_panel.get_lane_count())
+        include_adjacent = (
+            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
+        )
+        result: dict = {"lanes": [], "rows": [], "adjacent_rows": []}
+        try:
+            result = detect_lanes_in_roi(
+                pixels,
+                (roi.x(), roi.y(), roi.width(), roi.height()),
+                lane_count,
+                include_adjacent=include_adjacent,
+            )
+        except Exception:  # detection must never take the window down
+            log.exception("Band detection inside the drawn box failed")
+        lanes = result.get("lanes") or []
+        found = sum(len(lane["bands"]) for lane in lanes)
+        if not found:
+            # Nothing recognised: still give boxes to work with, by splitting
+            # the drawn box evenly into the requested lanes.
+            lanes = self._equal_split_lanes(roi, lane_count)
+        else:
+            state["light_on_dark"] = bool(result.get("light_on_dark", state["light_on_dark"]))
+        # A band row the new region reaches into is replaced as a whole, so no
+        # half row is left behind; rows it does not touch stay as they are.
+        touched = {
+            band.get("row_index")
+            for frame in state["detections"]
+            for band in frame["bands"]
+            if roi.contains(band["band_rect"].center())
+        }
+        kept: list[dict] = []
+        for frame in state["detections"]:
+            frame["bands"] = [
+                band for band in frame["bands"]
+                if band.get("row_index") not in touched
+                and not roi.contains(band["band_rect"].center())
+            ]
+            if frame["bands"]:
+                kept.append(frame)
+        state["regions"] = [
+            region for region in state["regions"] if not roi.intersects(region)
+        ] + [QRectF(roi)]
+        state["detections"] = self._renumber_rows(kept + self._lane_frames(lanes, row_base=1000))
+        state["whole_image"] = False
+        state["adjacent"] = bool(result.get("adjacent_rows"))
+        if not announce:
+            return
+        if not found:
+            self._status_bar.showMessage(tr(
+                "No bands were recognised, so the box was split into {count} equal lanes. "
+                "Drag the boxes onto the bands.",
+                self._language, count=lane_count,
+            ))
+        elif state["adjacent"] and result.get("include_adjacent"):
+            self._status_bar.showMessage(tr(
+                "A faint band next to the main band is INCLUDED in the boxes. "
+                "Untick “Include adjacent band” to measure the main band only.",
+                self._language,
+            ))
+        elif state["adjacent"]:
+            self._status_bar.showMessage(tr(
+                "A faint band sits right next to the main band: boxes cover the MAIN band only. "
+                "Tick “Include adjacent band” to measure both together.",
+                self._language,
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
+                self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
+            ))
+
+    @staticmethod
+    def _equal_split_lanes(roi: QRectF, lane_count: int) -> list[dict]:
+        """One box per lane: the drawn box divided evenly, at its full height."""
+        count = max(1, int(lane_count))
+        width = roi.width() / count
+        return [
+            {
+                "lane_index": index + 1,
+                "lane_rect": (roi.x() + index * width, roi.y(), width, roi.height()),
+                "bands": [
+                    {
+                        "band_rect": (roi.x() + index * width, roi.y(), width, roi.height()),
+                        "band_index": 1,
+                        "row_index": 1,
+                    }
+                ],
+            }
+            for index in range(count)
+        ]
+
+    def _on_quant_boxes_edited(self, slot_index: int, detections: list[dict]) -> None:
+        """Boxes were moved / resized / added / deleted on the image."""
+        state = self._quant_state(slot_index)
+        state["detections"] = self._clone_auto_detections(detections)
+        state["whole_image"] = False
+        canvas = self._image_panels[slot_index].canvas
+        canvas.refresh_auto_band_labels()
+        if slot_index == self._active_slot_index:
+            self._auto_detections = self._clone_auto_detections(detections)
+        # Dragging fires many changes; measure once the box comes to rest.
+        self._quant_dirty_slots.add(slot_index)
+        self._quant_measure_timer.start()
+
+    # ── Measurement ───────────────────────────────────────────────────────────
+
+    def _quant_band_rois(self, slot_index: int) -> list[dict]:
+        """Band boxes of one image in "#N" order, ready to measure."""
+        from core.measure import background_strips
+
+        canvas = self._image_panels[slot_index].canvas
+        size = canvas.image_scene_size()
+        if size is None:
+            return []
+        light_on_dark = bool(self._quant_state(slot_index)["light_on_dark"])
+        rows = canvas.ordered_auto_band_rows()
+        boxes = [_snapped(rect) for row in rows for rect, _lane in row]
+        rois: list[dict] = []
+        for row_number, row in enumerate(rows, start=1):
+            for _rect, lane in row:
+                position = len(rois)
+                box = boxes[position]
+                others = boxes[:position] + boxes[position + 1:]
+                strips = background_strips(box, others, (size.width(), size.height()))
+                rois.append({
+                    "x": box[0], "y": box[1], "width": box[2], "height": box[3],
+                    "lane": lane,
+                    "band": row_number,
+                    # Same "#N" as the label drawn above the box on the image.
+                    "band_label": f"#{position + 1}",
+                    # Local background: thin strips right above / below the box,
+                    # already mapped to raw-image space for the measurement.
+                    "background_rois": [
+                        canvas.map_canvas_roi_to_raw(QRectF(*strip)) for strip in strips
+                    ],
+                    "light_on_dark": light_on_dark,
+                })
+        return rois
+
+    def _quant_measure_dirty_slots(self) -> None:
+        for slot_index in sorted(self._quant_dirty_slots):
+            self._quant_measure_slot(slot_index, refresh=False)
+        self._quant_dirty_slots.clear()
+        self._refresh_quant_results()
+
+    def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
+        """Measure every box of one image and hand the rows to the session."""
+        from core.measure import measure_all_lanes_in_array
+
+        slot = self._slot_states[slot_index]
+        path = slot.get("path")
+        if not path:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        raw = canvas.raw_pixels_for_estimation()
+        rows: list[list[dict]] = []
+        if raw is not None and self._quant_state(slot_index)["detections"]:
+            band_rois = self._quant_band_rois(slot_index)
+            try:
+                results = measure_all_lanes_in_array(
+                    raw, canvas.map_canvas_rois_to_raw(band_rois)
+                )
+            except Exception:
+                log.exception("Band measurement failed")
+                results = []
+            by_row: dict[int, list[dict]] = {}
+            for roi, measured in zip(band_rois, results):
+                measured.update(
+                    box_x=roi["x"], box_y=roi["y"],
+                    box_width=roi["width"], box_height=roi["height"],
+                )
+                by_row.setdefault(int(roi["band"]), []).append(measured)
+            rows = [by_row[key] for key in sorted(by_row)]
+        self._quant_session.set_image_rows(
+            path,
+            self._image_panels[slot_index].filename_label.text() or Path(path).name,
+            rows,
+            order=slot_index,
+        )
+        if refresh:
+            self._refresh_quant_results()
+
+    def _refresh_quant_results(self) -> None:
+        """Band rows list, data table and chart follow the session."""
+        self.results_panel.show_session(self._quant_session)
+        table = self._embedded_column_table
+        if table is not None and table.auto_fill_enabled():
+            table.set_measured_rows(self._quant_session.table())
+
+    def _quant_export_sheets(self) -> dict:
+        """Extra sheets of the exported workbook: every box, and how it was measured."""
+        import datetime
+
+        import pandas as pd
+
+        from config.settings import APP_NAME, VERSION
+        from core.quant_session import BACKGROUND_METHOD, METRIC_NET
+
+        session = self._quant_session
+        used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
+        method = [
+            ("Software", f"{APP_NAME} {VERSION}"),
+            ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
+            ("Value in the table and chart", used),
+            ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
+            ("Background (per px)", BACKGROUND_METHOD),
+            ("Net volume (Net IntDen)", "Raw volume minus background per pixel × box area"),
+            ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
+                      if session.metric == METRIC_NET else
+                      "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
+            ("Chart", "Ratio ÷ mean ratio of the baseline group; bars show the mean, error bars the SD"),
+            ("Pixel data", "Measured on the unmodified image file; display contrast, "
+                           "rotation and flips do not change the pixel values"),
+            ("Saturated pixels", "Pixels at the top of the image's intensity range inside the box; "
+                                 "a band with saturated pixels is under-estimated"),
+            ("Box coordinates", "x, y, width, height in pixels of the image as shown "
+                                "(after any rotation or flip)"),
+        ]
+        return {
+            "Band measurements": pd.DataFrame(session.records()),
+            "Method": pd.DataFrame(method, columns=["Item", "Value"]),
+        }
+
+    def _on_quant_role_changed(self, image_key: str, row_number: int, role: str) -> None:
+        self._quant_session.set_role(image_key, row_number, role)
+        self._refresh_quant_results()
+
+    def _on_quant_row_name_changed(self, image_key: str, row_number: int, name: str) -> None:
+        self._quant_session.set_name(image_key, row_number, name)
+
+    def _on_quant_metric_changed(self, metric: str) -> None:
+        self._quant_session.metric = metric
+        self._refresh_quant_results()
+
+    # ── Figure Layout: Auto-Fit detection ─────────────────────────────────────
 
     def _wb_plot_lane_fit_detections(
         self, search_roi, expected_lane_count: int | None
     ) -> tuple[list[dict], dict] | None:
-        """Lane-fitting detection for WB Plot Auto-Fit, or None to use the old detector.
+        """Bands inside a drawn region for Figure Layout Auto-Fit, or None.
 
-        Needs the lane count from the figure layout and a rough ROI.  Uses the
-        same native-depth detector as densitometry auto-detect, so figure
-        crops get the same lane and band placement.
+        Uses the same detector as Quantify, so figure crops get the same lane
+        and band placement as the measured boxes.
         """
         from core.lane_auto_detect import detect_lanes_in_roi
 
@@ -86,7 +602,7 @@ class AutoLaneMixin:
                 int(expected_lane_count),
             )
         except Exception:
-            log.exception("WB Plot lane-fit detection failed; using the guided detector")
+            log.exception("Figure Layout Auto-Fit detection failed")
             return None
         detections = [
             {
@@ -117,240 +633,3 @@ class AutoLaneMixin:
             "detected_polarity": "light_on_dark" if result.get("light_on_dark", True) else "dark_on_light",
         }
         return detections, metadata
-
-    @staticmethod
-    def _equal_split_detections(roi: QRectF, lane_count: int) -> list[dict]:
-        """One box per lane: the drawn box divided evenly, at its full height."""
-        count = max(1, int(lane_count))
-        width = roi.width() / count
-        return [
-            {
-                "lane_index": index + 1,
-                "lane_rect": QRectF(roi.x() + index * width, roi.y(), width, roi.height()),
-                "bands": [
-                    {
-                        "band_rect": QRectF(roi.x() + index * width, roi.y(), width, roi.height()),
-                        "band_index": 1,
-                        "row_index": 1,
-                    }
-                ],
-            }
-            for index in range(count)
-        ]
-
-    def _auto_boxes_for_new_roi(self) -> None:
-        """A box was just drawn in densitometry: find the bands in it straight away.
-
-        This makes drawing one box the whole manual step: the per-lane boxes
-        appear at once (detected, or an even split when nothing is
-        recognised) and can be adjusted before Analyze.  Fixed-ROI placement
-        keeps its own two-step flow.
-        """
-        if self._is_wb_plot_workspace_active() or self.canvas.is_fixed_roi_mode():
-            return
-        if self._active_slot_index is None or self._image_path is None:
-            return
-        if self.canvas.get_roi() is None or self.canvas.current_analysis_pixels() is None:
-            return
-        self._run_quant_auto_lane_detect()
-
-    def _run_quant_auto_lane_detect(self) -> None:
-        """Detect lanes + bands inside the drawn lane ROI and show editable boxes."""
-        from core.lane_auto_detect import detect_lanes_in_roi
-
-        if self._is_wb_plot_workspace_active():
-            return
-        title = self._quant_auto_msg("Detect bands", "识别条带")
-        if self._active_slot_index is None or self._image_path is None:
-            QMessageBox.information(
-                self, title,
-                self._quant_auto_msg("Upload or select an image first.", "请先上传或选中一张图像。"),
-            )
-            return
-        roi = self.canvas.get_roi()
-        if roi is None and self.param_panel.adjacent_band_option_available():
-            # The ROI was cleared while the adjacent-band choice was still
-            # showing; retire the choice quietly instead of raising a dialog.
-            self.param_panel.set_adjacent_band_option(False)
-            return
-        if roi is None:
-            QMessageBox.information(
-                self, title,
-                self._quant_auto_msg(
-                    "Draw one large ROI around all the bands first, set the lane count, "
-                    "then click Detect bands.",
-                    "请先在图上框一个包含所有条带的大区域，填好泳道数，再点“识别条带”。",
-                ),
-            )
-            return
-        raw = self.canvas.current_analysis_pixels()
-        if raw is None:
-            return
-        lane_count = self.param_panel.get_lane_count()
-        try:
-            pixels = _presentation_pixels(raw, self.canvas.get_geometry_transform())
-            include_adjacent = self.param_panel.include_adjacent_band()
-            result = detect_lanes_in_roi(
-                pixels,
-                (roi.x(), roi.y(), roi.width(), roi.height()),
-                lane_count,
-                include_adjacent=include_adjacent,
-            )
-        except Exception as exc:  # detection must never take the window down
-            log.exception("Quantification auto lane detection failed")
-            QMessageBox.warning(
-                self, title,
-                self._quant_auto_msg(
-                    f"Automatic detection failed:\n{exc}\n\nYou can still draw the band ROI manually.",
-                    f"自动识别失败：\n{exc}\n\n仍然可以手动框选条带 ROI。",
-                ),
-            )
-            return
-
-        detections = [
-            {
-                "lane_index": lane["lane_index"],
-                "lane_rect": QRectF(*lane["lane_rect"]),
-                "bands": [
-                    {
-                        "band_rect": QRectF(*band["band_rect"]),
-                        "band_index": band["band_index"],
-                        "row_index": band["row_index"],
-                    }
-                    for band in lane["bands"]
-                ],
-            }
-            for lane in result["lanes"]
-        ]
-        total_bands = sum(len(lane["bands"]) for lane in detections)
-        used_equal_split = False
-        if not detections or total_bands == 0:
-            # Nothing recognised: still give the user boxes to work with, by
-            # splitting the drawn box evenly into the requested lanes.
-            detections = self._equal_split_detections(roi, lane_count)
-            result = {"rows": [{}], "adjacent_rows": [], "light_on_dark": result.get("light_on_dark", True)}
-            used_equal_split = True
-
-        self._quant_auto_light_on_dark = bool(result.get("light_on_dark", True))
-        self._band_roi = None
-        self._lane_rects = [QRectF(lane["lane_rect"]) for lane in detections]
-        self._auto_detections = self._clone_auto_detections(detections)
-        self.canvas.set_auto_detect_overlays(self._auto_detections, quiet_lanes=True)
-        self.canvas.set_quant_auto_review(True)
-        self.canvas.setFocus()
-        self._save_active_slot_state()
-        self._act_analyze.setEnabled(True)
-        rows = len(result.get("rows", []))
-        adjacent_rows = result.get("adjacent_rows", [])
-        self.param_panel.set_adjacent_band_option(bool(adjacent_rows))
-        if used_equal_split:
-            self._status_bar.showMessage(
-                self._quant_auto_msg(
-                    f"No bands were recognised, so the box was split into {len(detections)} equal lanes. "
-                    "Drag the boxes onto the bands, then Analyze.",
-                    f"没有识别到条带，已把框平均分成 {len(detections)} 条泳道。把框拖到条带上，再点“定量分析”。",
-                )
-            )
-            return
-        if adjacent_rows:
-            # The choice changes what is measured, so say which way it is set.
-            if result.get("include_adjacent"):
-                self._status_bar.showMessage(
-                    self._quant_auto_msg(
-                        f"Found {len(detections)} lane(s) × {rows} band row(s). A faint band next to the "
-                        "main band is INCLUDED in the boxes — untick “Include adjacent band” to measure "
-                        "the main band only.",
-                        f"识别到 {len(detections)} 条泳道 × {rows} 排条带。主条带旁边的淡条带已包含在框内——"
-                        "取消勾选“包含相邻条带”可只测主条带。",
-                    )
-                )
-            else:
-                self._status_bar.showMessage(
-                    self._quant_auto_msg(
-                        f"Found {len(detections)} lane(s) × {rows} band row(s). A faint band sits right next "
-                        "to the main band: boxes cover the MAIN band only — tick “Include adjacent band” "
-                        "to measure both together.",
-                        f"识别到 {len(detections)} 条泳道 × {rows} 排条带。主条带旁边紧挨着一条淡条带：目前的框"
-                        "只包住主条带——勾选“包含相邻条带”可把两条一起测。",
-                    )
-                )
-            return
-        self._status_bar.showMessage(
-            self._quant_auto_msg(
-                f"Found {len(detections)} lane(s) × {rows} band row(s). Drag boxes to adjust, "
-                "Delete removes the selected box, drag on empty space adds one — then Analyze.",
-                f"识别到 {len(detections)} 条泳道 × {rows} 排条带。拖动框可调整，Delete 删除选中的框，"
-                "在空白处拖拽可补画，确认后点“定量分析”。",
-            )
-        )
-
-    def _on_quant_auto_rois_edited(self, detections: list[dict]) -> None:
-        """Boxes were moved / resized / added / deleted during review."""
-        self._auto_detections = self._clone_auto_detections(detections)
-        self.canvas.refresh_auto_band_labels()
-        self._save_active_slot_state()
-        total_bands = sum(len(lane["bands"]) for lane in self._auto_detections)
-        self._act_analyze.setEnabled(total_bands > 0)
-        self._status_bar.showMessage(
-            self._quant_auto_msg(
-                f"{total_bands} band box(es) selected — click Analyze to measure.",
-                f"当前共 {total_bands} 个条带框——点“定量分析”进行测量。",
-            )
-        )
-
-    def _quant_auto_band_rois(self) -> list[dict]:
-        """Band boxes in the same order as the #N labels on the canvas (row by row)."""
-        rois: list[dict] = []
-        row = 0
-        previous: QRectF | None = None
-        lane_indices = [lane for _rect, lane in self.canvas.ordered_auto_band_rects()]
-        light_on_dark = bool(getattr(self, "_quant_auto_light_on_dark", True))
-        for (rect, strips), lane_index in zip(
-            self.canvas.auto_band_background_strips(), lane_indices
-        ):
-            if (
-                previous is None
-                or rect.center().x() <= previous.center().x()
-                or rect.center().y() > previous.bottom() + previous.height()
-                or rect.center().y() < previous.top() - previous.height()
-            ):
-                row += 1
-            previous = rect
-            rois.append(
-                {
-                    "x": rect.x(),
-                    "y": rect.y(),
-                    "width": rect.width(),
-                    "height": rect.height(),
-                    "lane": int(lane_index) if lane_index is not None else len(rois) + 1,
-                    "band": row,
-                    # Same "#N" as the label drawn above the box on the image.
-                    "band_label": f"#{len(rois) + 1}",
-                    # Local background: thin strips right above / below the box,
-                    # already mapped to raw-image space for the measurement.
-                    "background_rois": [
-                        self.canvas.map_canvas_roi_to_raw(strip) for strip in strips
-                    ],
-                    "light_on_dark": light_on_dark,
-                }
-            )
-        return rois
-
-    def _run_quant_auto_analysis(self) -> None:
-        band_rois = self._quant_auto_band_rois()
-        if not band_rois:
-            QMessageBox.warning(
-                self, "No Band ROI",
-                self._quant_auto_msg(
-                    "There are no band boxes to measure.", "没有可测量的条带框。"
-                ),
-            )
-            return
-        self._persistence.remember_analysis_debug(
-            image_path=self._image_path,
-            mode="auto_lanes",
-            lane_count=len(self._auto_detections),
-            band_count=len(band_rois),
-        )
-        raw_band_rois = self.canvas.map_canvas_rois_to_raw(band_rois)
-        self._start_measurement_worker(self._image_path, raw_band_rois)

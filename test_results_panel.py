@@ -1,80 +1,127 @@
+"""Band rows panel: one line per measured row of bands, with its role and cautions."""
+from __future__ import annotations
+
 import unittest
 
-import pandas as pd
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QComboBox
 
+from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession
 from gui.results_panel import ResultsPanel
+from utils.i18n import LANG_ZH_CN
 
 
-class ResultsPanelColorTests(unittest.TestCase):
+def _row(values: list[float], saturated: dict[int, int] | None = None) -> list[dict]:
+    saturated = saturated or {}
+    return [
+        {
+            "lane": lane, "Area": 40, "Mean": value / 40, "Min": 1, "Max": 9,
+            "IntDen": value + 80.0, "Net IntDen": value, "Background": 2.0,
+            "Saturated": saturated.get(lane, 0),
+        }
+        for lane, value in enumerate(values, start=1)
+    ]
+
+
+class ResultsPanelTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
 
-    @staticmethod
-    def _df(label: str) -> pd.DataFrame:
-        return pd.DataFrame(
-            [
-                {
-                    "Band": label,
-                    "Lane": 1,
-                    "Area": 100,
-                    "Mean": 50,
-                    "Min": 10,
-                    "Max": 90,
-                    "IntDen": 5000,
-                    "RawIntDen": 5500,
-                }
-            ]
+    def setUp(self) -> None:
+        self.panel = ResultsPanel()
+        self.addCleanup(self.panel.close)
+        self.session = QuantSession()
+        self.session.set_image_rows(
+            "/data/blot.tif", "blot.tif", [_row([10, 20, 30]), _row([5, 5, 5], {2: 4, 3: 1})]
         )
 
-    def test_run_colors_alternate_blue_green_by_analysis_order(self) -> None:
-        panel = ResultsPanel()
+    def _role(self, row: int) -> str:
+        combo = self.panel._rows_table.cellWidget(row, 1)
+        self.assertIsInstance(combo, QComboBox)
+        return combo.currentData()
 
-        panel.show_results(self._df("Band 1"))
-        panel.show_results(self._df("Band 2"))
-        panel.show_results(self._df("Band 3"))
-        panel.show_results(self._df("Band 4"))
+    def test_empty_panel_explains_what_will_happen(self) -> None:
+        self.assertEqual(self.panel.row_count(), 0)
+        self.assertFalse(self.panel._empty_label.isHidden())
+        self.assertTrue(self.panel._rows_table.isHidden())
+        self.assertFalse(self.panel._details_btn.isEnabled())
 
-        colors = [
-            panel._table.item(0, column).background().color().getRgb()
-            for column in range(1, 5)
-        ]
+    def test_each_band_row_gets_one_line_with_role_and_replicate(self) -> None:
+        self.panel.show_session(self.session)
 
-        self.assertEqual(colors[0], colors[2])
-        self.assertEqual(colors[1], colors[3])
-        self.assertNotEqual(colors[0], colors[1])
+        table = self.panel._rows_table
+        self.assertEqual(table.rowCount(), 2)
+        self.assertTrue(table.item(0, 0).text().startswith("Row 1"))
+        self.assertIn("blot.tif", table.item(0, 0).text())
+        self.assertEqual([self._role(0), self._role(1)], [ROLE_TARGET, ROLE_LOADING])
+        self.assertEqual([table.item(0, 2).text(), table.item(1, 2).text()], ["1", "1"])
+        self.assertTrue(self.panel._empty_label.isHidden())
 
-    def test_existing_run_colors_remain_unchanged_after_deletion(self) -> None:
-        panel = ResultsPanel()
+    def test_saturated_lanes_are_flagged_on_the_row_and_explained_below(self) -> None:
+        self.panel.show_session(self.session)
 
-        panel.show_results(self._df("Band 1"))
-        panel.show_results(self._df("Band 2"))
-        second_run_color = panel._table.item(0, 2).background().color().getRgb()
+        table = self.panel._rows_table
+        self.assertEqual(table.item(0, 4).text(), "")
+        self.assertEqual(table.item(1, 4).text(), "Saturated: lane 2–3")
+        self.assertFalse(self.panel._warning_label.isHidden())
+        self.assertIn("blot.tif row 2 (lane 2–3)", self.panel._warning_label.text())
+        self.assertIn("shorter exposure", self.panel._warning_label.text())
 
-        first_entry_id = int(panel._all_rows[0]["_id"])
-        panel._delete_entry_ids({first_entry_id})
+    def test_picking_a_role_reports_the_row(self) -> None:
+        self.panel.show_session(self.session)
+        seen: list[tuple[str, int, str]] = []
+        self.panel.roleChanged.connect(lambda *args: seen.append(args))
 
-        remaining_color = panel._table.item(0, 1).background().color().getRgb()
-        self.assertEqual(remaining_color, second_run_color)
+        self.panel._rows_table.cellWidget(1, 1).setCurrentIndex(2)
 
+        self.assertEqual(seen, [("/data/blot.tif", 2, ROLE_IGNORE)])
 
-    def test_column_cross_removes_the_band_without_asking(self) -> None:
-        from unittest.mock import patch
+    def test_typing_a_protein_name_reports_the_row_and_refresh_does_not(self) -> None:
+        self.panel.show_session(self.session)
+        seen: list[tuple[str, int, str]] = []
+        self.panel.nameChanged.connect(lambda *args: seen.append(args))
 
-        from PySide6.QtWidgets import QMessageBox
+        self.panel._rows_table.item(0, 3).setText("  pERK ")
+        self.session.set_name("/data/blot.tif", 1, "pERK")
+        self.panel.show_session(self.session)
 
-        panel = ResultsPanel()
-        panel.show_results(self._df("Band 1"))
-        panel.show_results(self._df("Band 2"))
-        self.assertEqual(len(panel._all_rows), 2)
+        self.assertEqual(seen, [("/data/blot.tif", 1, "pERK")])
+        self.assertEqual(self.panel._rows_table.item(0, 3).text(), "pERK")
 
-        with patch.object(QMessageBox, "question") as question:
-            panel._on_header_delete_requested(1)
+    def test_details_show_every_box_with_raw_background_and_net(self) -> None:
+        self.panel.show_session(self.session)
+        self.assertTrue(self.panel._details_table.isHidden())
 
-        question.assert_not_called()
-        self.assertEqual(len(panel._all_rows), 1)
-        self.assertEqual(panel._all_rows[0]["Band"], "Band 2")
+        self.panel._details_btn.setChecked(True)
+
+        details = self.panel._details_table
+        self.assertFalse(details.isHidden())
+        self.assertEqual(details.rowCount(), 6)
+        headers = [details.horizontalHeaderItem(c).text() for c in range(details.columnCount())]
+        for wanted in ("Raw volume (IntDen)", "Background (per px)", "Net volume (Net IntDen)", "Saturated pixels"):
+            self.assertIn(wanted, headers)
+        self.assertEqual(details.item(0, headers.index("Net volume (Net IntDen)")).text(), "10")
+        frame = self.panel.records_dataframe()
+        self.assertEqual(list(frame["Lane"]), [1, 2, 3, 1, 2, 3])
+
+    def test_clear_returns_to_the_empty_state(self) -> None:
+        self.panel.show_session(self.session)
+
+        self.panel.clear()
+
+        self.assertEqual(self.panel.row_count(), 0)
+        self.assertTrue(self.panel._warning_label.isHidden())
+        self.assertFalse(self.panel._empty_label.isHidden())
+
+    def test_panel_is_translated(self) -> None:
+        self.panel.show_session(self.session)
+
+        self.panel.set_language(LANG_ZH_CN)
+
+        self.assertNotEqual(self.panel._title.text(), "Band rows")
+        self.assertNotEqual(self.panel._rows_table.cellWidget(0, 1).itemText(0), "Target")
+        self.assertNotIn("Saturated", self.panel._warning_label.text())
+
 
 if __name__ == "__main__":
     unittest.main()

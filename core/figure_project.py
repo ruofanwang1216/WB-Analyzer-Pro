@@ -105,9 +105,6 @@ class BlotSlot:
     bounding_box: ImageBBox | None # IMAGE_PX; None until ROI is drawn
     lane_count: int = 4
     lane_rois: list[LaneROI] = field(default_factory=list)
-    # Legacy per-lane Auto-Fit crops. Current rendering prefers bounding_box
-    # so older files also retain the original continuous source geometry.
-    lane_crops: list[ImageBBox] = field(default_factory=list)
     # Auto ROI content is a continuous screenshot-style crop and must be
     # uniformly scaled inside its frame without changing source proportions.
     preserve_image_aspect: bool = False

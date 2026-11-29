@@ -26,29 +26,6 @@ MIN_AUTO_STRAIGHTEN_DEG = 0.15
 class ImageOperationsMixin:
     """Rotate, flip and undo of the active image."""
 
-    def _refresh_rotation_controls(self) -> None:
-        has_active = self._active_slot_index is not None and self._image_path is not None
-        self.param_panel.set_rotation_controls_enabled(has_active)
-        if not has_active:
-            self.param_panel.set_rotation_mode_active(False)
-            self.param_panel.set_rotation_angle(0.0)
-            return
-        canvas = self.canvas
-        self.param_panel.set_rotation_mode_active(canvas.is_rotation_mode())
-        self.param_panel.set_rotation_angle(canvas.get_rotation_angle())
-
-    def _on_rotation_angle_changed_for_slot(self, slot_index: int, angle: float) -> None:
-        if self._active_slot_index != slot_index:
-            return
-        self.param_panel.set_rotation_angle(angle)
-
-    def _on_rotation_mode_changed_for_slot(self, slot_index: int, enabled: bool) -> None:
-        if self._active_slot_index != slot_index:
-            return
-        self.param_panel.set_rotation_mode_active(enabled)
-        if not enabled:
-            self.param_panel.set_rotation_angle(0.0)
-
     def _on_custom_rotate_requested(self) -> None:
         if self._active_slot_index is None or self._image_path is None:
             QMessageBox.information(self, "Select Image", "Please select an image first.")
@@ -59,10 +36,6 @@ class ImageOperationsMixin:
             return
 
         self.canvas.setFocus()
-        self._act_analyze.setEnabled(False)
-        self.param_panel.set_rotation_mode_active(True)
-        self.param_panel.set_rotation_angle(self.canvas.get_rotation_angle())
-        self._refresh_detection_actions()
         self._status_bar.showMessage(
             "Custom rotation mode enabled — drag to align the red crosshair, then press Return/Enter to apply."
         )
@@ -71,8 +44,6 @@ class ImageOperationsMixin:
         if self._active_slot_index is None or self._image_path is None:
             return
         self.canvas.cancel_rotation_mode()
-        self._refresh_detection_actions()
-        self._refresh_rotation_controls()
         self._status_bar.showMessage("Custom rotation canceled.")
 
     def _image_operation_snapshot(self) -> dict | None:
@@ -108,17 +79,11 @@ class ImageOperationsMixin:
 
         slot = self._slot_states[slot_index]
         slot.setdefault("image_operation_history", []).append(snapshot)
-        slot["lane_rects"] = []
-        slot["band_roi"] = None
         slot["auto_detections"] = []
-        self._lane_rects.clear()
-        self._band_roi = None
         self._auto_detections = []
-        self.param_panel.set_auto_edit_enabled(False)
-        self.canvas.set_auto_edit_mode(False)
-        self._refresh_detection_actions()
-        self._refresh_rotation_controls()
         self._status_bar.showMessage(status)
+        # The boxes belonged to the image as it was: place them again.
+        self._quant_image_changed(slot_index)
 
     def _on_flip_image_requested(self, *, vertical: bool) -> None:
         if self._active_slot_index is None or self._image_path is None:
@@ -170,7 +135,6 @@ class ImageOperationsMixin:
                 estimate.angle_deg, estimate.confidence, estimate.reliable, correction,
             )
             if not estimate.reliable:
-                self._refresh_rotation_controls()
                 self._status_bar.showMessage(
                     "Auto-straighten: no clear bands to measure, image left unchanged. "
                     "Use Rotate → Custom to rotate by hand.",
@@ -178,7 +142,6 @@ class ImageOperationsMixin:
                 )
                 return
             if abs(correction) < MIN_AUTO_STRAIGHTEN_DEG:
-                self._refresh_rotation_controls()
                 self._status_bar.showMessage(
                     "Auto-straighten: the bands are already level.", 4000
                 )
@@ -202,8 +165,6 @@ class ImageOperationsMixin:
             return
         if self.canvas.is_rotation_mode():
             self.canvas.cancel_rotation_mode()
-            self._refresh_detection_actions()
-            self._refresh_rotation_controls()
             self._status_bar.showMessage("Custom rotation canceled.")
             return
         slot = self._slot_states[self._active_slot_index]
@@ -228,20 +189,13 @@ class ImageOperationsMixin:
             log.error("Image operation undo failed: %s", exc)
             return
 
-        slot["lane_rects"] = []
-        slot["band_roi"] = None
         slot["auto_detections"] = []
-        self._lane_rects.clear()
-        self._band_roi = None
         self._auto_detections = []
         self._image_panels[self._active_slot_index].set_filename(
             str(snapshot.get("filename") or Path(self._image_path).name)
         )
-        self.param_panel.set_auto_edit_enabled(False)
-        self.canvas.set_auto_edit_mode(False)
-        self._refresh_detection_actions()
-        self._refresh_rotation_controls()
         self._status_bar.showMessage("Undid the last image operation.")
+        self._quant_image_changed(self._active_slot_index)
 
     def _on_rotate_requested(self) -> None:
         if self._active_slot_index is None or self._image_path is None:
@@ -264,8 +218,6 @@ class ImageOperationsMixin:
             angle_deg = clamped
         if abs(angle_deg) < 0.01:
             self.canvas.cancel_rotation_mode()
-            self._refresh_detection_actions()
-            self._refresh_rotation_controls()
             self._status_bar.showMessage("Rotation skipped (angle is near zero).")
             return
 

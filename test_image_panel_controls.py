@@ -3,27 +3,10 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QPoint, QRectF, QSizeF, Qt
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication
 
-from gui.image_canvas import ImageCanvas
 from gui.main_window import MainWindow, _ImagePanelWidget
-
-
-class _LeftPressEvent:
-    def __init__(self, pos: QPoint) -> None:
-        self._pos = QPoint(pos)
-        self.accepted = False
-
-    def button(self):
-        return Qt.MouseButton.LeftButton
-
-    def pos(self) -> QPoint:
-        return QPoint(self._pos)
-
-    def accept(self) -> None:
-        self.accepted = True
 
 
 class ImagePanelControlTests(unittest.TestCase):
@@ -100,25 +83,16 @@ class ImagePanelControlTests(unittest.TestCase):
         finally:
             window.close()
 
-    def test_analyze_keeps_its_label_in_a_narrow_panel(self) -> None:
-        from PySide6.QtGui import QAction
-
+    def test_file_name_moves_to_its_own_line_in_a_narrow_panel(self) -> None:
         panel = _ImagePanelWidget()
         try:
-            action = QAction("Analyze", panel)
-            panel.analyze_btn.setDefaultAction(action)
-            panel.analyze_btn.show()
             panel.set_filename("04_MEK_vinculin_two_strips.tif")
-            for width, two_lines in ((290, True), (340, True), (900, False)):
+            for width, two_lines in ((290, True), (900, False)):
                 panel.resize(width, 320)
                 panel.show()
                 self._app.processEvents()
-                button = panel.analyze_btn
-                text = button.fontMetrics().horizontalAdvance(button.text())
-                # The label always fits inside the button.
-                self.assertGreaterEqual(button.width(), text + 12, width)
                 # Every control stays inside the panel.
-                for widget in (button, panel.remove_btn, panel.fit_btn):
+                for widget in (panel.remove_btn, panel.fit_btn):
                     right = widget.mapTo(panel, widget.rect().topRight()).x()
                     self.assertLessEqual(right, panel.width(), (width, widget.objectName()))
                 self.assertEqual(panel.name_on_own_line(), two_lines, width)
@@ -216,58 +190,6 @@ class ImagePanelControlTests(unittest.TestCase):
             self.assertAlmostEqual(second_panel.canvas.transform().m11(), scale_before)
         finally:
             window.close()
-
-    def _canvas_with_lane_roi(self) -> ImageCanvas:
-        canvas = ImageCanvas()
-        canvas.resize(240, 140)
-        pixmap = QPixmap(200, 100)
-        pixmap.fill(QColor("white"))
-        canvas._pixmap_item = canvas._scene.addPixmap(pixmap)
-        canvas._pixmap_original_size = QSizeF(200.0, 100.0)
-        canvas._scene.setSceneRect(canvas._pixmap_item.boundingRect())
-        canvas._roi_item = canvas._scene.addRect(QRectF(20.0, 20.0, 50.0, 30.0))
-        canvas.show()
-        self._app.processEvents()
-        return canvas
-
-    def test_click_more_than_four_pixels_outside_lane_roi_cancels_it(self) -> None:
-        canvas = self._canvas_with_lane_roi()
-        try:
-            cleared: list[bool] = []
-            canvas.roi_cleared.connect(lambda: cleared.append(True))
-            viewport_rect = canvas.mapFromScene(canvas.get_roi()).boundingRect()
-            event = _LeftPressEvent(
-                QPoint(viewport_rect.right() + 5, viewport_rect.center().y())
-            )
-
-            canvas.mousePressEvent(event)
-
-            self.assertTrue(event.accepted)
-            self.assertEqual(cleared, [True])
-            self.assertIsNone(canvas.get_roi())
-            self.assertFalse(canvas._drawing)
-        finally:
-            canvas.close()
-
-    def test_click_within_four_pixel_lane_margin_continues_to_band_roi(self) -> None:
-        canvas = self._canvas_with_lane_roi()
-        try:
-            cleared: list[bool] = []
-            canvas.roi_cleared.connect(lambda: cleared.append(True))
-            viewport_rect = canvas.mapFromScene(canvas.get_roi()).boundingRect()
-            click = QPoint(viewport_rect.right() + 4, viewport_rect.center().y())
-            self.assertTrue(canvas._lane_roi_contains_viewport_pos(click))
-            event = _LeftPressEvent(click)
-
-            canvas.mousePressEvent(event)
-
-            self.assertTrue(event.accepted)
-            self.assertEqual(cleared, [])
-            self.assertIsNotNone(canvas.get_roi())
-            self.assertTrue(canvas._drawing)
-            self.assertTrue(canvas._drawing_band_roi)
-        finally:
-            canvas.close()
 
 
 if __name__ == "__main__":

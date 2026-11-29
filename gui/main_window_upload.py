@@ -161,20 +161,12 @@ class UploadMixin:
             self._image_panels[target_slot].canvas.load_image(normalized_path)
             self._image_panels[target_slot].set_filename(Path(normalized_path).name)
             self._slot_states[target_slot]["path"] = normalized_path
-            self._slot_states[target_slot]["lane_rects"] = []
-            self._slot_states[target_slot]["band_roi"] = None
             self._slot_states[target_slot]["auto_detections"] = []
+            self._slot_states[target_slot]["quant"] = None
             self._slot_states[target_slot]["image_operation_history"] = []
             self._slot_states[target_slot]["selected"] = len(loaded) == 0
 
-            if clear_results_on_first and len(loaded) == 0:
-                self.results_panel.clear()
-
-            self._current_mode = self.param_panel.get_mode()
-            self.param_panel.set_auto_edit_enabled(False)
-            self.canvas.set_auto_edit_mode(False)
             self._refresh_image_panel_layout()
-            self._refresh_detection_actions()
 
             self._status_bar.showMessage(
                 f"Loading {image_path.name} — preparing preview…"
@@ -198,18 +190,14 @@ class UploadMixin:
         if not slot_path or Path(slot_path).expanduser().resolve() != Path(image_path):
             return
         self._refresh_image_panel_layout()
-        self._refresh_detection_actions()
         # An open Image Transform window now has a histogram to show.
         self._sync_image_transform_dialog()
-        loaded = self._loaded_slot_indices()
-        if len(loaded) > 1:
-            message = (
-                f"Loaded: {Path(image_path).name} — viewer showing {len(loaded)} images. "
-                "Click an image to work on it."
-            )
-        else:
-            message = f"Loaded: {Path(image_path).name} — draw a ROI to continue."
-        self._status_bar.showMessage(message)
+        self._status_bar.showMessage(
+            tr("Loaded: {name}", self._language, name=Path(image_path).name)
+        )
+        # In Quantify the bands are boxed and measured as soon as the pixels
+        # are there; the status line then says what was found.
+        self._quant_detect_pending_slots()
         log.info(
             "TIFF load finished in viewer slot %d (%s): %s",
             slot_index + 1,
@@ -230,21 +218,17 @@ class UploadMixin:
         if self._active_slot_index == slot_index:
             self._active_slot_index = None
             self._image_path = None
-            self._lane_rects.clear()
-            self._band_roi = None
             self._auto_detections = []
         slot.update({
             "path": None,
             "selected": False,
-            "lane_rects": [],
-            "band_roi": None,
             "auto_detections": [],
+            "quant": None,
             "image_operation_history": [],
         })
         self._image_panels[slot_index].canvas.clear_image()
         self._image_panels[slot_index].set_filename("")
         self._refresh_image_panel_layout()
-        self._refresh_detection_actions()
         self._status_bar.showMessage("Image load failed — see error dialog.")
         log.error("Image load error for %s: %s", image_path, message)
         QMessageBox.critical(self, "Image Load Error", message)

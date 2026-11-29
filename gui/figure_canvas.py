@@ -1118,7 +1118,6 @@ class FigureCanvas(QGraphicsView):
             item.image_path,
             item.image_crop_px,
             item.image_transform,
-            item.image_lane_crops_px,
             geometry_transform=item.geometry_transform,
         )
         return None if qimage.isNull() else QPixmap.fromImage(qimage)

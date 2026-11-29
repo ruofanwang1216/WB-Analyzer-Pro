@@ -107,7 +107,6 @@ class LayoutItem:
     # Crop in IMAGE_PX presentation coordinates; None means use full image.
     # If geometry_transform is set, render geometry before applying this crop.
     image_crop_px: dict | None = None   # {"x", "y", "w", "h"}
-    image_lane_crops_px: list[dict] | None = None
     preserve_image_aspect: bool = False
     # Optional display transform captured from the source WB image viewer.
     image_transform: dict | None = None
@@ -721,7 +720,6 @@ class LayoutEngine:
                 saved_preview = (
                     slot.saved_preview_path
                     if slot.saved_preview_path
-                    and not slot.lane_crops
                     and Path(slot.saved_preview_path).exists()
                     else ""
                 )
@@ -738,16 +736,7 @@ class LayoutEngine:
                     h_pt=slot_blot_height_pt,
                     image_path=saved_preview or slot.source_image_path or None,
                     image_crop_px=crop,
-                    image_lane_crops_px=(
-                        None
-                        if saved_preview
-                        else [
-                            lane_crop.to_dict() for lane_crop in slot.lane_crops
-                        ] or None
-                    ),
-                    preserve_image_aspect=(
-                        slot.preserve_image_aspect or bool(slot.lane_crops)
-                    ),
+                    preserve_image_aspect=slot.preserve_image_aspect,
                     image_transform=(
                         {
                             "low": 0,

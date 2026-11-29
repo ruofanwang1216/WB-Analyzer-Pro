@@ -1,4 +1,4 @@
-"""Figure Generation UI workflows (modular, non-analysis logic)."""
+"""Data table and bar chart of the Quantify & Plot workspace."""
 from __future__ import annotations
 
 import copy
@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QFontComboBox,
     QFormLayout,
@@ -50,7 +49,6 @@ import pandas as pd
 
 from config.settings import (
     COLOR_ACCENT,
-    COLOR_ACCENT_DARK,
     COLOR_ACCENT_LIGHT,
     COLOR_BORDER,
     COLOR_BORDER_LIGHT,
@@ -60,6 +58,7 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from gui import theming
+from core.quant_session import METRIC_NET, METRIC_RAW
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr, tr_display
 
 
@@ -107,143 +106,6 @@ def _index_to_group_label(index: int) -> str:
         n, rem = divmod(n - 1, 26)
         chars.append(chr(ord("A") + rem))
     return "".join(reversed(chars))
-
-
-class FigureTypeDialog(QDialog):
-    """Modal figure-type selector."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Figure Generation")
-        self.setModal(True)
-        self.setMinimumWidth(320)
-        self._selection: str | None = None
-        self._language = LANG_EN
-        self._build_ui()
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Figure Generation", language))
-        _translate_widget_tree(self, language)
-
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
-
-        title = QLabel("Choose table type")
-        title.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {COLOR_TEXT};")
-        root.addWidget(title)
-
-        row = QHBoxLayout()
-        row.setSpacing(10)
-
-        column_btn = QPushButton("Column")
-        grouped_btn = QPushButton("Grouped")
-        for btn in (column_btn, grouped_btn):
-            btn.setMinimumHeight(36)
-            btn.setStyleSheet(
-                "QPushButton {"
-                "background-color: #E6EEF3;"
-                "border: 1px solid #BACAD5;"
-                "border-radius: 6px;"
-                "color: #385161;"
-                "padding: 6px 10px;"
-                "font-size: 12px;"
-                "font-weight: 600;"
-                "}"
-                "QPushButton:hover {"
-                "background-color: #DCE7EE;"
-                "}"
-            )
-        column_btn.clicked.connect(lambda: self._select("column"))
-        grouped_btn.clicked.connect(lambda: self._select("grouped"))
-        row.addWidget(column_btn)
-        row.addWidget(grouped_btn)
-        root.addLayout(row)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-
-    def _select(self, selection: str) -> None:
-        self._selection = selection
-        self.accept()
-
-    @property
-    def selection(self) -> str | None:
-        return self._selection
-
-
-@dataclass(frozen=True)
-class ColumnInput:
-    samples: int
-    replicates: int
-
-
-class ColumnSetupDialog(QDialog):
-    """Modal input dialog for Column table dimensions."""
-
-    def __init__(
-        self,
-        parent=None,
-        *,
-        default_samples: int = 3,
-        default_replicates: int = 3,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Column Setup")
-        self.setModal(True)
-        self.setMinimumWidth(300)
-        self._language = LANG_EN
-        self._default_samples = max(1, int(default_samples))
-        self._default_replicates = max(1, int(default_replicates))
-        self._build_ui()
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Column Setup", language))
-        _translate_widget_tree(self, language)
-
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(10)
-
-        note = QLabel("Enter table dimensions")
-        note.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {COLOR_TEXT};")
-        root.addWidget(note)
-
-        self._samples_spin = QSpinBox()
-        self._samples_spin.setRange(1, 999)
-        self._samples_spin.setValue(self._default_samples)
-        self._samples_spin.setPrefix("Samples: ")
-        self._samples_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._samples_spin)
-
-        self._replicates_spin = QSpinBox()
-        self._replicates_spin.setRange(1, 999)
-        self._replicates_spin.setValue(self._default_replicates)
-        self._replicates_spin.setPrefix("Replicates: ")
-        self._replicates_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._replicates_spin)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        self._button_box = buttons
-        ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        if ok_button is not None:
-            ok_button.setObjectName("columnSetupOkButton")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-
-    def get_input(self) -> ColumnInput:
-        return ColumnInput(
-            samples=int(self._samples_spin.value()),
-            replicates=int(self._replicates_spin.value()),
-        )
 
 
 class _ColumnTableWidget(QTableWidget):
@@ -1781,64 +1643,6 @@ class _PrismBarPlotWidget(QWidget):
             painter.drawRect(selected_rect)
 
 
-class _FiguresDialog(QDialog):
-    def __init__(
-        self,
-        *,
-        group_names: list[str],
-        grouped_values: list[list[float]],
-        means: list[float],
-        errors: list[float],
-        negative_control_name: str,
-        baseline_mean: float,
-        style_config: FigureStyleConfig | None = None,
-        parent=None,
-    ) -> None:
-        super().__init__(parent)
-        self._language = LANG_EN
-        self._negative_control_name = negative_control_name
-        self._baseline_mean = baseline_mean
-        self.setWindowTitle("Figures Generation")
-        self.resize(840, 560)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(8)
-
-        self._note = QLabel()
-        self._note.setStyleSheet("font-size: 11px; color: #4D6171;")
-        self._refresh_note()
-        root.addWidget(self._note)
-
-        plot = _PrismBarPlotWidget(
-            group_names=group_names,
-            grouped_values=grouped_values,
-            means=means,
-            errors=errors,
-            style_config=style_config,
-            parent=self,
-        )
-        root.addWidget(plot, 1)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        root.addWidget(buttons)
-
-    def _refresh_note(self) -> None:
-        self._note.setText(tr(
-            "Normalization baseline: {control} (mean Target/Loading = {baseline})",
-            self._language,
-            control=self._negative_control_name,
-            baseline=f"{self._baseline_mean:.4g}",
-        ))
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Figures Generation", language))
-        _translate_widget_tree(self, language)
-        self._refresh_note()
-
-
 _BTN_SECONDARY_STYLE = (
     "QPushButton {"
     f"background-color: {COLOR_SURFACE};"
@@ -1851,20 +1655,6 @@ _BTN_SECONDARY_STYLE = (
     "QPushButton:hover {"
     f"background-color: {COLOR_ACCENT_LIGHT};"
     f"border-color: {COLOR_ACCENT};"
-    "}"
-)
-_BTN_PRIMARY_STYLE = (
-    "QPushButton {"
-    f"background-color: {COLOR_ACCENT};"
-    f"border: 1px solid {COLOR_ACCENT};"
-    "border-radius: 8px;"
-    "color: #FEFEFE;"
-    "padding: 6px 14px;"
-    "font-size: 12px;"
-    "font-weight: 600;"
-    "}"
-    "QPushButton:hover {"
-    f"background-color: {COLOR_ACCENT_DARK};"
     "}"
 )
 _SIZE_SPIN_STYLE = (
@@ -1884,10 +1674,22 @@ _SIZE_SPIN_STYLE = (
 )
 
 
+def _format_value(value: float) -> str:
+    """A measured value as table text: two decimals at most, no trailing zeros."""
+    text = f"{float(value):.2f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
+
+
 class ColumnTableWindow(QMainWindow):
-    """Editable Prism-style column table window."""
+    """Data table (target, loading control, ratio per replicate) with its chart.
+
+    In the workspace the table follows the band boxes on the images
+    ("Fill from the images"); untick that to type or paste values by hand.
+    The chart redraws whenever the table changes.
+    """
     panelFocusRequested = Signal(str)
-    activeTargetRowChanged = Signal(int)
+    metricChanged = Signal(str)       # METRIC_NET or METRIC_RAW
+    groupNamesChanged = Signal()      # a lane / group was renamed
     _ROWS_PER_REPLICATE = 3
 
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
@@ -1897,14 +1699,11 @@ class ColumnTableWindow(QMainWindow):
         self._replicates = replicates
         self._table: QTableWidget | None = None
         self._content_widget: QWidget | None = None
-        self._active_target_row: int | None = None
         self._group_names: list[str] = [f"Group {_index_to_group_label(i)}" for i in range(samples)]
         self._negative_control_group_index: int | None = None
         self._negative_control_selection_mode = False
-        self._figure_dialogs: list[_FiguresDialog] = []
         self._figure_preview_host: QWidget | None = None
         self._negative_btn: QPushButton | None = None
-        self._hint_label: QLabel | None = None
         self._header_view: _GroupHeaderView | None = None
         self._header_editor: QLineEdit | None = None
         self._editing_group_index: int | None = None
@@ -1921,11 +1720,12 @@ class ColumnTableWindow(QMainWindow):
         self._figure_style_last_snapshot: FigureStyleConfig = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog: FigureStyleConfig | None = None
         self._figure_control_dialog: FigureControlDialog | None = None
-        # Workspace conveniences, switched on by the main window: results
-        # flow into the table and the chart redraws without extra clicks.
-        self._auto_figure_enabled = False
         self._auto_fill_checkbox: QCheckBox | None = None
         self._auto_fill_checked = True
+        self._metric = METRIC_NET
+        self._metric_combo: QComboBox | None = None
+        self._reset_btn: QPushButton | None = None
+        self._export_sheets_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
         self._suppress_item_changed = False
@@ -1949,8 +1749,6 @@ class ColumnTableWindow(QMainWindow):
         self._refresh_table_language()
         if self._figure_control_dialog is not None:
             self._figure_control_dialog.set_language(language)
-        for dialog in self._figure_dialogs:
-            dialog.set_language(language)
 
     def _display_group_name(self, name: str) -> str:
         if self._language != LANG_ZH_CN:
@@ -1993,10 +1791,27 @@ class ColumnTableWindow(QMainWindow):
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(6)
-        title = QLabel("Column Table")
+        title = QLabel("Data table")
         title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {COLOR_TEXT};")
         top_row.addWidget(title)
         top_row.addStretch(1)
+
+        # Which measured value fills the table and the chart.
+        values_label = QLabel("Values")
+        values_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
+        top_row.addWidget(values_label)
+        metric_combo = QComboBox()
+        metric_combo.setObjectName("columnTableMetricCombo")
+        metric_combo.addItem("Net volume", METRIC_NET)
+        metric_combo.addItem("Raw volume", METRIC_RAW)
+        metric_combo.setCurrentIndex(0 if self._metric == METRIC_NET else 1)
+        metric_combo.setToolTip(
+            "Net volume: the band's summed intensity minus its local background "
+            "(recommended). Raw volume: the summed intensity as measured."
+        )
+        metric_combo.currentIndexChanged.connect(self._on_metric_combo_changed)
+        top_row.addWidget(metric_combo)
+        self._metric_combo = metric_combo
 
         # Table size is edited in place; no setup dialog needed.
         groups_label = QLabel("Groups")
@@ -2024,7 +1839,7 @@ class ColumnTableWindow(QMainWindow):
         top_row.addWidget(replicates_spin)
         self._replicates_spin = replicates_spin
 
-        self._negative_btn = QPushButton("Select Negative Control")
+        self._negative_btn = QPushButton("Choose baseline group")
         self._negative_btn.setObjectName("selectNegativeControlButton")
         self._negative_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
         self._negative_btn.clicked.connect(self._on_select_negative_control_clicked)
@@ -2057,7 +1872,7 @@ class ColumnTableWindow(QMainWindow):
             f"border-bottom: 1px solid {COLOR_BORDER_LIGHT};"
             "}"
             "QTableWidget::item {"
-            "padding: 4px 8px;"
+            "padding: 4px 4px;"
             "}"
         )
 
@@ -2065,7 +1880,7 @@ class ColumnTableWindow(QMainWindow):
         table.setHorizontalHeaderLabels(headers)
         header = _GroupHeaderView(Qt.Orientation.Horizontal, table)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setMinimumSectionSize(105)
+        header.setMinimumSectionSize(60)
         header.groupRenameRequested.connect(self._on_group_rename_requested)
         header.groupClicked.connect(self._on_group_header_clicked)
         table.setHorizontalHeader(header)
@@ -2123,8 +1938,8 @@ class ColumnTableWindow(QMainWindow):
             table.setRowHeight(normalized_row, 30)
 
         table.resizeColumnsToContents()
-        table.setColumnWidth(0, 120)
-        table.setColumnWidth(1, 130)
+        table.setColumnWidth(0, 88)
+        table.setColumnWidth(1, 78)
         table.cellClicked.connect(self._on_table_cell_clicked)
         table.deleteRequested.connect(self._on_delete_requested)
         root.addWidget(table, 1)
@@ -2141,36 +1956,38 @@ class ColumnTableWindow(QMainWindow):
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(0, 0, 0, 0)
         bottom_row.setSpacing(8)
-        auto_fill = QCheckBox("Auto-fill after Analyze")
+        auto_fill = QCheckBox("Fill from the images")
         auto_fill.setObjectName("columnTableAutoFillCheck")
         auto_fill.setToolTip(
-            "After each Analyze, write the lane values into the highlighted row "
-            "and move on to the next empty row."
+            "The table follows the band boxes on the images: one column per lane, "
+            "one block per replicate. Untick to type or paste your own values."
         )
         auto_fill.setChecked(self._auto_fill_checked)
         auto_fill.toggled.connect(self._on_auto_fill_toggled)
-        auto_fill.setVisible(self._auto_figure_enabled)
         options_row.addWidget(auto_fill)
         self._auto_fill_checkbox = auto_fill
         options_row.addStretch(1)
         options_row.addWidget(self._negative_btn)
         root.addLayout(options_row)
         bottom_row.addStretch(1)
-        reset_btn = QPushButton("Reset")
+        reset_btn = QPushButton("Clear table")
+        reset_btn.setObjectName("columnTableClearButton")
         reset_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        reset_btn.setToolTip("Empty every cell of a hand-typed table.")
         reset_btn.clicked.connect(self._on_reset_table_clicked)
         bottom_row.addWidget(reset_btn)
-        export_table_btn = QPushButton("Export")
+        self._reset_btn = reset_btn
+        export_table_btn = QPushButton("Export data")
+        export_table_btn.setObjectName("columnTableExportButton")
         export_table_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        export_table_btn.setToolTip(
+            "Save an Excel workbook: this table, the chart values and every "
+            "measured box with its image, position and background."
+        )
         export_table_btn.clicked.connect(self._on_export_table_clicked)
         bottom_row.addWidget(export_table_btn)
-        figures_btn = QPushButton("Plot")
-        figures_btn.setObjectName("figuresGenerationButton")
-        self._figures_btn = figures_btn
-        figures_btn.setStyleSheet(_BTN_PRIMARY_STYLE)
-        figures_btn.clicked.connect(self._on_figures_generation_clicked)
-        bottom_row.addWidget(figures_btn)
         root.addLayout(bottom_row)
+        self._sync_fill_controls()
 
         self._install_content_widget(central)
         self._refresh_header_visuals()
@@ -2296,8 +2113,6 @@ class ColumnTableWindow(QMainWindow):
         root.addLayout(button_row)
         return panel
 
-    def _set_hint(self, text: str) -> None:
-        _ = text
 
     def _refresh_figure_control_dialog(self) -> None:
         if self._figure_control_dialog is None:
@@ -2413,9 +2228,12 @@ class ColumnTableWindow(QMainWindow):
         hfont = header.font()
         hfont.setPointSizeF(max(7.0, 11.0 * scale))
         header.setFont(hfont)
-        header.setMinimumSectionSize(max(70, int(105 * scale)))
-        self._table.setColumnWidth(0, max(92, int(120 * scale)))
-        self._table.setColumnWidth(1, max(105, int(130 * scale)))
+        # Narrow columns: six lanes should fit beside the image without scrolling.
+        header.setMinimumSectionSize(max(48, int(60 * scale)))
+        self._table.setColumnWidth(0, max(68, int(88 * scale)))
+        self._table.setColumnWidth(1, max(60, int(78 * scale)))
+        for column in range(2, self._table.columnCount()):
+            self._table.setColumnWidth(column, max(60, int(84 * scale)))
         row_h = max(22, int(30 * scale))
         for row in range(self._table.rowCount()):
             self._table.setRowHeight(row, row_h)
@@ -2513,7 +2331,7 @@ class ColumnTableWindow(QMainWindow):
         figure_frames = self._build_figure_export_frames()
 
         with pd.ExcelWriter(path, engine="openpyxl") as writer:
-            raw_df.to_excel(writer, sheet_name="Column Table", index=False)
+            raw_df.to_excel(writer, sheet_name="Data table", index=False)
             if figure_frames is None:
                 pd.DataFrame(
                     [
@@ -2529,6 +2347,15 @@ class ColumnTableWindow(QMainWindow):
                 detail_df, summary_df = figure_frames
                 detail_df.to_excel(writer, sheet_name="Figure Calculations", index=False)
                 summary_df.to_excel(writer, sheet_name="Figure Summary", index=False)
+            # Every measured box and how it was measured, so each number in
+            # the table can be traced back to its image.
+            extra = self._export_sheets_provider() if self._export_sheets_provider else {}
+            for sheet_name, frame in extra.items():
+                frame.to_excel(writer, sheet_name=sheet_name, index=False)
+
+    def set_export_sheets_provider(self, provider) -> None:
+        """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
+        self._export_sheets_provider = provider
 
     def has_generated_figure(self) -> bool:
         return self._preview_plot is not None
@@ -2600,68 +2427,31 @@ class ColumnTableWindow(QMainWindow):
             QMessageBox.critical(self, "Export Table Error", str(exc))
 
     def _on_reset_table_clicked(self) -> None:
-        if self._auto_figure_enabled:
-            # In the workspace the size is edited in place, so Reset only
-            # clears the values (after asking, since it cannot be undone).
-            if self._table_has_data():
-                answer = QMessageBox.question(
-                    self,
-                    tr("Reset", self._language),
-                    tr("Clear every value in the data table?", self._language),
-                )
-                if answer != QMessageBox.StandardButton.Yes:
-                    return
-            self._reset_to_column_table(self._samples, self._replicates)
-            return
-        chooser = FigureTypeDialog(self)
-        chooser.set_language(self._language)
-        if chooser.exec() != QDialog.DialogCode.Accepted:
-            return
-        selection = chooser.selection
-        if selection == "grouped":
-            QMessageBox.information(
+        """Empty the table (after asking, since it cannot be undone)."""
+        if self._table_has_data():
+            answer = QMessageBox.question(
                 self,
-                "Figure Generation",
-                "Grouped workflow is not implemented yet.",
+                tr("Clear table", self._language),
+                tr("Clear every value in the data table?", self._language),
             )
-            return
-        if selection != "column":
-            return
-
-        setup = ColumnSetupDialog(self)
-        setup.set_language(self._language)
-        if setup.exec() != QDialog.DialogCode.Accepted:
-            return
-        values = setup.get_input()
-        if values.samples <= 0 or values.replicates <= 0:
-            QMessageBox.warning(
-                self,
-                "Invalid Input",
-                "Number of samples and replicates must be positive integers.",
-            )
-            return
-        self._reset_to_column_table(values.samples, values.replicates)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self._reset_to_column_table(self._samples, self._replicates)
 
     def _reset_to_column_table(self, samples: int, replicates: int) -> None:
         if self._header_editor is not None:
             self._header_editor.deleteLater()
             self._header_editor = None
             self._editing_group_index = None
-        for dialog in list(self._figure_dialogs):
-            dialog.close()
-            dialog.deleteLater()
-        self._figure_dialogs.clear()
         self._refresh_figure_control_dialog()
 
         self._samples = int(samples)
         self._replicates = int(replicates)
         self._table = None
-        self._active_target_row = None
         self._group_names = [f"Group {_index_to_group_label(i)}" for i in range(self._samples)]
         self._negative_control_group_index = None
         self._negative_control_selection_mode = False
         self._negative_btn = None
-        self._hint_label = None
         self._header_view = None
         self._table_zoom_factor = 1.0
         self._figure_zoom_factor = 1.0
@@ -2673,11 +2463,7 @@ class ColumnTableWindow(QMainWindow):
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog = None
 
-        if self._figure_preview_host is not None:
-            placeholder = QLabel("Generated figure preview will appear here.")
-            placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px;")
-            placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._replace_host_widget(self._figure_preview_host, placeholder)
+        self._show_chart_placeholder()
 
         self._build_ui()
         self.set_language(self._language)
@@ -2710,8 +2496,7 @@ class ColumnTableWindow(QMainWindow):
     def _on_select_negative_control_clicked(self) -> None:
         self._negative_control_selection_mode = True
         if self._negative_btn is not None:
-            self._negative_btn.setText("Click a Group Header…")
-        self._set_hint("Negative control mode: click one group header at the top.")
+            self._negative_btn.setText("Click a group header…")
 
     def _on_group_header_clicked(self, group_index: int) -> None:
         self.panelFocusRequested.emit("table")
@@ -2725,12 +2510,10 @@ class ColumnTableWindow(QMainWindow):
             self._negative_control_group_index = group_index
             self._negative_control_selection_mode = False
             if self._negative_btn is not None:
-                self._negative_btn.setText("Select Negative Control")
+                self._negative_btn.setText("Choose baseline group")
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
-            self._set_hint(f"Negative control selected: {self._group_names[group_index]}")
-            if self._auto_figure_enabled:
-                self.auto_generate_figure()
+            self.auto_generate_figure()
 
     def _on_group_rename_requested(self, group_index: int) -> None:
         self._begin_inline_header_edit(group_index)
@@ -2782,10 +2565,13 @@ class ColumnTableWindow(QMainWindow):
             return
         if not updated:
             return
+        if updated == self._group_names[group_index]:
+            return
         self._group_names[group_index] = updated
         self._refresh_header_visuals()
-        if self._negative_control_group_index == group_index:
-            self._set_hint(f"Negative control selected: {updated}")
+        # The chart and the figure take their lane names from here.
+        self.auto_generate_figure()
+        self.groupNamesChanged.emit()
 
     def _refresh_header_visuals(self) -> None:
         if self._table is None:
@@ -2804,9 +2590,8 @@ class ColumnTableWindow(QMainWindow):
                 item.setData(Qt.ItemDataRole.BackgroundRole, None)
                 item.setData(Qt.ItemDataRole.ForegroundRole, None)
 
-    def _on_table_cell_clicked(self, row: int, _column: int) -> None:
+    def _on_table_cell_clicked(self, _row: int, _column: int) -> None:
         self.panelFocusRequested.emit("table")
-        self.set_active_target_row(row)
 
     def _clear_single_data_cell(self, row: int, col: int) -> bool:
         if self._table is None:
@@ -2844,7 +2629,6 @@ class ColumnTableWindow(QMainWindow):
             idx = selected[0]
             row = idx.row()
             col = idx.column()
-            self.set_active_target_row(row)
             if self._clear_single_data_cell(row, col):
                 return
             # Single selected label cell means row-target delete.
@@ -2856,7 +2640,6 @@ class ColumnTableWindow(QMainWindow):
         rows = {idx.row() for idx in selected}
         if len(rows) == 1:
             row = next(iter(rows))
-            self.set_active_target_row(row)
             self._clear_row_data_cells(row)
 
     def _retint_table_for_theme(self) -> None:
@@ -2872,75 +2655,14 @@ class ColumnTableWindow(QMainWindow):
         item.setData(Qt.ItemDataRole.BackgroundRole, color if color is not None else None)
 
     def _refresh_row_and_column_highlights(self) -> None:
+        """Tint the column of the baseline group."""
         if self._table is None:
             return
-        row_color = theming.color(QColor(220, 235, 226))
         col_color = theming.color(QColor(253, 236, 240))
-        both_color = theming.color(QColor(248, 221, 229))
         neg_col = None if self._negative_control_group_index is None else 2 + self._negative_control_group_index
         for row in range(self._table.rowCount()):
             for col in range(1, self._table.columnCount()):
-                is_row = row == self._active_target_row
-                is_neg_col = col == neg_col
-                if is_row and is_neg_col:
-                    self._set_cell_background(row, col, both_color)
-                elif is_row:
-                    self._set_cell_background(row, col, row_color)
-                elif is_neg_col:
-                    self._set_cell_background(row, col, col_color)
-                else:
-                    self._set_cell_background(row, col, None)
-
-    def set_active_target_row(self, row: int) -> bool:
-        if self._table is None:
-            return False
-        if row < 0 or row >= self._table.rowCount():
-            return False
-        if row % self._ROWS_PER_REPLICATE == 2:
-            return False
-        self._active_target_row = row
-        self._refresh_row_and_column_highlights()
-        self.activeTargetRowChanged.emit(row)
-        return True
-
-    def has_active_target_row(self) -> bool:
-        return self._active_target_row is not None
-
-    def active_target_description(self) -> str:
-        if self._active_target_row is None:
-            return "No active row"
-        replicate_idx = (self._active_target_row // self._ROWS_PER_REPLICATE) + 1
-        row_kind = self._active_target_row % self._ROWS_PER_REPLICATE
-        band_type = ("Target band", "Loading control", "Normalized result")[row_kind]
-        return f"Replicate {replicate_idx} — {band_type}"
-
-    def active_target_description_localized(self) -> str:
-        if self._active_target_row is None:
-            return ""
-        replicate_idx = (self._active_target_row // self._ROWS_PER_REPLICATE) + 1
-        row_kind = self._active_target_row % self._ROWS_PER_REPLICATE
-        band_type = ("Target band", "Loading control", "Normalized result")[row_kind]
-        return (
-            tr("Replicate {number}", self._language, number=replicate_idx)
-            + " — "
-            + tr(band_type, self._language)
-        )
-
-    def autofill_active_row(self, values: list[str]) -> int:
-        if self._table is None or self._active_target_row is None:
-            return 0
-        if not values:
-            return 0
-        limit = min(self._samples, len(values))
-        for i in range(limit):
-            col = 2 + i
-            item = self._table.item(self._active_target_row, col)
-            if item is None:
-                item = QTableWidgetItem("")
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self._table.setItem(self._active_target_row, col, item)
-            item.setText(str(values[i]))
-        return limit
+                self._set_cell_background(row, col, col_color if col == neg_col else None)
 
     @staticmethod
     def _parse_float_from_item(item: QTableWidgetItem | None) -> float | None:
@@ -3067,19 +2789,102 @@ class ColumnTableWindow(QMainWindow):
         summary_df = pd.DataFrame(summary_rows)
         return detail_df, summary_df
 
-    # ── Workspace conveniences ────────────────────────────────────────────────
-
-    def set_auto_figure_enabled(self, enabled: bool) -> None:
-        """Let results flow into the table and redraw the chart automatically."""
-        self._auto_figure_enabled = bool(enabled)
-        if self._auto_fill_checkbox is not None:
-            self._auto_fill_checkbox.setVisible(self._auto_figure_enabled)
+    # ── Filled from the images ────────────────────────────────────────────────
 
     def auto_fill_enabled(self) -> bool:
-        return self._auto_figure_enabled and self._auto_fill_checked
+        return self._auto_fill_checked
 
     def _on_auto_fill_toggled(self, checked: bool) -> None:
         self._auto_fill_checked = bool(checked)
+        self._sync_fill_controls()
+        if checked:
+            # Ask for the measured values again.
+            self.metricChanged.emit(self._metric)
+
+    def _sync_fill_controls(self) -> None:
+        """A table that follows the images sizes itself and is not cleared by hand."""
+        following = self._auto_fill_checked
+        for spin in (self._samples_spin, self._replicates_spin):
+            if spin is not None:
+                spin.setEnabled(not following)
+        if self._reset_btn is not None:
+            self._reset_btn.setVisible(not following)
+
+    def value_metric(self) -> str:
+        return self._metric
+
+    def _on_metric_combo_changed(self, _index: int) -> None:
+        if self._metric_combo is None:
+            return
+        metric = self._metric_combo.currentData() or METRIC_NET
+        if metric != self._metric:
+            self._metric = metric
+            self.metricChanged.emit(metric)
+
+    def group_names(self) -> list[str]:
+        """Lane / group names as typed in the table header (left to right)."""
+        return list(self._group_names)
+
+    def set_measured_rows(self, measured: dict) -> None:
+        """Show the measured band rows: one column per lane, one block per replicate.
+
+        ``measured`` is ``QuantSession.table()``.  The table takes the size of
+        the data, every data cell is rewritten, and the chart is redrawn.
+        """
+        if self._table is None:
+            return
+        lanes = int(measured.get("lanes") or 0)
+        replicates = int(measured.get("replicates") or 0)
+        if lanes and replicates:
+            self.resize_table(min(lanes, 24), min(replicates, 12), redraw=False)
+        self._suppress_item_changed = True
+        try:
+            for rep_index in range(self._replicates):
+                for kind, key in ((0, "target"), (1, "loading")):
+                    lines = measured.get(key) or []
+                    line = lines[rep_index] if rep_index < len(lines) else None
+                    row = rep_index * self._ROWS_PER_REPLICATE + kind
+                    for group in range(self._samples):
+                        value = line[group] if line is not None and group < len(line) else None
+                        item = self._table.item(row, 2 + group)
+                        if item is not None:
+                            item.setText("" if value is None else _format_value(value))
+        finally:
+            self._suppress_item_changed = False
+        if not self.auto_generate_figure():
+            self._clear_chart()
+
+    def _show_chart_placeholder(self) -> None:
+        if self._figure_preview_host is None:
+            return
+        placeholder = QLabel(tr("The chart appears here once a target row and its "
+                                "loading control are measured.", self._language))
+        placeholder.setWordWrap(True)
+        placeholder.setStyleSheet(
+            f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;"
+        )
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._replace_host_widget(self._figure_preview_host, placeholder)
+
+    def _clear_chart(self) -> None:
+        """No target ÷ loading pair is left: empty the ratio rows and the chart."""
+        if self._table is not None:
+            self._suppress_item_changed = True
+            try:
+                for row in range(2, self._table.rowCount(), self._ROWS_PER_REPLICATE):
+                    for col in range(2, self._table.columnCount()):
+                        item = self._table.item(row, col)
+                        if item is not None:
+                            item.setText("")
+            finally:
+                self._suppress_item_changed = False
+        if self._preview_plot is None:
+            return
+        self._preview_plot = None
+        self._preview_plot_base_size = None
+        self._preview_scroll_area = None
+        self._refresh_figure_control_dialog()
+        self._show_chart_placeholder()
 
     def table_dimensions(self) -> tuple[int, int]:
         return self._samples, self._replicates
@@ -3105,46 +2910,7 @@ class ColumnTableWindow(QMainWindow):
     def _table_has_data(self) -> bool:
         return any(not self._row_is_empty(row) for row in self._data_rows())
 
-    def _next_empty_data_row(self, after: int = -1) -> int | None:
-        rows = self._data_rows()
-        ordered = [r for r in rows if r > after] + [r for r in rows if r <= after]
-        for row in ordered:
-            if self._row_is_empty(row):
-                return row
-        return None
-
-    def autofill_next(self, values: list[str]) -> tuple[str, int] | None:
-        """Write one analysis run into the table and advance to the next row.
-
-        The highlighted row is used when there is one (the user clicked it,
-        or the previous run advanced to it); otherwise the first empty row.
-        Returns (row description, values written), or None when nothing fit.
-        """
-        if self._table is None or not values:
-            return None
-        if not self._table_has_data() and len(values) != self._samples:
-            # First run decides the number of groups: one column per lane.
-            self.resize_table(min(max(len(values), 1), 24), self._replicates)
-        row = self._active_target_row
-        if row is None:
-            row = self._next_empty_data_row()
-        if row is None or self._table is None:
-            return None
-        self.set_active_target_row(row)
-        description = self.active_target_description_localized()
-        written = self.autofill_active_row(values)
-        if written <= 0:
-            return None
-        next_row = self._next_empty_data_row(after=row)
-        if next_row is not None and next_row != row:
-            self.set_active_target_row(next_row)
-        else:
-            self._active_target_row = None
-            self._refresh_row_and_column_highlights()
-        self.auto_generate_figure()
-        return description, written
-
-    def resize_table(self, samples: int, replicates: int) -> None:
+    def resize_table(self, samples: int, replicates: int, *, redraw: bool = True) -> None:
         """Change the table size in place, keeping every value that still fits."""
         samples = max(1, int(samples))
         replicates = max(1, int(replicates))
@@ -3161,7 +2927,6 @@ class ColumnTableWindow(QMainWindow):
                         kept[(rep_index, kind, group)] = text
         names = list(self._group_names)
         negative = self._negative_control_group_index
-        had_figure = self.has_generated_figure()
         style = _clone_style_config(self._figure_style_config)
 
         self._reset_to_column_table(samples, replicates)
@@ -3186,7 +2951,7 @@ class ColumnTableWindow(QMainWindow):
         self._refresh_table_language()
         self._refresh_header_visuals()
         self._refresh_row_and_column_highlights()
-        if had_figure or self._auto_figure_enabled:
+        if redraw:
             self.auto_generate_figure()
 
     def _on_size_spin_changed(self, _value: int) -> None:
@@ -3198,57 +2963,28 @@ class ColumnTableWindow(QMainWindow):
         QTimer.singleShot(0, lambda: self.resize_table(samples, replicates))
 
     def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
-        if self._suppress_item_changed or not self._auto_figure_enabled:
+        if self._suppress_item_changed:
             return
         if item.column() < 2 or item.row() % self._ROWS_PER_REPLICATE == 2:
             return
         self._auto_figure_timer.start()
 
     def auto_generate_figure(self) -> bool:
-        """Redraw the chart from the table without any message boxes."""
-        if self._table is None:
+        """Redraw the chart from the table.  False when there is nothing to plot."""
+        if self._table is None or self._figure_preview_host is None:
             return False
-        return bool(self._on_figures_generation_clicked(silent=True))
-
-    def _on_figures_generation_clicked(self, _checked: bool = False, *, silent: bool = False) -> bool:
-        if silent and self._negative_control_group_index is None:
-            # Until the user chooses otherwise the first group is the baseline.
-            ratios = self._collect_target_loading_ratios()
-            if not ratios or not ratios[0]:
-                return False
-            self._negative_control_group_index = 0
+        ratios_by_group = self._collect_target_loading_ratios()
+        if not any(ratios_by_group):
+            return False
+        baseline = self._negative_control_group_index
+        if baseline is None or baseline >= len(ratios_by_group) or not ratios_by_group[baseline]:
+            # Until the user chooses otherwise, the first lane with data is the baseline.
+            baseline = next(index for index, values in enumerate(ratios_by_group) if values)
+            self._negative_control_group_index = baseline
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
-        def _warn(title: str, message: str) -> None:
-            if not silent:
-                QMessageBox.warning(self, title, message)
-
-        if self._negative_control_group_index is None:
-            _warn(
-                "Negative Control Required",
-                "Please click 'Select Negative Control' and choose one group header first.",
-            )
-            return False
-
-        ratios_by_group = self._collect_target_loading_ratios()
-        if not ratios_by_group:
-            _warn("No Data", "No valid Target/Loading values were found.")
-            return False
-
-        control_ratios = ratios_by_group[self._negative_control_group_index]
-        if not control_ratios:
-            _warn(
-                "Invalid Negative Control",
-                "The selected negative control group has no valid Target/Loading values.",
-            )
-            return False
-
-        baseline_mean = float(np.mean(control_ratios))
+        baseline_mean = float(np.mean(ratios_by_group[baseline]))
         if baseline_mean == 0:
-            _warn(
-                "Invalid Baseline",
-                "Negative control baseline mean is zero and cannot be used for normalization.",
-            )
             return False
 
         self._suppress_item_changed = True
@@ -3257,10 +2993,9 @@ class ColumnTableWindow(QMainWindow):
         finally:
             self._suppress_item_changed = False
 
-        normalized_by_group: list[list[float]] = []
-        for group_vals in ratios_by_group:
-            normalized_by_group.append([float(v / baseline_mean) for v in group_vals])
-
+        normalized_by_group = [
+            [float(value / baseline_mean) for value in values] for values in ratios_by_group
+        ]
         means: list[float] = []
         errors: list[float] = []
         for values in normalized_by_group:
@@ -3270,49 +3005,17 @@ class ColumnTableWindow(QMainWindow):
                 continue
             arr = np.array(values, dtype=np.float64)
             means.append(float(np.mean(arr)))
-            if len(values) > 1:
-                errors.append(float(np.std(arr, ddof=1)))
-            else:
-                errors.append(0.0)
+            errors.append(float(np.std(arr, ddof=1)) if len(values) > 1 else 0.0)
 
-        if not any(len(vals) > 0 for vals in normalized_by_group):
-            _warn("No Data", "No groups contain valid data for plotting.")
-            return False
-
-        if self._figure_preview_host is not None:
-            preview = self._build_figure_preview_widget(
-                grouped_values=normalized_by_group,
-                means=means,
-                errors=errors,
-                baseline_mean=baseline_mean,
-            )
-            self._replace_host_widget(self._figure_preview_host, preview)
-            _translate_widget_tree(preview, self._language)
-            # Geometry is only reliable after the new preview has entered the
-            # layout, so fit on the next event-loop turn.
-            QTimer.singleShot(0, self.fit_figure_preview)
-            return True
-
-        if silent:
-            return False
-        dialog = _FiguresDialog(
-            group_names=list(self._group_names),
+        preview = self._build_figure_preview_widget(
             grouped_values=normalized_by_group,
             means=means,
             errors=errors,
-            negative_control_name=self._group_names[self._negative_control_group_index],
             baseline_mean=baseline_mean,
-            style_config=self._figure_style_config,
-            parent=self,
         )
-        dialog.set_language(self._language)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-        def _cleanup_dialog(_obj=None, closed_dialog=dialog) -> None:
-            self._figure_dialogs = [d for d in self._figure_dialogs if d is not closed_dialog]
-
-        dialog.destroyed.connect(_cleanup_dialog)
-        self._figure_dialogs.append(dialog)
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
+        self._replace_host_widget(self._figure_preview_host, preview)
+        _translate_widget_tree(preview, self._language)
+        # Geometry is only reliable after the new preview has entered the
+        # layout, so fit on the next event-loop turn.
+        QTimer.singleShot(0, self.fit_figure_preview)
         return True

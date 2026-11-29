@@ -1,0 +1,338 @@
+"""Band rows panel: what each measured row of bands is, with its numbers.
+
+One line per band row on the open images.  The role (target, loading control
+or ignore) decides where the row goes in the data table; the name is used for
+the figure label.  "Details" shows every measured box with all its values.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import pandas as pd
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from config.settings import (
+    COLOR_ACCENT,
+    COLOR_ACCENT_LIGHT,
+    COLOR_ACCENT_TEXT,
+    COLOR_BORDER,
+    COLOR_BORDER_LIGHT,
+    COLOR_RESULTS_HD,
+    COLOR_SURFACE,
+    COLOR_TEXT,
+    COLOR_TEXT_MUTED,
+)
+from core.quant_session import (
+    QuantSession, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, lane_ranges,
+)
+from gui import theming
+from utils.i18n import LANG_EN, tr
+
+_ROLE_LABELS = (
+    (ROLE_TARGET, "Target"),
+    (ROLE_LOADING, "Loading"),
+    (ROLE_IGNORE, "Ignore"),
+)
+_ROW_HEADERS = ["Band row", "Role", "Replicate", "Protein", "Check"]
+_ROLE_COLUMN = 1
+_NAME_COLUMN = 3
+_DETAIL_COLUMNS = [
+    "Image", "Row", "Role", "Replicate", "Lane",
+    "Area (px)", "Mean", "Min", "Max",
+    "Raw volume (IntDen)", "Background (per px)", "Net volume (Net IntDen)",
+    "Saturated pixels",
+]
+_WARNING_COLOR = "#B4532A"
+
+
+class ResultsPanel(QWidget):
+    """The measured band rows, their roles and (on request) every value."""
+
+    roleChanged = Signal(str, int, str)   # image key, row number, role
+    nameChanged = Signal(str, int, str)   # image key, row number, name
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._language = LANG_EN
+        self._records: list[dict[str, Any]] = []
+        self._row_keys: list[tuple[str, int]] = []
+        self._warnings: list[tuple[str, dict[str, Any]]] = []
+        self._session: QuantSession | None = None
+        self._updating = False
+        self._build_ui()
+        theming.on_change(self._refresh_warning_style)
+
+    # ── Build ──────────────────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
+        self.setObjectName("results_panel_card")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setStyleSheet(f"""
+            QWidget {{
+                background-color: {COLOR_SURFACE};
+            }}
+            QWidget#results_panel_card {{
+                border: 1px solid #D9E0DC;
+                border-radius: 10px;
+            }}
+            QLabel {{
+                background: transparent;
+            }}
+            QTableWidget {{
+                background-color: {COLOR_SURFACE};
+                gridline-color: {COLOR_BORDER_LIGHT};
+                border: none;
+                font-size: 13px;
+                color: {COLOR_TEXT};
+            }}
+            QTableWidget::item {{
+                padding: 3px 10px;
+                border-bottom: 1px solid {COLOR_BORDER_LIGHT};
+            }}
+            QHeaderView::section {{
+                background-color: {COLOR_RESULTS_HD};
+                color: {COLOR_TEXT_MUTED};
+                font-size: 12px;
+                font-weight: 600;
+                padding: 5px 10px;
+                border: none;
+                border-bottom: 1px solid {COLOR_BORDER};
+                border-right: 1px solid {COLOR_BORDER_LIGHT};
+            }}
+            QComboBox {{
+                background-color: {COLOR_SURFACE};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 6px;
+                padding: 2px 8px;
+                font-size: 12px;
+                color: {COLOR_TEXT};
+            }}
+            QPushButton#details_btn {{
+                background-color: {COLOR_SURFACE};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 8px;
+                color: #3B4A43;
+                padding: 5px 12px;
+                font-size: 12px;
+            }}
+            QPushButton#details_btn:checked {{
+                background-color: {COLOR_ACCENT_LIGHT};
+                border-color: {COLOR_ACCENT};
+                color: {COLOR_ACCENT_TEXT};
+            }}
+        """)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 10, 12, 10)
+        root.setSpacing(8)
+
+        bar = QHBoxLayout()
+        self._title = QLabel("Band rows")
+        self._title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {COLOR_TEXT};")
+        bar.addWidget(self._title)
+        bar.addStretch()
+        self._details_btn = QPushButton("Details")
+        self._details_btn.setObjectName("details_btn")
+        self._details_btn.setCheckable(True)
+        self._details_btn.setEnabled(False)
+        self._details_btn.toggled.connect(self._on_details_toggled)
+        bar.addWidget(self._details_btn)
+        root.addLayout(bar)
+
+        self._empty_label = QLabel()
+        self._empty_label.setWordWrap(True)
+        self._empty_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 6px 2px;")
+        root.addWidget(self._empty_label)
+
+        self._rows_table = QTableWidget(0, len(_ROW_HEADERS))
+        self._rows_table.setObjectName("band_rows_table")
+        self._rows_table.verticalHeader().setVisible(False)
+        self._rows_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self._rows_table.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        header = self._rows_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self._rows_table.setWordWrap(False)   # cut a long file name mid-word, not at the row number
+        for column, width in ((_ROLE_COLUMN, 134), (_NAME_COLUMN, 92)):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+            self._rows_table.setColumnWidth(column, width)
+        header.setMinimumSectionSize(54)
+        self._rows_table.itemChanged.connect(self._on_item_changed)
+        self._rows_table.setVisible(False)
+        root.addWidget(self._rows_table, 1)
+
+        self._warning_label = QLabel()
+        self._warning_label.setObjectName("band_rows_warning")
+        self._warning_label.setWordWrap(True)
+        self._warning_label.setVisible(False)
+        root.addWidget(self._warning_label)
+
+        self._details_table = QTableWidget(0, len(_DETAIL_COLUMNS))
+        self._details_table.setObjectName("band_details_table")
+        self._details_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._details_table.verticalHeader().setVisible(False)
+        self._details_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._details_table.setVisible(False)
+        root.addWidget(self._details_table, 2)
+        root.addStretch(0)
+
+        self._refresh_warning_style()
+        self.set_language(self._language)
+
+    def _refresh_warning_style(self) -> None:
+        self._warning_label.setStyleSheet(
+            f"color: {theming.color(_WARNING_COLOR).name()}; font-size: 12px; padding: 2px;"
+        )
+
+    # ── Public API ─────────────────────────────────────────────────────────────
+
+    def set_language(self, language: str) -> None:
+        self._language = language
+        self._title.setText(tr("Band rows", language))
+        self._details_btn.setText(tr("Details", language))
+        self._details_btn.setToolTip(tr(
+            "Show every measured box: area, mean, raw volume, background, net volume, saturated pixels.",
+            language,
+        ))
+        self._empty_label.setText(tr(
+            "Open a blot. Its bands are boxed and measured automatically, and each row of bands appears here.",
+            language,
+        ))
+        self._rows_table.setHorizontalHeaderLabels([tr(text, language) for text in _ROW_HEADERS])
+        self._details_table.setHorizontalHeaderLabels(
+            [tr(text, language) for text in _DETAIL_COLUMNS]
+        )
+        if self._session is not None:
+            self.show_session(self._session)
+
+    def show_session(self, session: QuantSession) -> None:
+        """Rebuild the list from the session's current rows."""
+        self._session = session
+        rows = session.rows()
+        self._records = session.records()
+        self._warnings = session.warnings()
+        self._row_keys = [row.key for row in rows]
+        self._updating = True
+        try:
+            self._rows_table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                # Row number first, so it stays readable when the file name is cut short.
+                self._set_text(index, 0, tr(
+                    "Row {row} · {image}", self._language, row=row.row_number, image=row.image_name,
+                )).setToolTip(row.image_name)
+                combo = QComboBox()
+                for role, label in _ROLE_LABELS:
+                    combo.addItem(tr(label, self._language), role)
+                combo.setCurrentIndex([role for role, _ in _ROLE_LABELS].index(row.role))
+                combo.currentIndexChanged.connect(
+                    lambda _i, key=row.key, box=combo: self._on_role_picked(key, box)
+                )
+                self._rows_table.setCellWidget(index, _ROLE_COLUMN, combo)
+                self._set_text(
+                    index, 2, "" if row.replicate is None else str(row.replicate), centre=True
+                )
+                name_item = QTableWidgetItem(row.name)
+                name_item.setToolTip(tr(
+                    "Type the protein of this row, for example pERK. It labels the row in the figure.",
+                    self._language,
+                ))
+                self._rows_table.setItem(index, _NAME_COLUMN, name_item)
+                saturated = row.saturated_lanes
+                check = ""
+                if saturated:
+                    check = tr(
+                        "Saturated: lane {lanes}", self._language,
+                        lanes=lane_ranges(saturated),
+                    )
+                item = self._set_text(index, 4, check)
+                if saturated:
+                    item.setForeground(theming.color(_WARNING_COLOR))
+                self._rows_table.setRowHeight(index, 30)
+        finally:
+            self._updating = False
+        self._fill_details()
+        has_rows = bool(rows)
+        self._empty_label.setVisible(not has_rows)
+        self._rows_table.setVisible(has_rows)
+        self._details_btn.setEnabled(has_rows)
+        self._details_table.setVisible(has_rows and self._details_btn.isChecked())
+        self._show_warnings()
+
+    def clear(self) -> None:
+        self.show_session(QuantSession())
+        self._session = None
+
+    def records_dataframe(self) -> pd.DataFrame:
+        """Every measured box as one row (what Details shows, plus box positions)."""
+        return pd.DataFrame(self._records)
+
+    def row_count(self) -> int:
+        return len(self._row_keys)
+
+    # ── Internals ──────────────────────────────────────────────────────────────
+
+    def _set_text(self, row: int, column: int, text: str, *, centre: bool = False) -> QTableWidgetItem:
+        item = QTableWidgetItem(text)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        if centre:
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._rows_table.setItem(row, column, item)
+        return item
+
+    def _fill_details(self) -> None:
+        self._details_table.setRowCount(len(self._records))
+        for row_index, record in enumerate(self._records):
+            for column, key in enumerate(_DETAIL_COLUMNS):
+                value = record.get(key)
+                text = "" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value)
+                item = QTableWidgetItem(text)
+                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                if key == "Saturated pixels" and value:
+                    item.setForeground(theming.color(_WARNING_COLOR))
+                self._details_table.setItem(row_index, column, item)
+
+    def _show_warnings(self) -> None:
+        """One short caution line per kind of problem, under the list."""
+        saturated = [
+            tr("{image} row {row} (lane {lanes})", self._language, **details)
+            for code, details in self._warnings if code == "saturated"
+        ]
+        mismatched = [
+            str(details["replicate"]) for code, details in self._warnings if code == "lane_mismatch"
+        ]
+        lines: list[str] = []
+        if saturated:
+            lines.append(tr(
+                "Saturated pixels in {where}. A saturated band is underestimated: "
+                "use a shorter exposure for quantification.",
+                self._language, where="; ".join(saturated),
+            ))
+        if mismatched:
+            lines.append(tr(
+                "Replicate {replicates}: the target row and its loading control have "
+                "different numbers of lanes.",
+                self._language, replicates=", ".join(mismatched),
+            ))
+        self._warning_label.setText("\n".join(lines))
+        self._warning_label.setVisible(bool(lines))
+
+    def _on_details_toggled(self, checked: bool) -> None:
+        self._details_table.setVisible(bool(checked) and bool(self._row_keys))
+
+    def _on_role_picked(self, key: tuple[str, int], combo: QComboBox) -> None:
+        if self._updating:
+            return
+        self.roleChanged.emit(key[0], key[1], str(combo.currentData()))
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._updating or item.column() != _NAME_COLUMN:
+            return
+        if 0 <= item.row() < len(self._row_keys):
+            key = self._row_keys[item.row()]
+            self.nameChanged.emit(key[0], key[1], item.text().strip())

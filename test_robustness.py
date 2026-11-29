@@ -1,14 +1,11 @@
 """Regression tests for crash-safety and error-path fixes."""
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import numpy as np
-from PIL import Image
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
@@ -39,17 +36,6 @@ class PersistenceFallbackTests(unittest.TestCase):
 
             self.assertEqual(persistence.project_dir.parent, fallback_cwd.resolve())
             self.assertTrue((persistence.project_dir / "config.json").exists())
-
-    def test_analysis_debug_timestamp_is_timezone_aware_utc(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
-            persistence = AppPersistence(Path(tmpdir))
-            persistence.remember_analysis_debug(
-                image_path="blot.tif", mode="manual", lane_count=3, band_count=3
-            )
-            config = json.loads((Path(tmpdir) / "config.json").read_text("utf-8"))
-        self.assertTrue(
-            config["debug"]["last_analysis"]["timestamp_utc"].endswith("+00:00")
-        )
 
 
 class PngEncodingTests(unittest.TestCase):
@@ -85,39 +71,6 @@ class MainWindowRobustnessTests(unittest.TestCase):
         loop.exec()
         poll.stop()
         self.assertTrue(predicate())
-
-    def test_measurement_thread_runs_and_releases_its_references(self) -> None:
-        window = self._window()
-        pixels = np.full((20, 30), 1000, dtype=np.uint16)
-        with tempfile.TemporaryDirectory() as tmpdir:
-            path = Path(tmpdir) / "blot.tif"
-            Image.fromarray(pixels).save(path)
-            roi = {"x": 2.0, "y": 2.0, "width": 4.0, "height": 5.0, "lane": 1}
-            results: list = []
-            with patch.object(
-                window.results_panel, "show_results", side_effect=results.append
-            ):
-                window._start_measurement_worker(str(path), [roi])
-                first_thread = window._worker_thread
-                self.assertIsNotNone(first_thread)
-
-                # A second request while the first is running must not replace
-                # (and thereby destroy) the running thread.
-                window._start_measurement_worker(str(path), [roi])
-                self.assertIs(window._worker_thread, first_thread)
-
-                self._wait_until(lambda: window._worker_thread is None)
-
-            self.assertEqual(len(results), 1)
-            self.assertEqual(results[0]["Mean"].tolist(), [1000.0])
-            self.assertIsNone(window._worker)
-
-            # The next analysis can start once the previous one has finished.
-            with patch.object(window.results_panel, "show_results"):
-                window._start_measurement_worker(str(path), [roi])
-                self.assertIsNotNone(window._worker_thread)
-                self._wait_until(lambda: window._worker_thread is None)
-        window.close()
 
     def test_failed_conversion_still_opens_directly_selected_tiffs(self) -> None:
         window = self._window()

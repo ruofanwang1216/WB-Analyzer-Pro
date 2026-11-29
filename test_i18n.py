@@ -7,7 +7,7 @@ from gui.image_transform_dialog import ImageTransformDialog
 from gui.param_panel import ParamPanel
 from gui.results_panel import ResultsPanel
 from gui.figure_mode_window import FigureModeWindow
-from gui.figure_generation import ColumnSetupDialog, ColumnTableWindow, FigureTypeDialog
+from gui.figure_generation import ColumnTableWindow
 from core.image_transform import MAX_16BIT_VALUE, MAX_TONE_VALUE, MIN_TONE_VALUE
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr
 
@@ -107,16 +107,10 @@ class ChineseLocalizationTests(unittest.TestCase):
         self.assertIn("取消", inspected[2])
 
     def test_densitometry_table_workflow_refreshes_in_place(self) -> None:
-        chooser = FigureTypeDialog()
-        setup = ColumnSetupDialog()
         table = ColumnTableWindow(samples=1, replicates=1)
 
-        chooser.set_language(LANG_ZH_CN)
-        setup.set_language(LANG_ZH_CN)
         table.set_language(LANG_ZH_CN)
 
-        self.assertEqual(chooser.windowTitle(), "灰度定量图生成")
-        self.assertEqual(setup.windowTitle(), "列式表设置")
         self.assertEqual(table.windowTitle(), "数据表")
         self.assertEqual(table._table.horizontalHeaderItem(0).text(), "重复")
         self.assertEqual(table._table.item(0, 1).text(), "目的蛋白")

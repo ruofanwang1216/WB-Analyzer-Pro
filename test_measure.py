@@ -213,7 +213,8 @@ class CanvasScientificIntegrityTests(unittest.TestCase):
         self.assertGreater(len(xs), 2)
         self.assertGreater(len(ys), 2)
 
-    def test_analysis_dispatches_inverse_mapped_raw_rois_only(self) -> None:
+    def test_measurement_uses_inverse_mapped_raw_rois_only(self) -> None:
+        """Boxes drawn on a rotated, flipped view are measured on the untouched raw pixels."""
         pixels = np.arange(100, dtype=np.uint16).reshape(10, 10)
         with tempfile.TemporaryDirectory() as tmpdir:
             path = Path(tmpdir) / "source.tif"
@@ -229,25 +230,28 @@ class CanvasScientificIntegrityTests(unittest.TestCase):
             window._active_slot_index = 0
             window._image_path = str(path)
             window.canvas = canvas
-
-            band_rois = [{
-                "x": 2.0,
-                "y": 2.0,
-                "width": 4.0,
-                "height": 3.0,
-                "lane": 1,
+            state = window._quant_state(0)
+            state["detections"] = [{
+                "lane_index": 1,
+                "lane_rect": QRectF(1, 1, 7, 7),
+                "row_index": 1,
+                "bands": [{"band_rect": QRectF(2, 2, 4, 3), "band_index": 1, "row_index": 1}],
             }]
-            expected = canvas.map_canvas_rois_to_raw(band_rois)
-            with (
-                patch.object(canvas, "get_roi", return_value=QRectF(1, 1, 7, 7)),
-                patch.object(canvas, "get_band_roi", return_value=QRectF(2, 2, 4, 3)),
-                patch.object(window, "_construct_band_rois", return_value=band_rois),
-                patch.object(window._persistence, "remember_analysis_debug"),
-                patch.object(window, "_start_measurement_worker") as start_worker,
-            ):
-                window._run_analysis()
+            window._quant_show_slot(0)
 
-            start_worker.assert_called_once_with(str(path), expected)
+            expected = canvas.map_canvas_rois_to_raw(window._quant_band_rois(0))
+            self.assertEqual(len(expected), 1)
+            with patch(
+                "core.measure.measure_all_lanes_in_array", return_value=[{"lane": 1}]
+            ) as measure:
+                window._quant_measure_slot(0)
+
+            measure.assert_called_once()
+            raw, rois = measure.call_args.args
+            self.assertIs(raw, canvas.raw_pixels_for_estimation())
+            np.testing.assert_array_equal(raw, pixels)
+            self.assertEqual(rois, expected)
+            window.close()
 
     def test_flip_and_undo_keep_original_path_and_create_no_tiff(self) -> None:
         pixels = np.arange(24, dtype=np.uint16).reshape(4, 6)

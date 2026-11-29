@@ -54,7 +54,6 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertTrue(window._results_dock.isHidden())
         self.assertTrue(window._open_toolbar_action.isVisible())
         self.assertTrue(window._workspace_toolbar_action.isVisible())
-        self.assertTrue(window._image_panels[0].analyze_btn.isHidden())
         self.assertFalse(window._figure_generation_btn.isChecked())
         self.assertFalse(window._wb_plot_generation_btn.isChecked())
         self.assertLess(
@@ -75,24 +74,18 @@ class MainWindowHomePageTests(unittest.TestCase):
 
     def test_top_tools_open_their_existing_workspaces(self) -> None:
         densitometry = self._make_window()
-        with (
-            patch("gui.main_window.FigureTypeDialog.exec") as type_dialog,
-            patch("gui.main_window.ColumnSetupDialog.exec") as setup_dialog,
-        ):
-            densitometry._on_figure_generation_clicked()
+        densitometry._on_figure_generation_clicked()
         # The workspace opens ready to use: no dialogs, table already there.
-        type_dialog.assert_not_called()
-        setup_dialog.assert_not_called()
         self.assertFalse(densitometry._home_mode_active)
         self.assertFalse(densitometry._files_panel_collapsed)
         self.assertFalse(densitometry._figure_workspace.isHidden())
         self.assertFalse(densitometry._param_panel_host.isHidden())
         self.assertFalse(densitometry._results_dock.isHidden())
-        self.assertFalse(densitometry._image_panels[0].analyze_btn.isHidden())
         self.assertIsNotNone(densitometry._embedded_column_table)
         self.assertEqual(
-            densitometry._embedded_column_table.table_dimensions(), (3, 3)
+            densitometry._embedded_column_table.table_dimensions(), (3, 1)
         )
+        self.assertIn("Import a blot image", densitometry._status_bar.currentMessage())
         self.assertTrue(densitometry._figure_generation_btn.isChecked())
         self.assertFalse(densitometry._wb_plot_generation_btn.isChecked())
 

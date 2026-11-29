@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -160,19 +159,6 @@ class AppPersistence:
             ui_payload["theme"] = theme
         if ui_payload:
             self.update_config(ui=ui_payload)
-
-    def remember_analysis_debug(self, *, image_path: str, mode: str, lane_count: int, band_count: int) -> None:
-        self.update_config(
-            debug={
-                "last_analysis": {
-                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                    "image_path": image_path,
-                    "mode": mode,
-                    "lane_count": int(lane_count),
-                    "band_count": int(band_count),
-                }
-            }
-        )
 
     def _path_from_config(self, key: str) -> Path:
         payload = self.read_config()

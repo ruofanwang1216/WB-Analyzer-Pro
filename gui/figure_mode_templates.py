@@ -7,7 +7,6 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
@@ -110,26 +109,36 @@ class TemplateLibraryMixin:
             button.setStyleSheet(sheet.replace("{{", "{").replace("}}", "}"))
             return button
 
+        # The shortest way to a figure: the rows already boxed in Quantify.
+        self._measured_btn = styled(
+            QPushButton("Use Measured Bands"), "step1MeasuredButton", "primary",
+            "Build the figure from the band rows measured in Quantify & Plot: "
+            "one strip per target and loading row, cropped round its boxes, "
+            "with the lane names from the data table.", 36,
+        )
+        self._measured_btn.clicked.connect(self._on_use_measured_bands)
+        actions_layout.addWidget(self._measured_btn, 0, 0, 1, 2)
+
         create_btn = styled(
-            QPushButton("New Blot Frames"), "step1PrimaryButton", "primary",
-            "New layout: choose how many blot frames and lanes", 36,
+            QPushButton("New Blot Frames"), "step1PrimaryButton", "outline",
+            "Empty layout: choose how many blot frames and lanes", 36,
         )
         create_btn.clicked.connect(self._on_create_template)
-        actions_layout.addWidget(create_btn, 0, 0, 1, 2)
+        actions_layout.addWidget(create_btn, 1, 0, 1, 2)
 
         create_condition_btn = styled(
             QPushButton("Add Conditions"), "step1SecondaryButton", "outline",
             "Add the +/− condition labels above the lanes", 36,
         )
         create_condition_btn.clicked.connect(self._on_create_condition_template)
-        actions_layout.addWidget(create_condition_btn, 1, 0, 1, 2)
+        actions_layout.addWidget(create_condition_btn, 2, 0, 1, 2)
 
         self._saved_templates_btn = styled(
             QPushButton("Saved Templates"), "step1SavedTemplatesButton", "plain",
             "Reuse a saved layout", 30,
         )
         self._saved_templates_btn.clicked.connect(self._show_saved_templates_dialog)
-        actions_layout.addWidget(self._saved_templates_btn, 2, 0)
+        actions_layout.addWidget(self._saved_templates_btn, 3, 0)
 
         add_blot_btn = styled(
             QPushButton("+ Frame"), "step1TextButton", "plain",
@@ -137,14 +146,14 @@ class TemplateLibraryMixin:
             30,
         )
         add_blot_btn.clicked.connect(self._on_add_blot_frame)
-        actions_layout.addWidget(add_blot_btn, 3, 0, 1, 2)
+        actions_layout.addWidget(add_blot_btn, 4, 0, 1, 2)
 
         self._saved_blot_files_btn = styled(
             QPushButton("Saved Blots"), "step1SavedBlotFilesButton", "plain",
             "Reopen a figure you saved earlier", 30,
         )
         self._saved_blot_files_btn.clicked.connect(self._show_saved_blot_files_dialog)
-        actions_layout.addWidget(self._saved_blot_files_btn, 2, 1)
+        actions_layout.addWidget(self._saved_blot_files_btn, 3, 1)
         bl.addWidget(actions)
 
         # Hidden state controls keep structure values in sync with loaded or
@@ -152,7 +161,7 @@ class TemplateLibraryMixin:
         # never leaves this window holding deleted Qt children.
         self._panels_spin = self._make_structure_spin(1, 15, 1)
         self._blots_spin = self._make_structure_spin(1, 15, 2)
-        self._lanes_spin = self._make_structure_spin(2, 12, 4)
+        self._lanes_spin = self._make_structure_spin(1, 24, 4)
         for spin in (self._panels_spin, self._blots_spin, self._lanes_spin):
             spin.setParent(self)
             spin.hide()
