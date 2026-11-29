@@ -230,9 +230,9 @@ class ResultsPanel(QWidget):
                 for role, label in _ROLE_LABELS:
                     combo.addItem(tr(label, self._language), role)
                 combo.setCurrentIndex([role for role, _ in _ROLE_LABELS].index(row.role))
-                combo.currentIndexChanged.connect(
-                    lambda _i, key=row.key, box=combo: self._on_role_picked(key, box)
-                )
+                # A bound method, not a lambda: Qt deletes these combos itself when
+                # rows go, and a closure over the panel would outlive them.
+                combo.currentIndexChanged.connect(self._on_role_picked)
                 self._rows_table.setCellWidget(index, _ROLE_COLUMN, combo)
                 self._set_text(
                     index, 2, "" if row.replicate is None else str(row.replicate), centre=True
@@ -330,10 +330,14 @@ class ResultsPanel(QWidget):
     def _on_details_toggled(self, checked: bool) -> None:
         self._details_table.setVisible(bool(checked) and bool(self._row_keys))
 
-    def _on_role_picked(self, key: tuple[str, int], combo: QComboBox) -> None:
-        if self._updating:
+    def _on_role_picked(self, picked: int) -> None:
+        if self._updating or not 0 <= picked < len(_ROLE_LABELS):
             return
-        self.roleChanged.emit(key[0], key[1], str(combo.currentData()))
+        combo = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self._rows_table.cellWidget(index, _ROLE_COLUMN) is combo:
+                self.roleChanged.emit(key[0], key[1], _ROLE_LABELS[picked][0])
+                return
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._updating or item.column() != _NAME_COLUMN:
