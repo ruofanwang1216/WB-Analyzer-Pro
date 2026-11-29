@@ -580,12 +580,12 @@ class UploadMixin:
                 seen.add(key)
                 all_tiffs.append(Path(tiff_path))
         if not all_tiffs:
-            QMessageBox.information(self, "Export All TIFFs", "No TIFF files to export.")
+            QMessageBox.information(self, "Export Display TIFFs", "No TIFF files to export.")
             return
 
         dest_dir = QFileDialog.getExistingDirectory(
             self,
-            "Export All TIFFs",
+            "Export Display TIFFs",
             str(self._persistence.default_tiff_export_dir()),
         )
         if not dest_dir:
@@ -597,8 +597,13 @@ class UploadMixin:
             destination_root.mkdir(parents=True, exist_ok=True)
             self._persistence.remember_tiff_export_dir(destination_root)
             for tiff_path in all_tiffs:
-                target = self._ensure_unique_path(destination_root / tiff_path.name)
+                # The copy has the display contrast applied: the name says so, to
+                # keep it from being mistaken for the original data.
+                target = self._ensure_unique_path(
+                    destination_root / f"{tiff_path.stem}_display{tiff_path.suffix}"
+                )
                 if not self._write_display_adjusted_tiff(tiff_path, target):
+                    target = self._ensure_unique_path(destination_root / tiff_path.name)
                     shutil.copy2(tiff_path, target)
                 copied += 1
         except OSError as exc:

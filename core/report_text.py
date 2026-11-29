@@ -1,0 +1,208 @@
+"""Methods paragraph, figure legend and analysis record of one export.
+
+The text states what the software did and nothing else: every sentence is
+built from the session (roles, value choice, replicates, display settings),
+so it can be pasted into a manuscript and stays true to the numbers.
+
+This module is Qt-free.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from core.quant_session import METRIC_NET
+
+UNCROPPED_FILE = "uncropped_blots.pdf"
+_DEFAULT_LANE_NAME = re.compile(r"^Group [A-Z]+$")
+
+
+def join_names(names: list[str]) -> str:
+    """["a", "b", "c"] → "a, b and c"."""
+    names = [name for name in names if name]
+    if len(names) <= 1:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def lanes_are_named(lane_names: list[str]) -> bool:
+    """False while the header still shows the placeholder names (Group A, Group B …)."""
+    return bool(lane_names) and not all(_DEFAULT_LANE_NAME.match(name or "") for name in lane_names)
+
+
+def _volume(info: dict[str, Any]) -> str:
+    return "net volume" if info.get("metric") == METRIC_NET else "raw volume"
+
+
+def _saturation_sentence(info: dict[str, Any]) -> str:
+    saturated = [
+        f"{entry['image']} (row {entry['row']}, "
+        f"{'lanes' if any(mark in str(entry['lanes']) for mark in '–,') else 'lane'} {entry['lanes']})"
+        for entry in info.get("saturated", [])
+    ]
+    if not saturated:
+        return "No quantified band contained saturated pixels."
+    return (
+        "Saturated pixels were present in " + "; ".join(saturated) + ". "
+        "These bands are underestimated and should be re-imaged at a shorter exposure "
+        "or excluded before publication."
+    )
+
+
+def methods_paragraph(info: dict[str, Any]) -> str:
+    """The quantification method, as it was actually run."""
+    targets = join_names(info.get("targets", [])) or "the target protein"
+    loadings = join_names(info.get("loadings", [])) or "the loading control"
+    volume = _volume(info)
+    net = info.get("metric") == METRIC_NET
+    replicates = int(info.get("replicates") or 0)
+
+    box = "A rectangular box of the same size" if info.get("equal_boxes") else "A rectangular box"
+    parts = [
+        f"Band intensities were quantified with {info.get('software', 'WB Analyzer Pro')} "
+        "on the unmodified image files.",
+        f"{box} was placed on each band of a row, and the raw volume of a band "
+        "was taken as the sum of the pixel values inside its box.",
+    ]
+    if net:
+        parts.append(
+            "Local background was estimated for each box as the median pixel value of the "
+            "strips directly above and below it, and the net volume was obtained by "
+            "subtracting this background, multiplied by the box area, from the raw volume."
+        )
+    else:
+        parts.append("No background was subtracted.")
+    if info.get("has_loading"):
+        sentence = (
+            f"For each lane, the {volume} of {targets} was divided by the {volume} of "
+            f"{loadings} measured in the same lane"
+        )
+        baseline = info.get("baseline")
+        if baseline:
+            sentence += f", and the ratios were expressed relative to the mean ratio of {baseline}"
+        parts.append(sentence + ".")
+    else:
+        parts.append(
+            f"The {volume} of {targets} is reported without normalization to a loading control."
+        )
+    if replicates > 1:
+        parts.append(
+            f"Values are the mean ± SD of {replicates} replicates. "
+            "No statistical test was applied by the software."
+        )
+    elif replicates == 1:
+        parts.append("Values are from a single replicate (n = 1); no statistics were calculated.")
+    parts.append(
+        "Brightness, contrast, rotation and flips were applied to the displayed image only "
+        "and did not change the pixel values used for quantification."
+    )
+    parts.append(_saturation_sentence(info))
+    return " ".join(parts)
+
+
+def figure_legend(info: dict[str, Any]) -> str:
+    """A legend draft for the blot figure and its chart."""
+    targets = join_names(info.get("targets", [])) or "[target protein]"
+    loadings = join_names(info.get("loadings", []))
+    lane_names = list(info.get("lane_names", []))
+    replicates = int(info.get("replicates") or 0)
+
+    first = f"Figure X. Western blot of {targets}"
+    if loadings:
+        first += f", with {loadings} as the loading control"
+    parts = [first + "."]
+    if lanes_are_named(lane_names):
+        lanes = "; ".join(f"{index}, {name}" for index, name in enumerate(lane_names, start=1))
+        parts.append(f"Lanes: {lanes}.")
+    else:
+        parts.append("Lanes: [name the lanes in the data table header].")
+    if info.get("has_loading"):
+        chart = f"The chart shows the {targets}/{loadings or 'loading control'} {_volume(info)} ratio"
+        if info.get("baseline"):
+            chart += f" relative to {info['baseline']}"
+        if replicates > 1:
+            chart += f" (mean ± SD, n = {replicates} replicates)"
+        elif replicates == 1:
+            chart += " (n = 1)"
+        parts.append(chart + ".")
+    parts.append(
+        "Blots were cropped for presentation; the original uncropped blots, with the "
+        f"cropped regions outlined, are shown in Supplementary Fig. S1 ({UNCROPPED_FILE})."
+    )
+    non_linear = [
+        f"{image['name']} (gamma {float(image['gamma']):.2f})"
+        for image in info.get("images", [])
+        if abs(float(image.get("gamma", 1.0)) - 1.0) > 1e-3
+    ]
+    if non_linear:
+        parts.append(
+            "Brightness and contrast were adjusted across each whole image; a non-linear "
+            f"(gamma) adjustment was applied to {join_names(non_linear)}."
+        )
+    else:
+        parts.append(
+            "Brightness and contrast were adjusted linearly and across each whole image."
+        )
+    return " ".join(parts)
+
+
+def display_settings_lines(info: dict[str, Any]) -> list[str]:
+    """One line per image: the display settings the figure was made with."""
+    lines: list[str] = []
+    for image in info.get("images", []):
+        text = (
+            f"{image['name']}: display range {int(image['low'])}–{int(image['high'])}, "
+            f"gamma {float(image['gamma']):.2f}"
+        )
+        if image.get("inverted"):
+            text += ", inverted"
+        rotation = float(image.get("rotation") or 0.0)
+        if abs(rotation) > 1e-6:
+            text += f", rotated {rotation:+.2f}°"
+        if image.get("flip_x"):
+            text += ", flipped horizontally"
+        if image.get("flip_y"):
+            text += ", flipped vertically"
+        lines.append(text)
+    return lines
+
+
+def before_you_submit(info: dict[str, Any]) -> list[str]:
+    """What the package does not contain yet and the journal will ask for."""
+    notes = [
+        "Add molecular weight markers to the figure and to the uncropped blots.",
+        "State the number of independent experiments and the statistical test in the legend.",
+    ]
+    if int(info.get("replicates") or 0) < 3:
+        notes.append(
+            "Fewer than three replicates were quantified: add replicates before reporting "
+            "mean ± SD or a statistical comparison."
+        )
+    if info.get("saturated"):
+        notes.append("Replace or exclude the bands with saturated pixels listed above.")
+    if not lanes_are_named(list(info.get("lane_names", []))):
+        notes.append("Name the lanes in the data table header and export again.")
+    if not info.get("targets") or (info.get("has_loading") and not info.get("loadings")):
+        notes.append("Type the protein names in the Band rows panel and export again.")
+    return notes
+
+
+def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
+    """The whole ``methods.txt``: methods, legend, display settings, checklist, file list."""
+    out = [
+        f"{info.get('software', 'WB Analyzer Pro')} — export of {info.get('exported', '')}",
+        "",
+        "METHODS (quantification)",
+        methods_paragraph(info),
+        "",
+        "FIGURE LEGEND (draft)",
+        figure_legend(info),
+        "",
+        "DISPLAY SETTINGS",
+    ]
+    out.extend(display_settings_lines(info) or ["No image."])
+    out += ["", "BEFORE YOU SUBMIT"]
+    out.extend(f"- {note}" for note in before_you_submit(info))
+    out += ["", "FILES IN THIS FOLDER"]
+    out.extend(f"- {name}: {what}" for name, what in files)
+    return "\n".join(out) + "\n"

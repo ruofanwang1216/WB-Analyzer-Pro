@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDialog,
-    QFileDialog,
     QFontComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -1977,15 +1976,6 @@ class ColumnTableWindow(QMainWindow):
         reset_btn.clicked.connect(self._on_reset_table_clicked)
         bottom_row.addWidget(reset_btn)
         self._reset_btn = reset_btn
-        export_table_btn = QPushButton("Export data")
-        export_table_btn.setObjectName("columnTableExportButton")
-        export_table_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
-        export_table_btn.setToolTip(
-            "Save an Excel workbook: this table, the chart values and every "
-            "measured box with its image, position and background."
-        )
-        export_table_btn.clicked.connect(self._on_export_table_clicked)
-        bottom_row.addWidget(export_table_btn)
         root.addLayout(bottom_row)
         self._sync_fill_controls()
 
@@ -2103,14 +2093,6 @@ class ColumnTableWindow(QMainWindow):
         self._apply_figure_zoom()
         scroll.setWidget(plot)
         root.addWidget(scroll, 1)
-        button_row = QHBoxLayout()
-        button_row.setContentsMargins(0, 0, 0, 0)
-        button_row.addStretch(1)
-        export_figure_btn = QPushButton("Export Figure")
-        export_figure_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
-        export_figure_btn.clicked.connect(self._on_export_figure_clicked)
-        button_row.addWidget(export_figure_btn)
-        root.addLayout(button_row)
         return panel
 
 
@@ -2357,6 +2339,16 @@ class ColumnTableWindow(QMainWindow):
         """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
         self._export_sheets_provider = provider
 
+    def baseline_group_name(self) -> str:
+        """The group every ratio is expressed relative to ("" before a chart exists)."""
+        index = self._negative_control_group_index
+        if index is None or not 0 <= index < len(self._group_names):
+            return ""
+        return self._group_names[index]
+
+    def has_data(self) -> bool:
+        return self._table is not None and self._table_has_data()
+
     def has_generated_figure(self) -> bool:
         return self._preview_plot is not None
 
@@ -2407,25 +2399,6 @@ class ColumnTableWindow(QMainWindow):
             if painter.isActive():
                 painter.end()
 
-    def _on_export_table_clicked(self) -> None:
-        default_name = str(Path.home() / "WB_column_table.xlsx")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Table",
-            default_name,
-            "Excel (*.xlsx)",
-        )
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".xlsx":
-            target = target.with_suffix(".xlsx")
-        try:
-            self.export_table_xlsx(target)
-            QMessageBox.information(self, "Export Table", f"Saved table to:\n{target}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Export Table Error", str(exc))
-
     def _on_reset_table_clicked(self) -> None:
         """Empty the table (after asking, since it cannot be undone)."""
         if self._table_has_data():
@@ -2468,30 +2441,6 @@ class ColumnTableWindow(QMainWindow):
         self._build_ui()
         self.set_language(self._language)
         self.panelFocusRequested.emit("table")
-
-    def _on_export_figure_clicked(self) -> None:
-        if not self.has_generated_figure():
-            QMessageBox.information(self, "Export Figure", "No generated figure is available yet.")
-            return
-        default_name = str(Path.home() / "WB_figure.pdf")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Figure",
-            default_name,
-            "PDF (*.pdf)",
-        )
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".pdf":
-            target = target.with_suffix(".pdf")
-        try:
-            if not self.export_current_figure_pdf(target):
-                QMessageBox.warning(self, "Export Figure", "Figure export is unavailable.")
-                return
-            QMessageBox.information(self, "Export Figure", f"Saved figure to:\n{target}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Export Figure Error", str(exc))
 
     def _on_select_negative_control_clicked(self) -> None:
         self._negative_control_selection_mode = True

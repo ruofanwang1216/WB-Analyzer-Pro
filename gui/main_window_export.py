@@ -1,0 +1,463 @@
+"""One Export: everything a submission needs, written into one folder.
+
+Mixed into MainWindow (gui.main_window); methods rely on its attributes.
+
+The folder holds the results workbook, the chart, the blot figure, the
+uncropped blots with the cropped regions outlined, the methods and legend
+text, and a record of the analysis (every box, role and display setting).
+"""
+from __future__ import annotations
+
+import datetime
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt, QUrl
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QFont, QImage, QPageLayout, QPageSize, QPainter, QPdfWriter, QPen,
+)
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+from config.settings import APP_NAME, VERSION
+from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
+from core.report_text import UNCROPPED_FILE, methods_document
+from utils.i18n import tr
+from utils.logger import get_logger
+
+log = get_logger(__name__)
+
+RESULTS_FILE = "results.xlsx"
+CHART_FILE = "chart.pdf"
+METHODS_FILE = "methods.txt"
+RECORD_FILE = "analysis_record.json"
+FIGURE_STEM = "figure"
+
+_PAGE_DPI = 300
+_OUTLINE = QColor("#D0021B")
+
+
+def _file_sha256(path: str) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def _gray_qimage(pixels: np.ndarray) -> QImage:
+    """An 8-bit display array as a QImage that owns its data."""
+    data = np.ascontiguousarray(pixels)
+    if data.ndim == 3:
+        height, width, _ = data.shape
+        image = QImage(data.data, width, height, 3 * width, QImage.Format.Format_RGB888)
+    else:
+        height, width = data.shape
+        image = QImage(data.data, width, height, width, QImage.Format.Format_Grayscale8)
+    return image.copy()
+
+
+class ExportMixin:
+    """The Export button of the top toolbar."""
+
+    # ── What there is to export ───────────────────────────────────────────────
+
+    def _export_slots(self) -> list[tuple[int, dict]]:
+        """Loaded image slots, in import order."""
+        return [
+            (index, state)
+            for index, state in enumerate(self._slot_states)
+            if state.get("path") and self._image_panels[index].canvas.image_scene_size() is not None
+        ]
+
+    def _export_figure_window(self):
+        figure = self._figure_mode_window
+        return figure if figure is not None and figure.has_figure() else None
+
+    def _has_something_to_export(self) -> bool:
+        table = self._embedded_column_table
+        return bool(
+            self._quant_session.has_rows()
+            or (table is not None and table.has_data())
+            or self._export_figure_window() is not None
+        )
+
+    def _export_info(self) -> dict:
+        """The facts the methods text, the legend and the record are written from."""
+        session = self._quant_session
+        table = self._embedded_column_table
+        rows = [row for row in session.rows() if row.role != ROLE_IGNORE]
+
+        def names(role: str) -> list[str]:
+            seen: list[str] = []
+            for row in rows:
+                if row.role == role and row.name and row.name not in seen:
+                    seen.append(row.name)
+            return seen
+
+        saturated = [
+            {"image": values["image"], "row": values["row"], "lanes": values["lanes"]}
+            for code, values in session.warnings()
+            if code == "saturated"
+        ]
+        equal_boxes = bool(rows) and all(
+            len({(m.get("box_width"), m.get("box_height")) for m in row.measurements}) == 1
+            for row in rows
+        )
+        images = []
+        for index, state in self._export_slots():
+            canvas = self._image_panels[index].canvas
+            tone = canvas.get_image_transform_params()
+            geometry = canvas.get_geometry_transform()
+            images.append({
+                "name": Path(state["path"]).name,
+                "path": state["path"],
+                "low": tone.low, "high": tone.high, "gamma": tone.gamma, "inverted": tone.inverted,
+                "rotation": geometry.rotation, "flip_x": geometry.flip_x, "flip_y": geometry.flip_y,
+            })
+        data = session.table()
+        return {
+            "software": f"{APP_NAME} {VERSION}",
+            "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "metric": session.metric,
+            "targets": names(ROLE_TARGET),
+            "loadings": names(ROLE_LOADING),
+            "has_loading": any(row.role == ROLE_LOADING for row in rows),
+            "replicates": int(data.get("replicates") or 0),
+            "lane_names": self.lane_names(),
+            "baseline": table.baseline_group_name() if table is not None else "",
+            "equal_boxes": equal_boxes,
+            "saturated": saturated,
+            "images": images,
+        }
+
+    def _analysis_record(self, info: dict) -> dict:
+        """Everything needed to trace a number back to its box, as plain data."""
+        session = self._quant_session
+        by_image: dict[str, list[dict]] = {}
+        for row in session.rows():
+            by_image.setdefault(row.image_key, []).append({
+                "row": row.row_number,
+                "role": row.role,
+                "replicate": row.replicate,
+                "protein": row.name,
+                "boxes": [
+                    {
+                        "lane": int(m.get("lane", position)),
+                        "x": m.get("box_x"), "y": m.get("box_y"),
+                        "width": m.get("box_width"), "height": m.get("box_height"),
+                        "area_px": m.get("Area"),
+                        "raw_volume": m.get("IntDen"),
+                        "background_per_px": m.get("Background"),
+                        "net_volume": m.get("Net IntDen"),
+                        "saturated_px": m.get("Saturated"),
+                    }
+                    for position, m in enumerate(row.measurements, start=1)
+                ],
+            })
+        images = [
+            {
+                "file": image["name"],
+                "path": image["path"],
+                "sha256": _file_sha256(image["path"]),
+                "display": {
+                    "low": image["low"], "high": image["high"],
+                    "gamma": image["gamma"], "inverted": image["inverted"],
+                },
+                "geometry": {
+                    "rotation_deg": image["rotation"],
+                    "flip_x": image["flip_x"], "flip_y": image["flip_y"],
+                },
+                "band_rows": by_image.get(image["path"], []),
+            }
+            for image in info["images"]
+        ]
+        figure = self._export_figure_window()
+        return {
+            "software": {"name": APP_NAME, "version": VERSION},
+            "exported": info["exported"],
+            "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",
+            "background": BACKGROUND_METHOD,
+            "box_coordinates": "pixels of the image as shown (after rotation or flip)",
+            "lane_names": info["lane_names"],
+            "baseline": info["baseline"],
+            "data_table": session.table(),
+            "images": images,
+            "figure_crops": [
+                {
+                    "file": Path(crop["image_path"]).name,
+                    "label": crop["label"],
+                    "x": crop["box"][0], "y": crop["box"][1],
+                    "width": crop["box"][2], "height": crop["box"][3],
+                }
+                for crop in (figure.figure_crops() if figure is not None else [])
+            ],
+        }
+
+    # ── Uncropped blots ───────────────────────────────────────────────────────
+
+    def _export_outlines(self) -> dict[str, list[tuple[str, QRectF]]]:
+        """Per image file: the labelled regions to outline on the uncropped blot.
+
+        The crops of the figure when there is one, else the measured rows.
+        """
+        outlines: dict[str, list[tuple[str, QRectF]]] = {}
+        figure = self._export_figure_window()
+        if figure is not None:
+            for crop in figure.figure_crops():
+                outlines.setdefault(crop["image_path"], []).append(
+                    (crop["label"], QRectF(*crop["box"]))
+                )
+            return outlines
+        for row in self._measured_rows_for_figure()["rows"]:
+            box = QRectF(row["boxes"][0])
+            for other in row["boxes"][1:]:
+                box = box.united(other)
+            label = row["name"] or tr("Row {row}", self._language, row=row["row_number"])
+            outlines.setdefault(row["image_path"], []).append((label, box))
+        return outlines
+
+    def _write_uncropped_blots(self, path: Path, info: dict) -> int:
+        """One page per image: the whole blot, the shown regions outlined.  Pages written."""
+        outlines = self._export_outlines()
+        display = {image["path"]: image for image in info["images"]}
+        pages: list[tuple[dict, QImage, QSizeF, list[tuple[str, QRectF]]]] = []
+        for index, state in self._export_slots():
+            canvas = self._image_panels[index].canvas
+            pixels = canvas.current_display_pixels()
+            scene = canvas.image_scene_size()
+            if pixels is None or scene is None or scene.width() <= 0:
+                continue
+            pages.append((
+                display[state["path"]], _gray_qimage(pixels), scene,
+                outlines.get(state["path"], []),
+            ))
+        if not pages:
+            return 0
+
+        writer = QPdfWriter(str(path))
+        writer.setResolution(_PAGE_DPI)
+        writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        writer.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout.Unit.Millimeter)
+        writer.setTitle("Uncropped blots")
+        painter = QPainter()
+        if not painter.begin(writer):
+            raise OSError(f"Cannot write {path}")
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            point = _PAGE_DPI / 72.0
+            page = QRectF(painter.viewport())
+            for number, (image_info, image, scene, regions) in enumerate(pages):
+                if number:
+                    writer.newPage()
+                self._paint_uncropped_page(painter, page, point, image_info, image, scene, regions)
+        finally:
+            painter.end()
+        return len(pages)
+
+    @staticmethod
+    def _paint_uncropped_page(painter, page, point, image_info, image, scene, regions) -> None:
+        from core.report_text import display_settings_lines
+
+        title_font = QFont("Arial")
+        title_font.setPixelSize(round(11 * point))
+        title_font.setBold(True)
+        text_font = QFont("Arial")
+        text_font.setPixelSize(round(8 * point))
+        label_font = QFont("Arial")
+        label_font.setPixelSize(round(8 * point))
+        label_font.setBold(True)
+
+        painter.setPen(QColor("#000000"))
+        painter.setFont(title_font)
+        title_height = 18 * point
+        painter.drawText(
+            QRectF(page.left(), page.top(), page.width(), title_height),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            f"Uncropped blot: {image_info['name']}",
+        )
+
+        caption_height = 34 * point
+        area = QRectF(
+            page.left(), page.top() + title_height + 6 * point,
+            page.width(), page.height() - title_height - caption_height - 12 * point,
+        )
+        scale = min(area.width() / image.width(), area.height() / image.height())
+        target = QRectF(area.left(), area.top(), image.width() * scale, image.height() * scale)
+        painter.drawImage(target, image)
+        painter.setPen(QPen(QColor("#808080"), 0.5 * point))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(target)
+
+        # Regions are in image (scene) pixels; the page shows the image at ``per_px``.
+        per_px = target.width() / scene.width()
+        painter.setFont(label_font)
+        metrics = painter.fontMetrics()
+        for label, region in regions:
+            box = QRectF(
+                target.left() + region.x() * per_px, target.top() + region.y() * per_px,
+                region.width() * per_px, region.height() * per_px,
+            ).intersected(target)
+            if box.isEmpty():
+                continue
+            painter.setPen(QPen(_OUTLINE, 1.0 * point))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(box)
+            if not label:
+                continue
+            width = metrics.horizontalAdvance(label) + 6 * point
+            height = metrics.height() + 2 * point
+            tag = QRectF(box.left(), box.top() - height, width, height)
+            if tag.top() < target.top():
+                tag.moveTop(box.bottom())
+            painter.fillRect(tag, QColor(255, 255, 255, 235))
+            painter.setPen(_OUTLINE)
+            painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, label)
+
+        painter.setPen(QColor("#000000"))
+        painter.setFont(text_font)
+        caption = [
+            *display_settings_lines({"images": [image_info]}),
+            "Whole image as acquired; only the display settings above were applied. "
+            + ("Red outlines: the regions shown in the figure." if regions else ""),
+        ]
+        painter.drawText(
+            QRectF(page.left(), target.bottom() + 6 * point, page.width(), caption_height),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
+            "\n".join(caption),
+        )
+
+    # ── The package ───────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _new_export_folder(parent: Path) -> Path:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H%M")
+        folder = parent / f"WB export {stamp}"
+        counter = 2
+        while folder.exists():
+            folder = parent / f"WB export {stamp} ({counter})"
+            counter += 1
+        folder.mkdir(parents=True)
+        return folder
+
+    def export_package(self, parent: Path) -> tuple[Path, list[tuple[str, str]], list[str]]:
+        """Write the package into a new folder under ``parent``.
+
+        Returns the folder, the files written as (name, what it is) and the
+        parts left out, each with its reason.
+        """
+        folder = self._new_export_folder(Path(parent))
+        info = self._export_info()
+        written: list[tuple[str, str]] = []
+        skipped: list[str] = []
+        language = self._language
+
+        def attempt(what: str, action) -> None:
+            try:
+                action()
+            except Exception as exc:  # one failed part must not lose the others
+                log.error("Export of %s failed: %s", what, exc)
+                skipped.append(tr("{what}: {error}", language, what=what, error=str(exc)))
+
+        table = self._embedded_column_table
+        if table is not None and (table.has_data() or self._quant_session.has_rows()):
+            def write_results() -> None:
+                table.export_table_xlsx(folder / RESULTS_FILE)
+                written.append((RESULTS_FILE, "data table, calculations, every measured box, method"))
+            attempt(RESULTS_FILE, write_results)
+
+            def write_chart() -> None:
+                if table.export_current_figure_pdf(folder / CHART_FILE):
+                    written.append((CHART_FILE, "bar chart (vector)"))
+                else:
+                    skipped.append(tr(
+                        "Chart: there is no chart yet (it needs target and loading values).", language
+                    ))
+            attempt(CHART_FILE, write_chart)
+        else:
+            skipped.append(tr("Results and chart: no band has been measured.", language))
+
+        figure = self._export_figure_window()
+        if figure is not None:
+            def write_figure() -> None:
+                for path in figure.export_figure_files(folder, FIGURE_STEM):
+                    kind = {".pdf": "PDF page", ".tiff": "300 dpi image"}.get(
+                        path.suffix, "editable slide"
+                    )
+                    written.append((path.name, f"blot figure ({kind})"))
+            attempt(tr("Figure", language), write_figure)
+        else:
+            skipped.append(tr(
+                "Blot figure: none yet. Open ② Figure Layout and choose Use Measured Bands.", language
+            ))
+
+        def write_uncropped() -> None:
+            pages = self._write_uncropped_blots(folder / UNCROPPED_FILE, info)
+            if pages:
+                written.append((UNCROPPED_FILE, "whole blots with the shown regions outlined"))
+            else:
+                skipped.append(tr("Uncropped blots: no image is open.", language))
+        attempt(UNCROPPED_FILE, write_uncropped)
+
+        def write_record() -> None:
+            record = self._analysis_record(info)
+            (folder / RECORD_FILE).write_text(
+                json.dumps(record, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+            )
+            written.append((RECORD_FILE, "every box, role, value and display setting"))
+        attempt(RECORD_FILE, write_record)
+
+        def write_methods() -> None:
+            listed = written + [(METHODS_FILE, "this file")]
+            (folder / METHODS_FILE).write_text(methods_document(info, listed), encoding="utf-8")
+            written.append((METHODS_FILE, "methods paragraph and figure legend draft"))
+        attempt(METHODS_FILE, write_methods)
+        return folder, written, skipped
+
+    def _on_export_requested(self) -> None:
+        language = self._language
+        if not self._has_something_to_export():
+            QMessageBox.information(
+                self, tr("Export", language),
+                tr("There is nothing to export yet. Import a blot image first.", language),
+            )
+            return
+        start = self._persistence.default_results_export_dir()
+        chosen = QFileDialog.getExistingDirectory(
+            self, tr("Choose where to save the export folder", language), str(start)
+        )
+        if not chosen:
+            return
+        try:
+            folder, written, skipped = self.export_package(Path(chosen))
+        except OSError as exc:
+            QMessageBox.critical(
+                self, tr("Export", language),
+                tr("The export folder could not be created:\n{error}", language, error=str(exc)),
+            )
+            return
+        self._persistence.remember_results_export_dir(Path(chosen))
+
+        lines = [tr("Saved to:\n{folder}", language, folder=str(folder)), ""]
+        lines += [f"✓ {name}" for name, _what in written]
+        if skipped:
+            lines += ["", tr("Not included:", language)]
+            lines += [f"– {reason}" for reason in skipped]
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle(tr("Export", language))
+        box.setText("\n".join(lines))
+        open_button = box.addButton(tr("Open folder", language), QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Ok)
+        box.exec()
+        if box.clickedButton() is open_button:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        self._status_bar.showMessage(
+            tr("Exported {count} files to {folder}", language, count=len(written), folder=str(folder)),
+            8000,
+        )

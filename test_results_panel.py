@@ -62,9 +62,9 @@ class ResultsPanelTests(unittest.TestCase):
 
         table = self.panel._rows_table
         self.assertEqual(table.item(0, 4).text(), "")
-        self.assertEqual(table.item(1, 4).text(), "Saturated: lane 2–3")
+        self.assertEqual(table.item(1, 4).text(), "Saturated: lanes 2–3")
         self.assertFalse(self.panel._warning_label.isHidden())
-        self.assertIn("blot.tif row 2 (lane 2–3)", self.panel._warning_label.text())
+        self.assertIn("blot.tif row 2 (lanes 2–3)", self.panel._warning_label.text())
         self.assertIn("shorter exposure", self.panel._warning_label.text())
 
     def test_picking_a_role_reports_the_row(self) -> None:

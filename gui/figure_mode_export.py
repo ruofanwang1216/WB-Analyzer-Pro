@@ -45,6 +45,55 @@ class FigureExportMixin:
             canvas_height_pt=base.canvas_height_pt,
         )
 
+    # ── Used by the app-wide Export ───────────────────────────────────────────
+
+    def figure_crops(self) -> list[dict]:
+        """Every placed blot: its image file, its label and the cropped region."""
+        crops: list[dict] = []
+        if self._project is None:
+            return crops
+        for panel in self._project.panels:
+            for slot in panel.blot_slots:
+                box = slot.bounding_box
+                if not slot.source_image_path or box is None:
+                    continue
+                crops.append({
+                    "image_path": slot.source_image_path,
+                    "label": slot.label,
+                    "box": (float(box.x), float(box.y), float(box.w), float(box.h)),
+                })
+        return crops
+
+    def has_figure(self) -> bool:
+        """True once the layout holds at least one blot."""
+        return bool(self._layout_result and self._layout_result.items and self.figure_crops())
+
+    def export_figure_files(self, folder: Path, stem: str = "figure") -> list[Path]:
+        """Write the figure as PDF, TIFF and editable PPTX into ``folder``; the files written."""
+        if not self.has_figure():
+            return []
+        layout = self._layout_with_annotations()
+        pdf_path = folder / f"{stem}.pdf"
+        PDFExporter().export_image(
+            self._canvas.render_page_image(scale=4.0),
+            layout.canvas_width_pt,
+            layout.canvas_height_pt,
+            str(pdf_path),
+        )
+        tiff_path = folder / f"{stem}.tiff"
+        TIFFExporter().export_image(
+            self._canvas.render_page_image(
+                scale=TIFFExporter.render_scale_for_dpi(), include_overflow=True
+            ),
+            str(tiff_path),
+        )
+        written = [pdf_path, tiff_path]
+        if PPTX_AVAILABLE:
+            pptx_path = folder / f"{stem}.pptx"
+            PPTXExporter().export(layout, str(pptx_path))
+            written.append(pptx_path)
+        return written
+
     def _on_export_pdf(self) -> None:
         if not self._check_export_ready():
             return
@@ -159,7 +208,7 @@ class FigureExportMixin:
         if self._layout_result is None or not self._layout_result.items:
             QMessageBox.warning(
                 self, "Nothing to Export",
-                "Complete Step 1: Choose Layout before exporting the Figure.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
         return True

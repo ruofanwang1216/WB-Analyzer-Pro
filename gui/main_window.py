@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from config.settings import (
     APP_NAME,
     COLOR_ACCENT,
+    COLOR_ACCENT_DARK,
     COLOR_ACCENT_LIGHT,
     COLOR_ACCENT_TEXT,
     COLOR_BORDER,
@@ -65,13 +66,14 @@ from gui.image_panel_widgets import (
 from gui.main_window_upload import UploadMixin
 from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
+from gui.main_window_export import ExportMixin
 
 log = get_logger(__name__)
 
 _MAX_IMAGE_PANELS = 4
 
 
-class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
+class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -214,6 +216,19 @@ class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
                 height: 11px;
                 margin-right: 8px;
             }}
+            QPushButton#export_btn {{
+                background-color: {COLOR_ACCENT};
+                border: 1px solid {COLOR_ACCENT};
+                border-radius: 15px; /* exact */
+                color: #FEFEFE;
+                padding: 0px 18px;
+                font-size: 13px;
+                font-weight: 600;
+            }}
+            QPushButton#export_btn:hover {{
+                background-color: {COLOR_ACCENT_DARK};
+                border-color: {COLOR_ACCENT_DARK};
+            }}
             QPushButton#tutorial_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
@@ -289,6 +304,18 @@ class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
         stretch.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         stretch.setStyleSheet("background: transparent;")
         tb.addWidget(stretch)
+
+        # One export for both workspaces: data, chart, figure, uncropped blots, methods.
+        self._export_btn = QPushButton("Export")
+        self._export_btn.setObjectName("export_btn")
+        self._export_btn.setFixedHeight(30)
+        self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._export_btn.setToolTip(
+            "Save everything for the paper into one folder: results workbook, chart, "
+            "blot figure, uncropped blots, methods text and the analysis record."
+        )
+        self._export_btn.clicked.connect(self._on_export_requested)
+        self._export_toolbar_action = tb.addWidget(self._export_btn)
 
         # Sun while dark (click for light), moon while light (click for dark).
         self._theme_toggle_btn = QToolButton()
@@ -427,10 +454,14 @@ class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
         files_actions = QHBoxLayout()
         files_actions.setContentsMargins(0, 0, 0, 0)
         files_actions.setSpacing(6)
-        self._export_all_tiffs_btn = QPushButton("Export All TIFFs")
+        self._export_all_tiffs_btn = QPushButton("Export Display TIFFs")
         self._export_all_tiffs_btn.setObjectName("export_all_tiffs_btn")
         self._export_all_tiffs_btn.setFixedHeight(24)
         self._export_all_tiffs_btn.setEnabled(False)
+        self._export_all_tiffs_btn.setToolTip(
+            "Copies of the converted images with the display contrast applied, for slides "
+            "and other programs. Not for quantification: the original files stay untouched."
+        )
         files_actions.addWidget(self._export_all_tiffs_btn, 1)
         self._files_card_layout.addLayout(files_actions)
         files_layout.addWidget(self._files_card, 1)
@@ -829,10 +860,21 @@ class MainWindow(QuantifyMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
         self._fit_workspace_tab_widths()
         self._refresh_empty_state_text()
         self._tutorial_btn.setText(tr("User Tutorial", language))
+        self._export_btn.setText(tr("Export", language))
+        self._export_btn.setToolTip(tr(
+            "Save everything for the paper into one folder: results workbook, chart, "
+            "blot figure, uncropped blots, methods text and the analysis record.",
+            language,
+        ))
         if self._video_tutorial_window is not None:
             self._video_tutorial_window.set_language(language)
         self._files_title.setText(tr("Uploaded Files", language))
-        self._export_all_tiffs_btn.setText(tr("Export All TIFFs", language))
+        self._export_all_tiffs_btn.setText(tr("Export Display TIFFs", language))
+        self._export_all_tiffs_btn.setToolTip(tr(
+            "Copies of the converted images with the display contrast applied, for slides "
+            "and other programs. Not for quantification: the original files stay untouched.",
+            language,
+        ))
         if self._embedded_column_table is None:
             self._figure_table_placeholder.setText(tr("Figure Generation table will appear here.", language))
             self._figure_preview_placeholder.setText(tr("Generated figure preview will appear here.", language))

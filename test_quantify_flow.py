@@ -24,7 +24,9 @@ CENTRES = [40.0, 64.0, 88.0, 112.0, 136.0, 160.0]
 AMPLITUDES = [20000.0, 24000.0, 28000.0, 32000.0, 36000.0, 40000.0]
 
 
-class QuantifyFlowTests(unittest.TestCase):
+class FlowCase(unittest.TestCase):
+    """A window with blots imported the way a user does (shared with other test modules)."""
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._app = QApplication.instance() or QApplication([])
@@ -87,6 +89,8 @@ class QuantifyFlowTests(unittest.TestCase):
     def _rows(self, window: MainWindow):
         return window._quant_session.rows()
 
+
+class QuantifyFlowTests(FlowCase):
     # ── Import ─────────────────────────────────────────────────────────────────
 
     def test_import_boxes_measures_and_plots_without_a_click(self) -> None:

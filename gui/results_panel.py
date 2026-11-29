@@ -247,8 +247,8 @@ class ResultsPanel(QWidget):
                 check = ""
                 if saturated:
                     check = tr(
-                        "Saturated: lane {lanes}", self._language,
-                        lanes=lane_ranges(saturated),
+                        "Saturated: lanes {lanes}" if len(saturated) > 1 else "Saturated: lane {lanes}",
+                        self._language, lanes=lane_ranges(saturated),
                     )
                 item = self._set_text(index, 4, check)
                 if saturated:
@@ -300,7 +300,12 @@ class ResultsPanel(QWidget):
     def _show_warnings(self) -> None:
         """One short caution line per kind of problem, under the list."""
         saturated = [
-            tr("{image} row {row} (lane {lanes})", self._language, **details)
+            tr(
+                "{image} row {row} (lanes {lanes})"
+                if any(mark in details["lanes"] for mark in "–,")
+                else "{image} row {row} (lane {lanes})",
+                self._language, **details,
+            )
             for code, details in self._warnings if code == "saturated"
         ]
         mismatched = [
