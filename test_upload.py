@@ -73,7 +73,7 @@ class UploadWorkflowTests(unittest.TestCase):
             Image.fromarray(np.zeros((4, 4), dtype=np.uint16)).save(uploaded)
 
             with patch.object(window._status_bar, "showMessage") as show_status, patch(
-                "gui.main_window.QMessageBox.information"
+                "gui.localization.QMessageBox.information"
             ) as information:
                 window._complete_upload(
                     results=[],

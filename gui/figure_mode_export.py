@@ -10,13 +10,13 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QLabel,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
 
 from core.export_engine import PPTX_AVAILABLE, PDFExporter, PPTXExporter, TIFFExporter
 from core.layout_engine import LayoutResult
+from gui.localization import MessageBox
 
 
 class FigureExportMixin:
@@ -112,9 +112,9 @@ class FigureExportMixin:
                 layout.canvas_height_pt,
                 path,
             )
-            QMessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
+            MessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
         except Exception as exc:
-            QMessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")
+            MessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")
 
     def _on_export_tiff(self) -> None:
         if not self._check_export_ready():
@@ -135,13 +135,13 @@ class FigureExportMixin:
                 include_overflow=True,
             )
             TIFFExporter().export_image(snapshot, path)
-            QMessageBox.information(self, "Export TIFF", f"Saved to:\n{path}")
+            MessageBox.information(self, "Export TIFF", f"Saved to:\n{path}")
         except Exception as exc:
-            QMessageBox.critical(self, "Export TIFF", f"Export failed:\n{exc}")
+            MessageBox.critical(self, "Export TIFF", f"Export failed:\n{exc}")
 
     def _on_export_pptx(self) -> None:
         if not PPTX_AVAILABLE:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "PPTX Unavailable",
                 "python-pptx is not installed.\n\nRun:  pip install python-pptx",
@@ -188,9 +188,9 @@ class FigureExportMixin:
                 return
             try:
                 PPTXExporter().export(layout, path)
-                QMessageBox.information(self, "Export PPTX", f"Saved to:\n{path}")
+                MessageBox.information(self, "Export PPTX", f"Saved to:\n{path}")
             except Exception as exc:
-                QMessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
+                MessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
         else:
             existing, _ = QFileDialog.getOpenFileName(
                 self, "Select Existing PPTX", str(Path.home()),
@@ -200,13 +200,13 @@ class FigureExportMixin:
                 return
             try:
                 PPTXExporter().export_append_slide(layout, existing)
-                QMessageBox.information(self, "Export PPTX", f"Slide appended to:\n{existing}")
+                MessageBox.information(self, "Export PPTX", f"Slide appended to:\n{existing}")
             except Exception as exc:
-                QMessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
+                MessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
 
     def _check_export_ready(self) -> bool:
         if self._layout_result is None or not self._layout_result.items:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self, "Nothing to Export",
                 "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )

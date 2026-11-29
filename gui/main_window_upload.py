@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSize, Qt, QThread
-from PySide6.QtWidgets import QFileDialog, QListWidgetItem, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QListWidgetItem
 
 from core.image_transform import (
     bake_display_into_uint16,
@@ -22,6 +22,7 @@ from gui.image_panel_widgets import _UploadedFileListRow
 from gui.workers import UploadConversionWorker
 from utils.i18n import tr
 from utils.logger import get_logger
+from gui.localization import MessageBox
 
 log = get_logger(__name__)
 
@@ -95,7 +96,10 @@ class UploadMixin:
             item.setSizeHint(QSize(0, 32))
             item.setToolTip(str(entry["source"]))
             self._files_list.addItem(item)
-            row = _UploadedFileListRow(source_key, name, str(entry["source"]))
+            row = _UploadedFileListRow(
+                source_key, name, str(entry["source"]),
+                remove_tip=tr("Remove {name} from Uploaded Files", self._language, name=name),
+            )
             row.open_requested.connect(self._open_uploaded_file_entry)
             row.remove_requested.connect(self._remove_uploaded_file_entry)
             self._files_list.setItemWidget(item, row)
@@ -108,7 +112,7 @@ class UploadMixin:
 
         display_tiff: Path | None = entry.get("display_tiff")
         if display_tiff is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No TIFF",
                 f"No TIFF was generated for {entry['source'].name}.",
@@ -140,7 +144,7 @@ class UploadMixin:
 
         loaded = self._loaded_slot_indices()
         if len(loaded) >= len(self._image_panels):
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Maximum Images Reached",
                 f"You can open a maximum of {len(self._image_panels)} images. Please remove one before adding another.",
@@ -174,7 +178,7 @@ class UploadMixin:
             return True
         except Exception as e:
             log.exception("Image load error for %s", image_path)
-            QMessageBox.critical(self, "Image Load Error", str(e))
+            MessageBox.critical(self, "Image Load Error", str(e))
             return False
 
     def _on_image_preview_ready_for_slot(self, slot_index: int, image_path: str) -> None:
@@ -231,7 +235,7 @@ class UploadMixin:
         self._refresh_image_panel_layout()
         self._status_bar.showMessage("Image load failed — see error dialog.")
         log.error("Image load error for %s: %s", image_path, message)
-        QMessageBox.critical(self, "Image Load Error", message)
+        MessageBox.critical(self, "Image Load Error", message)
 
     def _upload_files(self) -> None:
         if self._upload_thread is not None and self._upload_thread.isRunning():
@@ -279,7 +283,7 @@ class UploadMixin:
         unsupported = [p for p in selected_paths if p.suffix.lower() not in (doc_exts | tiff_exts)]
 
         if docs and self._direct_exporter is None:
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Conversion Error",
                 f"Image Lab document conversion is unavailable:\n\n{converter_error}",
@@ -370,14 +374,14 @@ class UploadMixin:
         except Exception as exc:
             log.exception("Upload post-processing failed")
             self._status_bar.showMessage("Upload post-processing failed — see error dialog.")
-            QMessageBox.critical(self, "Upload Error", str(exc))
+            MessageBox.critical(self, "Upload Error", str(exc))
 
     def _on_upload_conversion_error(self, message: str) -> None:
         pending = self._pending_upload
         self._pending_upload = None
         log.error("Upload conversion failed: %s", message)
         self._status_bar.showMessage("Upload failed — see error dialog.")
-        QMessageBox.critical(self, "Conversion Error", message)
+        MessageBox.critical(self, "Conversion Error", message)
         if pending is None or not pending["direct_tiffs"]:
             return
         # TIFFs picked in the same dialog need no conversion; a failed
@@ -392,7 +396,7 @@ class UploadMixin:
         except Exception as exc:
             log.exception("Upload post-processing failed")
             self._status_bar.showMessage("Upload post-processing failed — see error dialog.")
-            QMessageBox.critical(self, "Upload Error", str(exc))
+            MessageBox.critical(self, "Upload Error", str(exc))
 
     def _on_upload_thread_finished(self) -> None:
         self._act_open.setEnabled(True)
@@ -439,16 +443,17 @@ class UploadMixin:
         log.info("Uploaded Files list refreshed with %d item(s)", len(self._converted_documents))
 
         if failed_sources:
-            QMessageBox.warning(
+            failed = "\n".join(failed_sources)
+            MessageBox.warning(
                 self,
                 "Conversion Warning",
-                "Some files could not be converted:\n\n" + "\n".join(failed_sources),
+                f"Some files could not be converted:\n\n{failed}",
             )
         if unsupported:
             skipped = "\n".join(path.name for path in unsupported[:8])
             if len(unsupported) > 8:
                 skipped += f"\n... and {len(unsupported) - 8} more"
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Unsupported Files Skipped",
                 f"Only Image Lab documents and TIFF files are supported.\n\nSkipped:\n{skipped}",
@@ -500,7 +505,7 @@ class UploadMixin:
                     f"Upload complete. {len(deferred_tiffs)} TIFF(s) are ready in Uploaded Files, "
                     f"but all {len(self._image_panels)} image windows are full."
                 )
-                QMessageBox.information(
+                MessageBox.information(
                     self,
                     "Upload Complete — Image Windows Full",
                     f"The upload completed successfully, but all {len(self._image_panels)} image windows are already in use.\n\n"
@@ -580,7 +585,7 @@ class UploadMixin:
                 seen.add(key)
                 all_tiffs.append(Path(tiff_path))
         if not all_tiffs:
-            QMessageBox.information(self, "Export Display TIFFs", "No TIFF files to export.")
+            MessageBox.information(self, "Export Display TIFFs", "No TIFF files to export.")
             return
 
         dest_dir = QFileDialog.getExistingDirectory(
@@ -608,13 +613,13 @@ class UploadMixin:
                 copied += 1
         except OSError as exc:
             log.error("TIFF export failed after %d file(s): %s", copied, exc)
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Export Error",
                 f"Exported {copied} of {len(all_tiffs)} TIFF file(s) before an error occurred:\n\n{exc}",
             )
             return
-        QMessageBox.information(
+        MessageBox.information(
             self,
             "Export Complete",
             f"Exported {copied} TIFF file(s) to:\n{destination_root}",

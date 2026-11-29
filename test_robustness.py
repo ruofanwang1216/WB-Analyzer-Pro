@@ -82,7 +82,7 @@ class MainWindowRobustnessTests(unittest.TestCase):
             "unsupported": [],
         }
         with (
-            patch("gui.main_window.QMessageBox.critical"),
+            patch("gui.localization.QMessageBox.critical"),
             patch.object(window, "_complete_upload") as complete,
         ):
             window._on_upload_conversion_error("conversion failed")
@@ -108,12 +108,12 @@ class MainWindowRobustnessTests(unittest.TestCase):
             destination = Path(tmpdir) / "out"
             with (
                 patch(
-                    "gui.main_window.QFileDialog.getExistingDirectory",
+                    "gui.main_window_upload.QFileDialog.getExistingDirectory",
                     return_value=str(destination),
                 ),
                 patch.object(window._persistence, "remember_tiff_export_dir"),
-                patch("gui.main_window.QMessageBox.critical") as critical,
-                patch("gui.main_window.QMessageBox.information") as information,
+                patch("gui.localization.QMessageBox.critical") as critical,
+                patch("gui.localization.QMessageBox.information") as information,
             ):
                 window._export_all_tiffs()
 

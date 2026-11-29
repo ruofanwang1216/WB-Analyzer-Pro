@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import QMessageBox
 
 from core.auto_straighten import estimate_band_tilt, straightened_geometry
 from core.image_transform import (
@@ -16,6 +15,7 @@ from core.image_transform import (
     image_transform_to_dict,
 )
 from utils.logger import get_logger
+from gui.localization import MessageBox
 
 log = get_logger(__name__)
 
@@ -28,11 +28,11 @@ class ImageOperationsMixin:
 
     def _on_custom_rotate_requested(self) -> None:
         if self._active_slot_index is None or self._image_path is None:
-            QMessageBox.information(self, "Select Image", "Please select an image first.")
+            MessageBox.information(self, "Select Image", "Please select an image first.")
             return
 
         if not self.canvas.enter_rotation_mode():
-            QMessageBox.warning(self, "Rotation", "No image is loaded in the selected window.")
+            MessageBox.warning(self, "Rotation", "No image is loaded in the selected window.")
             return
 
         self.canvas.setFocus()
@@ -87,7 +87,7 @@ class ImageOperationsMixin:
 
     def _on_flip_image_requested(self, *, vertical: bool) -> None:
         if self._active_slot_index is None or self._image_path is None:
-            QMessageBox.information(self, "Select Image", "Please select an image first.")
+            MessageBox.information(self, "Select Image", "Please select an image first.")
             return
         if self.canvas.is_rotation_mode():
             self.canvas.cancel_rotation_mode()
@@ -105,7 +105,7 @@ class ImageOperationsMixin:
                 f"Image flipped {direction}. Use Rotate → Undo Image Operation to revert.",
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Image Flip Error", f"Failed to flip image:\n{exc}")
+            MessageBox.critical(self, "Image Flip Error", f"Failed to flip image:\n{exc}")
             log.error("Image flip failed: %s", exc)
 
     def _on_auto_straighten_requested(self) -> None:
@@ -115,7 +115,7 @@ class ImageOperationsMixin:
         quantification are never resampled.
         """
         if self._active_slot_index is None or self._image_path is None:
-            QMessageBox.information(self, "Select Image", "Please select an image first.")
+            MessageBox.information(self, "Select Image", "Please select an image first.")
             return
         raw_pixels = self.canvas.raw_pixels_for_estimation()
         if raw_pixels is None:
@@ -155,7 +155,7 @@ class ImageOperationsMixin:
                 f"Auto-straightened by {abs(correction):.1f}°. Use Rotate → Undo to revert.",
             )
         except Exception as exc:
-            QMessageBox.critical(
+            MessageBox.critical(
                 self, "Auto Straighten", f"Failed to straighten image:\n{exc}"
             )
             log.error("Auto-straighten failed for %s: %s", self._image_path, exc)
@@ -185,7 +185,7 @@ class ImageOperationsMixin:
             self.canvas.clear_roi()
         except Exception as exc:
             history.append(snapshot)
-            QMessageBox.critical(self, "Undo Image Operation", f"Failed to restore image:\n{exc}")
+            MessageBox.critical(self, "Undo Image Operation", f"Failed to restore image:\n{exc}")
             log.error("Image operation undo failed: %s", exc)
             return
 
@@ -199,17 +199,17 @@ class ImageOperationsMixin:
 
     def _on_rotate_requested(self) -> None:
         if self._active_slot_index is None or self._image_path is None:
-            QMessageBox.information(self, "Select Image", "Please select an image first.")
+            MessageBox.information(self, "Select Image", "Please select an image first.")
             return
         if not self.canvas.is_rotation_mode():
-            QMessageBox.information(self, "Custom Rotate", "Click Custom Rotate first.")
+            MessageBox.information(self, "Custom Rotate", "Click Custom Rotate first.")
             return
 
         angle_deg = self.canvas.get_rotation_angle()
         max_deskew_angle = 45.0
         if abs(angle_deg) > max_deskew_angle:
             clamped = max(-max_deskew_angle, min(max_deskew_angle, angle_deg))
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Rotation Angle Clamped",
                 f"The selected angle ({angle_deg:+.2f}°) is outside the deskew range.\n"
@@ -244,5 +244,5 @@ class ImageOperationsMixin:
                 f"Rotation applied ({angle_deg:+.2f}° reference). Use Rotate → Undo Image Operation to revert.",
             )
         except Exception as e:
-            QMessageBox.critical(self, "Rotation Error", f"Failed to rotate image:\n{e}")
+            MessageBox.critical(self, "Rotation Error", f"Failed to rotate image:\n{e}")
             log.error("Rotation failed for %s: %s", self._image_path, e)

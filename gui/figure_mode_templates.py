@@ -33,6 +33,7 @@ from gui.figure_mode_widgets import (
     _TemplatePreviewCanvas,
 )
 from utils.i18n import tr
+from gui.localization import MessageBox
 
 
 class TemplateLibraryMixin:
@@ -377,14 +378,11 @@ class TemplateLibraryMixin:
 
     def _on_delete_template(self, template_id: str) -> None:
         tmpl = TemplateEngine.get_template(template_id)
-        action = (
-            "Hide built-in Figure Template"
-            if TemplateEngine.is_builtin(template_id)
-            else "Delete Figure Template"
-        )
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self, "Delete Figure Template",
-            f'{action} "{tmpl.display_name}"?',
+            f'Hide built-in Figure Template "{tmpl.display_name}"?'
+            if TemplateEngine.is_builtin(template_id)
+            else f'Delete Figure Template "{tmpl.display_name}"?',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -416,7 +414,7 @@ class TemplateLibraryMixin:
         try:
             TemplateEngine.rename_user_template(template_id, name)
         except Exception as exc:
-            QMessageBox.critical(self, "Rename Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Rename Figure Template", f"Failed:\n{exc}")
             return
         self._populate_template_list()
         self._select_template_id(template_id)

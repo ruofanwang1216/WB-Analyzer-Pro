@@ -111,7 +111,7 @@ class CanvasToolbarMixin:
 
         reset_btn = QPushButton("Reset")
         reset_btn.setStyleSheet(_RIBBON_BTN_STYLE)
-        reset_btn.setToolTip("Clear only the WB Plot Figure Generation canvas and controls")
+        reset_btn.setToolTip("Clear the figure canvas and its controls")
         reset_btn.setFixedHeight(_RIBBON_H)
         reset_btn.clicked.connect(self._on_reset_figure_generation)
         row1.addWidget(reset_btn)

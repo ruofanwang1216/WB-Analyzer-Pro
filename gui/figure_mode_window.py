@@ -1,4 +1,4 @@
-"""gui/figure_mode_window.py — WB Plot Figure Generation main container.
+"""gui/figure_mode_window.py — Figure Layout workspace.
 
 This widget fills stack[1] of the MainWindow mode-switcher.  It is
 completely independent of the densitometry pipeline:
@@ -33,15 +33,14 @@ from typing import Callable
 
 from PySide6.QtCore import Qt, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
-    QAction, QKeySequence, QShortcut,
+    QKeySequence, QShortcut,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox,
-    QCheckBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QFileDialog,  # noqa: F401 - used by the mixins; kept importable from here
-    QInputDialog, QListWidget, QListWidgetItem,
-    QComboBox, QRadioButton, QScrollArea, QSizePolicy, QSplitter, QSpinBox, QDoubleSpinBox,
-    QToolButton, QToolTip, QVBoxLayout, QWidget,
+    QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QCheckBox,
+    QHBoxLayout, QLabel, QMessageBox, QPushButton, QInputDialog,
+    QListWidget, QListWidgetItem, QComboBox,
+    QScrollArea, QSizePolicy, QSplitter, QSpinBox, QToolButton, QToolTip, QVBoxLayout,
+    QWidget,
 )
 
 from config.paths import blot_files_dir
@@ -68,7 +67,7 @@ from gui.condition_template_dialog import (
     request_custom_lane_ranges,
 )
 from gui.figure_canvas import FigureCanvas
-from utils.i18n import LANG_EN, LANG_ZH_CN, tr, tr_display
+from utils.i18n import LANG_EN, LANG_ZH_CN, tr
 from gui.figure_mode_styles import (
     _APPLY_BTN_STYLE,
     _SECONDARY_EXPORT_BTN_STYLE,
@@ -84,6 +83,7 @@ from gui.figure_mode_templates import TemplateLibraryMixin
 from gui.figure_mode_toolbar import CanvasToolbarMixin
 from gui.figure_mode_structure import FigureStructureMixin
 from gui.figure_mode_export import FigureExportMixin
+from gui.localization import MessageBox, translate_widget_tree
 
 _FIXED_ROI_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 USER_BLOT_FILES_DIR: Path = blot_files_dir()
@@ -94,7 +94,7 @@ USER_BLOT_FILES_DIR: Path = blot_files_dir()
 # ── Main window widget ────────────────────────────────────────────────────────
 
 class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMixin, TemplateLibraryMixin, QWidget):
-    """Container for the WB Plot Figure Generation mode."""
+    """The Figure Layout workspace."""
 
 
     # The workflow panel needs enough room for the two-column detection and
@@ -175,7 +175,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         measured = self._measured_rows_provider() if self._measured_rows_provider else {}
         rows = list(measured.get("rows") or [])
         if not rows:
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 tr("Use Measured Bands", self._language),
                 tr(
@@ -313,35 +313,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._refresh_step_panel_texts()
 
     def _retranslate_widget_tree(self, root: QWidget) -> None:
-        """Translate an existing WB Figure widget tree in either direction."""
-        widgets = [root, *root.findChildren(QWidget)]
-        for widget in widgets:
-            if widget.windowTitle():
-                widget.setWindowTitle(tr_display(widget.windowTitle(), self._language))
-
-        for label in root.findChildren(QLabel):
-            label.setText(tr_display(label.text(), self._language))
-            label.setToolTip(tr_display(label.toolTip(), self._language))
-        for button_type in (QPushButton, QToolButton, QRadioButton, QCheckBox):
-            for button in root.findChildren(button_type):
-                button.setText(tr_display(button.text(), self._language))
-                button.setToolTip(tr_display(button.toolTip(), self._language))
-        for group_box in root.findChildren(QGroupBox):
-            group_box.setTitle(tr_display(group_box.title(), self._language))
-        for combo in root.findChildren(QComboBox):
-            for index in range(combo.count()):
-                combo.setItemText(
-                    index,
-                    tr_display(combo.itemText(index), self._language),
-                )
-            combo.setToolTip(tr_display(combo.toolTip(), self._language))
-        for spin_type in (QSpinBox, QDoubleSpinBox):
-            for spin in root.findChildren(spin_type):
-                spin.setSuffix(tr_display(spin.suffix(), self._language))
-                spin.setToolTip(tr_display(spin.toolTip(), self._language))
-        for action in root.findChildren(QAction):
-            action.setText(tr_display(action.text(), self._language))
-            action.setToolTip(tr_display(action.toolTip(), self._language))
+        """Translate an existing widget tree in either direction."""
+        translate_widget_tree(root, self._language)
 
     def _localized_template_name(self, name: str, _is_user_template: bool) -> str:
         if self._language != "zh_CN":
@@ -778,7 +751,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         """Open the condition-template workflow and apply its model result."""
         targets = self._current_condition_targets()
         if not targets:
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Create Blot Condition Template",
                 "No Western panel with detected lanes is available.",
@@ -1145,7 +1118,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Rename Blot File",
                 f"Failed to read the Blot File:\n{exc}",
@@ -1179,7 +1152,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             os.replace(staged_path, path)
         except Exception as exc:
             staged_path.unlink(missing_ok=True)
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Rename Blot File",
                 f"Failed to rename the Blot File:\n{exc}",
@@ -1206,7 +1179,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             name = str(data.get("name") or blot_file_id)
         except Exception:
             pass
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self,
             "Delete Blot File",
             f'Delete Blot File "{name}"?',
@@ -1226,12 +1199,12 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_open_blot_file(self) -> None:
         blot_file_id = self._current_blot_file_selection()
         if not blot_file_id:
-            QMessageBox.warning(self, "Open Blot File", "Select a saved Blot File first.")
+            MessageBox.warning(self, "Open Blot File", "Select a saved Blot File first.")
             return
         try:
             self._load_blot_file(blot_file_id)
         except Exception as exc:
-            QMessageBox.critical(self, "Open Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Open Blot File", f"Failed:\n{exc}")
 
     def _load_blot_file(self, blot_file_id: str) -> None:
         path = self._blot_file_path(blot_file_id)
@@ -1417,7 +1390,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             refs = self._canvas.selected_blot_refs()
             ref = refs[0] if refs else None
         if ref is None or ref.panel_idx is None or ref.slot_idx is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Target",
                 "Select a Blot Frame in the preview before pressing Enter/Return.",
@@ -1441,7 +1414,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             refs = self._canvas.selected_blot_refs()
             ref = refs[0] if refs else None
         if ref is None or ref.panel_idx is None or ref.slot_idx is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Target",
                 "Select a Blot Frame in the preview before pressing Enter/Return.",
@@ -1449,10 +1422,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return None
         slot = self._get_slot(ref.panel_idx, ref.slot_idx)
         if slot is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Blot Frame",
-                "Complete Step 1: Choose Layout, then select a Blot Frame.",
+                "Build the figure first, then select a Blot Frame.",
             )
             return None
         return [], ref, max(1, int(slot.lane_count))
@@ -1463,7 +1436,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return False
         floating_blots, ref, expected_lane_count = target
         if self._auto_fit_detection_handler is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Band Auto-Fit",
                 "The active WB image detector is not connected.",
@@ -1476,7 +1449,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         error = source.get("error")
         if error:
-            QMessageBox.warning(self, "Band Auto-Fit", str(error))
+            MessageBox.warning(self, "Band Auto-Fit", str(error))
             return False
 
         image_path = str(source.get("image_path", ""))
@@ -1493,11 +1466,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             detail = ""
             if isinstance(metadata, dict):
                 detail = str(metadata.get("message") or metadata.get("failure_stage") or "")
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Nothing Detected",
-                "No usable lanes or bands were found inside the rough ROI."
-                + (f"\n\n{detail}" if detail else ""),
+                f"No bands were found inside the box.\n\n{detail}" if detail
+                else "No bands were found inside the box.",
             )
             return False
 
@@ -1521,7 +1494,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 expected_lane_count=expected_lane_count,
             )
         except (TypeError, ValueError) as exc:
-            QMessageBox.warning(self, "Band Auto-Fit", str(exc))
+            MessageBox.warning(self, "Band Auto-Fit", str(exc))
             return False
 
         crop = result.crop_box
@@ -1532,7 +1505,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         reused_review = bool(source.get("reused")) and self._auto_fit_review_pending
         if result.low_confidence and not reused_review:
             self._auto_fit_review_pending = True
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Low-confidence detection",
                 "Detection confidence is low. Review or resize the orange band boxes, "
@@ -1594,7 +1567,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         self._auto_fit_review_pending = False
         if result.margin_clipped:
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Band Auto-Fit",
                 "The Blot Frame was filled successfully. Part of the requested margin "
@@ -1692,19 +1665,19 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self,
     ) -> tuple[str, dict[str, float], dict | None, dict | None] | None:
         if self._active_image_provider is None:
-            QMessageBox.warning(self, "No Active Image", "The main WB image viewer is not connected.")
+            MessageBox.warning(self, "No Active Image", "The main WB image viewer is not connected.")
             return None
 
         source = self._active_image_provider()
         error = source.get("error")
         if error:
-            QMessageBox.warning(self, "No Active ROI", str(error))
+            MessageBox.warning(self, "No Active ROI", str(error))
             return None
 
         image_path = str(source.get("image_path", ""))
         roi = source.get("roi")
         if not image_path or roi is None:
-            QMessageBox.warning(self, "No Active ROI", "Draw a lane ROI on the active WB image first.")
+            MessageBox.warning(self, "No Active ROI", "Draw a box on the blot image first.")
             return None
 
         image_transform = source.get("image_transform")
@@ -1744,10 +1717,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_use_active_image_roi(self, pi: int, si: int) -> bool:
         slot = self._get_slot(pi, si)
         if slot is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Blot Frame",
-                "Complete Step 1: Choose Layout, then select a Blot Frame.",
+                "Build the figure first, then select a Blot Frame.",
             )
             return False
         payload = self._active_image_roi_payload()
@@ -1847,9 +1820,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _on_save_template(self) -> bool:
         if self._project is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self, "No Figure",
-                "Complete Step 1: Choose Layout before saving a Figure Template.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
         active_template_id = self._active_template_id
@@ -1912,13 +1885,13 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 text_style_overrides=self._text_style_overrides,
             )
             self._populate_template_list()
-            QMessageBox.information(
+            MessageBox.information(
                 self, "Figure Template Saved",
                 f'Figure Template \u201c{name}\u201d was added to Saved Templates.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
             return False
 
     def _save_to_current_template(self, template_id: str) -> bool:
@@ -1935,21 +1908,21 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             )
             self._populate_template_list()
             self._select_template_id(template_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self, "Figure Template Saved",
                 f'Figure Template \u201c{tmpl.display_name}\u201d updated.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
             return False
 
     def _on_save_blot_file(self) -> bool:
         if self._project is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Figure",
-                "Complete Step 1: Choose Layout before saving a Blot File.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
 
@@ -2010,14 +1983,14 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._active_blot_file_id = blot_file_id
             self._populate_blot_file_list()
             self._select_blot_file_id(blot_file_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Blot File Saved",
                 f'Blot file "{name}" saved and added to the Saved Blot Files section.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
             return False
 
     def _save_to_current_blot_file(self, blot_file_id: str) -> bool:
@@ -2028,14 +2001,14 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._write_blot_file(blot_file_id, name, created=str(data.get("created", time.strftime("%Y-%m-%d"))))
             self._populate_blot_file_list()
             self._select_blot_file_id(blot_file_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Blot File Saved",
                 f'Blot file "{name}" updated.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
             return False
 
     def _write_blot_file(

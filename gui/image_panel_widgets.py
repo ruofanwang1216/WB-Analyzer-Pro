@@ -433,7 +433,9 @@ class _UploadedFileListRow(QWidget):
     open_requested = Signal(str)
     remove_requested = Signal(str)
 
-    def __init__(self, source_key: str, name: str, tooltip: str, parent=None) -> None:
+    def __init__(
+        self, source_key: str, name: str, tooltip: str, parent=None, *, remove_tip: str = "",
+    ) -> None:
         super().__init__(parent)
         self._source_key = source_key
         self.setToolTip(tooltip)
@@ -473,7 +475,7 @@ class _UploadedFileListRow(QWidget):
 
         remove_btn = QPushButton("×")
         remove_btn.setObjectName("uploaded_file_remove_btn")
-        remove_btn.setToolTip(f"Remove {name} from Uploaded Files")
+        remove_btn.setToolTip(remove_tip or f"Remove {name} from Uploaded Files")
         remove_btn.clicked.connect(lambda _=False: self.remove_requested.emit(self._source_key))
         row.addWidget(remove_btn)
 

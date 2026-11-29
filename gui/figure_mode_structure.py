@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 from core.figure_project import BlotSlot, ConditionTable, Panel
 from core.layout_engine import LayoutResult, pt_to_scene
 from core.template_engine import TemplateEngine
+from gui.localization import MessageBox
 
 
 class FigureStructureMixin:
@@ -19,7 +20,7 @@ class FigureStructureMixin:
     def _confirm_save_current_template_before_apply(self) -> bool:
         if self._project is None or self._layout_result is None:
             return True
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self,
             "Save Current Figure Template?",
             "Do you want to save the current Figure Template before applying a new layout?",
@@ -50,7 +51,7 @@ class FigureStructureMixin:
                 project, overlay_data = TemplateEngine.restore_user_project(tid)
                 format_state = TemplateEngine.restore_user_template_format_state(tid)
             except Exception as exc:
-                QMessageBox.critical(
+                MessageBox.critical(
                     self,
                     "Load Figure Template",
                     f"Failed to load the Figure Template:\n{exc}",

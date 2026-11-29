@@ -210,7 +210,7 @@ class ExportPackageTests(FlowCase):
         window = self._open()
         with (
             patch("gui.main_window_export.QFileDialog.getExistingDirectory") as chooser,
-            patch("gui.main_window_export.QMessageBox.information") as information,
+            patch("gui.localization.QMessageBox.information") as information,
         ):
             window._on_export_requested()
 

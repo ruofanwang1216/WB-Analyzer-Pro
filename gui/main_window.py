@@ -17,8 +17,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QStackedWidget,
-    QToolBar, QMessageBox,
-    QFileDialog,  # noqa: F401 - used by the mixins; kept importable from here
+    QToolBar,
     QHBoxLayout, QToolButton, QPushButton, QFrame, QSizePolicy, QLabel, QListWidget, QGridLayout, QComboBox,
     QSpacerItem,
 )
@@ -67,6 +66,7 @@ from gui.main_window_upload import UploadMixin
 from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
+from gui.localization import MessageBox, set_dialog_language
 
 log = get_logger(__name__)
 
@@ -611,7 +611,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._wb_plot_workspace_layout = QVBoxLayout(self._wb_plot_workspace_host)
         self._wb_plot_workspace_layout.setContentsMargins(0, 0, 0, 0)
         self._wb_plot_workspace_layout.setSpacing(0)
-        self._wb_plot_placeholder = QLabel("WB Plot Figure Generation will appear here.")
+        self._wb_plot_placeholder = QLabel("The figure appears here.")
         self._wb_plot_placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;")
         self._wb_plot_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._wb_plot_workspace_layout.addWidget(self._wb_plot_placeholder)
@@ -842,6 +842,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if language not in {LANG_EN, LANG_ZH_CN}:
             language = LANG_EN
         self._language = language
+        set_dialog_language(language)
         combo_index = self._language_combo.findData(language)
         if combo_index >= 0 and self._language_combo.currentIndex() != combo_index:
             self._language_combo.blockSignals(True)
@@ -860,6 +861,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._fit_workspace_tab_widths()
         self._refresh_empty_state_text()
         self._tutorial_btn.setText(tr("User Tutorial", language))
+        self._refresh_uploaded_files_list()
         self._export_btn.setText(tr("Export", language))
         self._export_btn.setToolTip(tr(
             "Save everything for the paper into one folder: results workbook, chart, "
@@ -878,7 +880,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if self._embedded_column_table is None:
             self._figure_table_placeholder.setText(tr("Figure Generation table will appear here.", language))
             self._figure_preview_placeholder.setText(tr("Generated figure preview will appear here.", language))
-        self._wb_plot_placeholder.setText(tr("WB Plot Figure Generation will appear here.", language))
+        self._wb_plot_placeholder.setText(tr("The figure appears here.", language))
         self._refresh_language_targets(language)
 
         self._files_toggle_btn.setToolTip(tr(
@@ -1006,7 +1008,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         """Open the bundled example blots in the Quantify workspace."""
         paths = self._example_blot_paths()
         if any(not path.is_file() for path in paths):
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 tr("Example Blot Missing", self._language),
                 tr(
@@ -1022,7 +1024,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         }
         new_paths = [path for path in paths if str(path.resolve()) not in loaded_paths]
         if len(new_paths) > self._available_image_slot_count():
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 tr("Not Enough Free Image Windows", self._language),
                 tr(
@@ -1545,7 +1547,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             if len(loaded) == 1:
                 self._set_active_slot(loaded[0])
             else:
-                QMessageBox.information(self, "Select Image", "Please select an image first.")
+                MessageBox.information(self, "Select Image", "Please select an image first.")
                 return
         self.canvas.reset_zoom()
 
@@ -1567,7 +1569,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             if len(loaded) == 1:
                 self._set_active_slot(loaded[0])
             else:
-                QMessageBox.information(self, "Select Image", "Please select an image first.")
+                MessageBox.information(self, "Select Image", "Please select an image first.")
                 return
         self.canvas.zoom_in()
 
@@ -1589,7 +1591,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             if len(loaded) == 1:
                 self._set_active_slot(loaded[0])
             else:
-                QMessageBox.information(self, "Select Image", "Please select an image first.")
+                MessageBox.information(self, "Select Image", "Please select an image first.")
                 return
         self.canvas.zoom_out()
 
@@ -1611,9 +1613,9 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if canvas is None:
             loaded = self._loaded_slot_indices()
             if loaded:
-                QMessageBox.information(self, "Select Image", "Please select one image panel first.")
+                MessageBox.information(self, "Select Image", "Please select one image panel first.")
             else:
-                QMessageBox.information(self, "No Image", "Upload files first.")
+                MessageBox.information(self, "No Image", "Upload files first.")
             return
 
         if self._image_transform_dialog is None:
@@ -1759,7 +1761,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             return {"error": "Upload or select a WB image first."}
         roi = self.canvas.get_roi()
         if roi is None:
-            return {"error": "Draw a lane ROI on the active WB image first."}
+            return {"error": "Draw a box on the blot image first."}
         return {
             "image_path": self._image_path,
             "roi": QRectF(roi),
@@ -2158,7 +2160,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
     def closeEvent(self, event: QCloseEvent) -> None:  # type: ignore[override]
         if self._upload_thread is not None and self._upload_thread.isRunning():
             self._status_bar.showMessage("Upload is still finishing — close the app after it completes.")
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Upload in Progress",
                 "An upload is still being converted. Please wait for it to finish before closing the app.",

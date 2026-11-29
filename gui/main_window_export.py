@@ -25,6 +25,7 @@ from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROL
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import tr
 from utils.logger import get_logger
+from gui.localization import MessageBox
 
 log = get_logger(__name__)
 
@@ -362,7 +363,7 @@ class ExportMixin:
                 action()
             except Exception as exc:  # one failed part must not lose the others
                 log.error("Export of %s failed: %s", what, exc)
-                skipped.append(tr("{what}: {error}", language, what=what, error=str(exc)))
+                skipped.append(f"{what}: {exc}")
 
         table = self._embedded_column_table
         if table is not None and (table.has_data() or self._quant_session.has_rows()):
@@ -422,7 +423,7 @@ class ExportMixin:
     def _on_export_requested(self) -> None:
         language = self._language
         if not self._has_something_to_export():
-            QMessageBox.information(
+            MessageBox.information(
                 self, tr("Export", language),
                 tr("There is nothing to export yet. Import a blot image first.", language),
             )
@@ -436,7 +437,7 @@ class ExportMixin:
         try:
             folder, written, skipped = self.export_package(Path(chosen))
         except OSError as exc:
-            QMessageBox.critical(
+            MessageBox.critical(
                 self, tr("Export", language),
                 tr("The export folder could not be created:\n{error}", language, error=str(exc)),
             )

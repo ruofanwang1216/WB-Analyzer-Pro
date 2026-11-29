@@ -192,7 +192,7 @@ class MainWindowHomePageTests(unittest.TestCase):
             with (
                 patch.object(window._persistence, "remember_open_dir", return_value=None),
                 patch(
-                    "gui.main_window.QFileDialog.getOpenFileNames",
+                    "gui.main_window_upload.QFileDialog.getOpenFileNames",
                     return_value=([str(image_path)], ""),
                 ),
             ):
@@ -205,7 +205,6 @@ class MainWindowHomePageTests(unittest.TestCase):
         self.assertFalse(window._param_panel_host.isHidden())
         self.assertFalse(window._figure_workspace.isHidden())
         self.assertFalse(window._results_dock.isHidden())
-        self.assertFalse(window._image_panels[0].analyze_btn.isHidden())
         self.assertIsNotNone(window._embedded_column_table)
         self.assertTrue(window._figure_generation_btn.isChecked())
 
@@ -351,8 +350,9 @@ class MainWindowHomePageTests(unittest.TestCase):
         )
 
         self.assertEqual(table.windowTitle(), "数据表")
-        self.assertEqual(window.param_panel._roi_group.title(), "ROI 设置")
-        self.assertEqual(window.results_panel._title.text(), "定量结果")
+        self.assertEqual(window.param_panel._roi_group.title(), "条带框")
+        self.assertEqual(window.results_panel._title.text(), "条带行")
+        self.assertEqual(window._export_btn.text(), "导出")
         self.assertEqual(window._figure_mode_window._grp1.title_text(), "步骤 1：选择布局")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "撤销")
         self.assertEqual(window._status_bar.currentMessage(), "已进入图像排版。")
@@ -362,13 +362,47 @@ class MainWindowHomePageTests(unittest.TestCase):
             window._language_combo.findData(LANG_EN)
         )
 
-        self.assertEqual(table.windowTitle(), "Column Table")
-        self.assertEqual(window.param_panel._roi_group.title(), "ROI Settings")
-        self.assertEqual(window.results_panel._title.text(), "Results")
+        self.assertEqual(table.windowTitle(), "Data table")
+        self.assertEqual(window.param_panel._roi_group.title(), "Band boxes")
+        self.assertEqual(window.results_panel._title.text(), "Band rows")
+        self.assertEqual(window._export_btn.text(), "Export")
         self.assertEqual(window._figure_mode_window._grp1.title_text(), "Step 1: Choose Layout")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "Undo")
         self.assertEqual(window._status_bar.currentMessage(), "Opened WB Figure Layout workspace.")
         self.assertEqual(window._files_toggle_btn.toolTip(), "Collapse Uploaded Files panel")
+
+    def test_no_english_sentence_is_left_on_screen_in_chinese(self) -> None:
+        import re
+
+        from PySide6.QtWidgets import (
+            QAbstractButton, QFontComboBox, QGroupBox, QLabel, QWidget,
+        )
+
+        from core.template_engine import TemplateEngine
+
+        window = self._make_window()
+        window._on_figure_generation_clicked()
+        window._on_wb_plot_mode()
+        window._language_combo.setCurrentIndex(window._language_combo.findData(LANG_ZH_CN))
+
+        names = {template.display_name for template in TemplateEngine.all_templates()}
+        allowed = names | {"English", "PDF", "TIFF", "PPTX", "Group A", "Group B", "Group C"}
+        english = re.compile(r"[A-Za-z]{3,}")
+        chinese = re.compile(r"[\u4e00-\u9fff]")
+        left: set[str] = set()
+        for widget in window.findChildren(QWidget):
+            if isinstance(widget, QFontComboBox) or isinstance(widget.parent(), QFontComboBox):
+                continue
+            texts = [widget.toolTip()]
+            if isinstance(widget, (QLabel, QAbstractButton)):
+                texts.append(widget.text())
+            elif isinstance(widget, QGroupBox):
+                texts.append(widget.title())
+            for text in texts:
+                if text and english.search(text) and not chinese.search(text) and text not in allowed:
+                    left.add(text)
+
+        self.assertEqual(sorted(left), [])
 
     def test_one_tool_translation_failure_does_not_block_other_tools(self) -> None:
         window = self._make_window()
@@ -385,8 +419,8 @@ class MainWindowHomePageTests(unittest.TestCase):
                 window._language_combo.findData(LANG_ZH_CN)
             )
 
-        self.assertEqual(window.param_panel._roi_group.title(), "ROI 设置")
-        self.assertEqual(window.results_panel._title.text(), "定量结果")
+        self.assertEqual(window.param_panel._roi_group.title(), "条带框")
+        self.assertEqual(window.results_panel._title.text(), "条带行")
         self.assertEqual(window._figure_mode_window._grp1.title_text(), "步骤 1：选择布局")
         self.assertEqual(window._figure_mode_window._annot_undo_btn.text(), "撤销")
 

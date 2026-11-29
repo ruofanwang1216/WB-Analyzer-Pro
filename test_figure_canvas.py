@@ -1763,9 +1763,8 @@ class FigureModeStructureTests(unittest.TestCase):
             window._on_apply_template()
             chosen_path = f"{tmp}/exported_figure"
             with (
-                patch.object(
-                    figure_mode_module.QFileDialog,
-                    "getSaveFileName",
+                patch(
+                    "gui.figure_mode_export.QFileDialog.getSaveFileName",
                     return_value=(chosen_path, "TIFF Image (*.tif *.tiff)"),
                 ),
                 patch.object(figure_mode_module.QMessageBox, "information"),

@@ -18,14 +18,14 @@ class ChineseLocalizationTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     def test_western_blot_terms_use_academic_chinese(self) -> None:
-        self.assertEqual(tr("Densitometry Figure Generation", LANG_ZH_CN), "灰度定量图生成")
-        self.assertEqual(tr("Densitometry", LANG_ZH_CN), "定量分析")
-        self.assertEqual(tr("Data Graphs", LANG_ZH_CN), "数据图表")
-        self.assertEqual(tr("WB Figure Layout", LANG_ZH_CN), "WB Figure 排版")
+        self.assertEqual(tr("① Quantify & Plot", LANG_ZH_CN), "① 定量与作图")
+        self.assertEqual(tr("② Figure Layout", LANG_ZH_CN), "② 图像排版")
         self.assertEqual(tr("Import Images", LANG_ZH_CN), "导入图像")
-        self.assertEqual(tr("Lane Settings", LANG_ZH_CN), "泳道设置")
-        self.assertEqual(tr("Band", LANG_ZH_CN), "条带")
-        self.assertEqual(tr("ROI Settings", LANG_EN), "ROI Settings")
+        self.assertEqual(tr("Target", LANG_ZH_CN), "目的蛋白")
+        self.assertEqual(tr("Loading", LANG_ZH_CN), "内参")
+        self.assertEqual(tr("Bands", LANG_ZH_CN), "条带")
+        self.assertEqual(tr("Net volume", LANG_ZH_CN), "净体积")
+        self.assertEqual(tr("Band boxes", LANG_EN), "Band boxes")
 
     def test_core_panels_refresh_in_place(self) -> None:
         params = ParamPanel()
@@ -36,9 +36,11 @@ class ChineseLocalizationTests(unittest.TestCase):
         results.set_language(LANG_ZH_CN)
         dialog.set_language(LANG_ZH_CN)
 
-        self.assertEqual(params._roi_group.title(), "ROI 设置")
-        self.assertEqual(params._lane_section_label.text(), "泳道设置")
-        self.assertEqual(results._title.text(), "定量结果")
+        self.assertEqual(params._roi_group.title(), "条带框")
+        self.assertEqual(params._auto_lane_btn.text(), "重新识别")
+        self.assertEqual(params._clear_boxes_btn.text(), "清除条带框")
+        self.assertEqual(results._title.text(), "条带行")
+        self.assertEqual(results._details_btn.text(), "明细")
         self.assertEqual(dialog.windowTitle(), "图像显示调整")
         self.assertFalse(hasattr(dialog, "_note"))
         self.assertEqual(dialog._low_slider.minimum(), MIN_TONE_VALUE)
@@ -64,7 +66,7 @@ class ChineseLocalizationTests(unittest.TestCase):
         ]
         self.assertEqual(
             step1_buttons,
-            ["新建印迹图框", "添加条件", "已保存模板", "+ 图框", "已保存印迹图"],
+            ["使用已测量的条带", "新建印迹图框", "添加条件", "已保存模板", "+ 图框", "已保存印迹图"],
         )
 
         workspace.set_language(LANG_EN)

@@ -58,34 +58,9 @@ from config.settings import (
 )
 from gui import theming
 from core.quant_session import METRIC_NET, METRIC_RAW
-from utils.i18n import LANG_EN, LANG_ZH_CN, tr, tr_display
+from utils.i18n import LANG_EN, LANG_ZH_CN, tr
+from gui.localization import MessageBox, translate_widget_tree
 
-
-def _translate_widget_tree(root: QWidget, language: str) -> None:
-    """Translate static controls in a figure-generation widget tree.
-
-    Combobox display labels are intentionally left alone: several use their
-    visible English value as an internal style key.
-    """
-    for label in root.findChildren(QLabel):
-        label.setText(tr_display(label.text(), language))
-        label.setToolTip(tr_display(label.toolTip(), language))
-    for button in root.findChildren(QPushButton):
-        button.setText(tr_display(button.text(), language))
-        button.setToolTip(tr_display(button.toolTip(), language))
-    for checkbox in root.findChildren(QCheckBox):
-        checkbox.setText(tr_display(checkbox.text(), language))
-        checkbox.setToolTip(tr_display(checkbox.toolTip(), language))
-    for list_widget in root.findChildren(QListWidget):
-        for index in range(list_widget.count()):
-            item = list_widget.item(index)
-            item.setText(tr_display(item.text(), language))
-    for spin in root.findChildren(QSpinBox):
-        spin.setPrefix(tr_display(spin.prefix(), language))
-        spin.setSuffix(tr_display(spin.suffix(), language))
-    for spin in root.findChildren(QDoubleSpinBox):
-        spin.setPrefix(tr_display(spin.prefix(), language))
-        spin.setSuffix(tr_display(spin.suffix(), language))
 
 class _DSpin(QDoubleSpinBox):
     """QDoubleSpinBox that selects all text on click for easy replacement."""
@@ -301,7 +276,7 @@ class FigureControlDialog(QDialog):
     def set_language(self, language: str) -> None:
         self._language = language
         self.setWindowTitle(tr("Figure Modification Panel", language))
-        _translate_widget_tree(self, language)
+        translate_widget_tree(self, language, combo_items=False)
 
     def _build_ui(self, initial_section: str) -> None:
         root = QHBoxLayout(self)
@@ -1732,19 +1707,19 @@ class ColumnTableWindow(QMainWindow):
         self._auto_figure_timer.setSingleShot(True)
         self._auto_figure_timer.setInterval(250)
         self._auto_figure_timer.timeout.connect(self.auto_generate_figure)
-        self.setWindowTitle("Column Table")
+        self.setWindowTitle("Data table")
         self.resize(840, 520)
         self._build_ui()
 
     def set_language(self, language: str) -> None:
         """Update visible table terminology while retaining the underlying data."""
         self._language = language
-        self.setWindowTitle(tr("Column Table", language))
+        self.setWindowTitle(tr("Data table", language))
         root = self._content_widget or self.centralWidget()
         if root is not None:
-            _translate_widget_tree(root, language)
+            translate_widget_tree(root, language, combo_items=False)
         if self._figure_preview_host is not None:
-            _translate_widget_tree(self._figure_preview_host, language)
+            translate_widget_tree(self._figure_preview_host, language, combo_items=False)
         self._refresh_table_language()
         if self._figure_control_dialog is not None:
             self._figure_control_dialog.set_language(language)
@@ -2402,7 +2377,7 @@ class ColumnTableWindow(QMainWindow):
     def _on_reset_table_clicked(self) -> None:
         """Empty the table (after asking, since it cannot be undone)."""
         if self._table_has_data():
-            answer = QMessageBox.question(
+            answer = MessageBox.question(
                 self,
                 tr("Clear table", self._language),
                 tr("Clear every value in the data table?", self._language),
@@ -2963,7 +2938,7 @@ class ColumnTableWindow(QMainWindow):
             baseline_mean=baseline_mean,
         )
         self._replace_host_widget(self._figure_preview_host, preview)
-        _translate_widget_tree(preview, self._language)
+        translate_widget_tree(preview, self._language, combo_items=False)
         # Geometry is only reliable after the new preview has entered the
         # layout, so fit on the next event-loop turn.
         QTimer.singleShot(0, self.fit_figure_preview)
