@@ -1,0 +1,146 @@
+"""Band rows of a session: roles, replicate numbers, the data table and cautions."""
+from __future__ import annotations
+
+import unittest
+
+from core.quant_session import (
+    METRIC_RAW, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession, lane_ranges,
+)
+
+
+def _row(values: list[float], *, raw_extra: float = 100.0, saturated: dict[int, int] | None = None) -> list[dict]:
+    saturated = saturated or {}
+    return [
+        {
+            "lane": lane,
+            "Area": 50,
+            "Mean": (value + raw_extra) / 50,
+            "IntDen": value + raw_extra,
+            "Net IntDen": value,
+            "Background": raw_extra / 50,
+            "Saturated": saturated.get(lane, 0),
+            "box_x": 10 * lane, "box_y": 5, "box_width": 10, "box_height": 5,
+        }
+        for lane, value in enumerate(values, start=1)
+    ]
+
+
+class QuantSessionTests(unittest.TestCase):
+    def test_two_rows_on_one_blot_are_target_then_loading(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
+
+        rows = session.rows()
+
+        self.assertEqual([(r.role, r.replicate) for r in rows], [(ROLE_TARGET, 1), (ROLE_LOADING, 1)])
+        self.assertEqual(session.table(), {
+            "lanes": 3, "replicates": 1,
+            "target": [[10.0, 20.0, 30.0]], "loading": [[5.0, 5.0, 5.0]],
+        })
+
+    def test_target_image_followed_by_loading_image_pairs_up(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("target.tif", "target.tif", [_row([10, 20])], order=0)
+        session.set_image_rows("loading.tif", "loading.tif", [_row([4, 4])], order=1)
+        session.set_image_rows("target2.tif", "target2.tif", [_row([12, 22])], order=2)
+        session.set_image_rows("loading2.tif", "loading2.tif", [_row([4, 5])], order=3)
+
+        table = session.table()
+
+        self.assertEqual(table["replicates"], 2)
+        self.assertEqual(table["target"], [[10.0, 20.0], [12.0, 22.0]])
+        self.assertEqual(table["loading"], [[4.0, 4.0], [4.0, 5.0]])
+
+    def test_chosen_role_wins_and_later_rows_follow_from_it(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([1, 1]), _row([2, 2]), _row([3, 3])])
+        session.set_role("a.tif", 1, ROLE_IGNORE)
+
+        rows = session.rows()
+
+        self.assertEqual(
+            [(r.role, r.replicate) for r in rows],
+            [(ROLE_IGNORE, None), (ROLE_TARGET, 1), (ROLE_LOADING, 1)],
+        )
+        self.assertEqual(session.table()["target"], [[2.0, 2.0]])
+        with self.assertRaises(ValueError):
+            session.set_role("a.tif", 1, "something else")
+
+    def test_missing_partner_leaves_that_table_row_empty(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([1, 2, 3])])
+
+        table = session.table()
+
+        self.assertEqual(table["target"], [[1.0, 2.0, 3.0]])
+        self.assertEqual(table["loading"], [None])
+
+    def test_net_volume_is_the_default_and_raw_is_a_choice(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100)])
+
+        self.assertEqual(session.table()["target"], [[10.0, 20.0]])
+        session.metric = METRIC_RAW
+        self.assertEqual(session.table()["target"], [[110.0, 120.0]])
+
+    def test_deleted_box_leaves_a_gap_instead_of_shifting_lanes(self) -> None:
+        session = QuantSession()
+        row = [m for m in _row([10, 20, 30]) if m["lane"] != 2]
+        session.set_image_rows("a.tif", "a.tif", [row])
+
+        self.assertEqual(session.table()["target"], [[10.0, None, 30.0]])
+
+    def test_saturated_lanes_and_lane_mismatch_are_reported(self) -> None:
+        session = QuantSession()
+        session.set_image_rows(
+            "a.tif", "blot A", [_row([1, 2, 3, 4], saturated={2: 7, 3: 1, 4: 2}), _row([5, 5, 5])]
+        )
+
+        warnings = session.warnings()
+
+        self.assertIn(("saturated", {"image": "blot A", "row": 1, "lanes": "2–4"}), warnings)
+        self.assertIn(("lane_mismatch", {"replicate": 1}), warnings)
+        session.set_role("a.tif", 1, ROLE_IGNORE)
+        self.assertFalse([w for w in session.warnings() if w[0] == "saturated"])
+
+    def test_records_trace_every_box_back_to_its_image(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("/x/a.tif", "a.tif", [_row([10, 20]), _row([5, 6])])
+        session.set_name("/x/a.tif", 1, " pERK ")
+
+        records = session.records()
+
+        self.assertEqual(len(records), 4)
+        first = records[0]
+        self.assertEqual(first["Image"], "a.tif")
+        self.assertEqual((first["Row"], first["Row name"], first["Role"], first["Replicate"], first["Lane"]),
+                         (1, "pERK", "Target", 1, 1))
+        self.assertEqual((first["Box x"], first["Box y"], first["Box width"], first["Box height"]), (10, 5, 10, 5))
+        self.assertEqual(first["Net volume (Net IntDen)"], 10)
+        self.assertEqual(first["Raw volume (IntDen)"], 110)
+        self.assertEqual(records[2]["Role"], "Loading control")
+
+    def test_removed_rows_and_images_take_their_choices_with_them(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([1]), _row([2])])
+        session.set_role("a.tif", 2, ROLE_TARGET)
+        session.set_name("a.tif", 2, "Akt")
+
+        session.set_image_rows("a.tif", "a.tif", [_row([1])])
+        session.set_image_rows("a.tif", "a.tif", [_row([1]), _row([2])])
+
+        second = session.rows()[1]
+        self.assertEqual((second.role, second.name), (ROLE_LOADING, ""))
+        session.remove_image("a.tif")
+        self.assertFalse(session.has_rows())
+        self.assertEqual(session.table()["replicates"], 0)
+
+    def test_lane_ranges_are_compact(self) -> None:
+        self.assertEqual(lane_ranges([1, 2, 3, 5]), "1–3, 5")
+        self.assertEqual(lane_ranges([6]), "6")
+        self.assertEqual(lane_ranges([]), "")
+        self.assertEqual(lane_ranges([4, 1, 2, 2]), "1–2, 4")
+
+
+if __name__ == "__main__":
+    unittest.main()

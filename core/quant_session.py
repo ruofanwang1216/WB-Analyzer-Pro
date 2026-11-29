@@ -1,0 +1,271 @@
+"""The band rows measured in one session and how they fill the data table.
+
+Every image contributes its band rows (one row = one protein across the
+lanes).  Each row has a role: target, loading control or ignored.  Rows of the
+same role are numbered as replicates in the order they appear, and the data
+table is rebuilt from them whenever anything changes, so the table can never
+disagree with the boxes on the images.
+
+This module knows nothing about Qt.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+ROLE_TARGET = "target"
+ROLE_LOADING = "loading"
+ROLE_IGNORE = "ignore"
+ROLES = (ROLE_TARGET, ROLE_LOADING, ROLE_IGNORE)
+
+# What goes into the data table and the chart.
+METRIC_NET = "net"   # band volume minus local background (default)
+METRIC_RAW = "raw"   # band volume as measured
+METRICS = (METRIC_NET, METRIC_RAW)
+_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
+
+BACKGROUND_METHOD = "Local: median of the strips directly above and below each box"
+
+
+def lane_ranges(lanes: list[int]) -> str:
+    """Lane numbers as short text: [1, 2, 3, 5] → "1–3, 5"."""
+    parts: list[str] = []
+    ordered = sorted(set(int(lane) for lane in lanes))
+    start = previous = None
+    for lane in ordered + [None]:
+        if start is None:
+            start = previous = lane
+        elif lane is not None and lane == previous + 1:
+            previous = lane
+        else:
+            parts.append(str(start) if start == previous else f"{start}–{previous}")
+            start = previous = lane
+    return ", ".join(parts)
+
+
+@dataclass
+class BandRow:
+    """One row of bands on one image, with its place in the experiment."""
+
+    image_key: str
+    image_name: str
+    row_number: int                      # 1-based, top to bottom on the image
+    measurements: list[dict[str, Any]]   # one dict per box, left to right
+    role: str = ROLE_TARGET
+    replicate: int | None = None         # None for ignored rows
+    name: str = ""
+
+    @property
+    def key(self) -> tuple[str, int]:
+        return self.image_key, self.row_number
+
+    @property
+    def lane_count(self) -> int:
+        return len(self.measurements)
+
+    @property
+    def saturated_lanes(self) -> list[int]:
+        """Lane numbers whose box holds at least one saturated pixel."""
+        return [
+            int(m.get("lane", index))
+            for index, m in enumerate(self.measurements, start=1)
+            if int(m.get("Saturated") or 0) > 0
+        ]
+
+    def values(self, metric: str = METRIC_NET) -> dict[int, float | None]:
+        """Lane number → value of the chosen metric (None when unavailable)."""
+        column = _METRIC_COLUMN.get(metric, _METRIC_COLUMN[METRIC_NET])
+        out: dict[int, float | None] = {}
+        for index, m in enumerate(self.measurements, start=1):
+            value = m.get(column)
+            out[int(m.get("lane", index))] = None if value is None else float(value)
+        return out
+
+
+@dataclass
+class _ImageEntry:
+    key: str
+    name: str
+    order: float
+    rows: list[list[dict[str, Any]]] = field(default_factory=list)
+
+
+class QuantSession:
+    """Band rows of all open images, their roles and the resulting table."""
+
+    def __init__(self) -> None:
+        self._images: dict[str, _ImageEntry] = {}
+        self._role_overrides: dict[tuple[str, int], str] = {}
+        self._names: dict[tuple[str, int], str] = {}
+        self.metric = METRIC_NET
+
+    # ── Images ────────────────────────────────────────────────────────────────
+
+    def set_image_rows(
+        self,
+        image_key: str,
+        image_name: str,
+        rows: list[list[dict[str, Any]]],
+        *,
+        order: float = 0.0,
+    ) -> None:
+        """Replace the measured band rows of one image (top row first)."""
+        entry = self._images.get(image_key)
+        if entry is None:
+            entry = _ImageEntry(image_key, image_name, float(order))
+            self._images[image_key] = entry
+        entry.name = image_name
+        entry.order = float(order)
+        entry.rows = [list(row) for row in rows if row]
+        self._drop_stale_keys(image_key, len(entry.rows))
+
+    def remove_image(self, image_key: str) -> None:
+        self._images.pop(image_key, None)
+        self._drop_stale_keys(image_key, 0)
+
+    def clear(self) -> None:
+        self._images.clear()
+        self._role_overrides.clear()
+        self._names.clear()
+
+    def _drop_stale_keys(self, image_key: str, row_count: int) -> None:
+        for store in (self._role_overrides, self._names):
+            for key in [k for k in store if k[0] == image_key and k[1] > row_count]:
+                del store[key]
+
+    # ── Roles and names ───────────────────────────────────────────────────────
+
+    def set_role(self, image_key: str, row_number: int, role: str) -> None:
+        if role not in ROLES:
+            raise ValueError(f"Unknown role: {role}")
+        self._role_overrides[(image_key, int(row_number))] = role
+
+    def set_name(self, image_key: str, row_number: int, name: str) -> None:
+        name = str(name).strip()
+        key = (image_key, int(row_number))
+        if name:
+            self._names[key] = name
+        else:
+            self._names.pop(key, None)
+
+    # ── Rows ──────────────────────────────────────────────────────────────────
+
+    def rows(self) -> list[BandRow]:
+        """All band rows in order, with roles and replicate numbers filled in.
+
+        A row without a chosen role alternates: it is a target unless a target
+        is still waiting for its loading control.  That reads two rows on one
+        blot, or a target image followed by its loading image, correctly.
+        """
+        out: list[BandRow] = []
+        targets = 0
+        loadings = 0
+        for entry in sorted(self._images.values(), key=lambda e: (e.order, e.key)):
+            for number, measurements in enumerate(entry.rows, start=1):
+                key = (entry.key, number)
+                role = self._role_overrides.get(key)
+                if role is None:
+                    role = ROLE_TARGET if targets <= loadings else ROLE_LOADING
+                replicate: int | None = None
+                if role == ROLE_TARGET:
+                    targets += 1
+                    replicate = targets
+                elif role == ROLE_LOADING:
+                    loadings += 1
+                    replicate = loadings
+                out.append(BandRow(
+                    image_key=entry.key,
+                    image_name=entry.name,
+                    row_number=number,
+                    measurements=measurements,
+                    role=role,
+                    replicate=replicate,
+                    name=self._names.get(key, ""),
+                ))
+        return out
+
+    def has_rows(self) -> bool:
+        return any(entry.rows for entry in self._images.values())
+
+    # ── Data table ────────────────────────────────────────────────────────────
+
+    def table(self) -> dict[str, Any]:
+        """Values for the data table: per replicate, a target and a loading row.
+
+        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...]}``
+        where each list has ``r`` entries, each a list of ``n`` values (None
+        for a lane without a usable value) or None when that row is missing.
+        """
+        rows = self.rows()
+        used = [row for row in rows if row.role != ROLE_IGNORE]
+        lanes = max(
+            (max(row.values(self.metric), default=0) for row in used), default=0
+        )
+        replicates = max((row.replicate or 0 for row in used), default=0)
+        target: list[list[float | None] | None] = [None] * replicates
+        loading: list[list[float | None] | None] = [None] * replicates
+        for row in used:
+            values = row.values(self.metric)
+            line = [values.get(lane) for lane in range(1, lanes + 1)]
+            store = target if row.role == ROLE_TARGET else loading
+            store[(row.replicate or 1) - 1] = line
+        return {"lanes": lanes, "replicates": replicates, "target": target, "loading": loading}
+
+    def warnings(self) -> list[tuple[str, dict[str, Any]]]:
+        """Cautions about the current rows as ``(code, details)`` pairs.
+
+        Codes: ``"saturated"`` (image, row, lanes), ``"lane_mismatch"``
+        (replicate) and ``"separate_images"`` (replicate): target and loading
+        control measured on different image files.
+        """
+        notes: list[tuple[str, dict[str, Any]]] = []
+        rows = self.rows()
+        for row in rows:
+            if row.role == ROLE_IGNORE:
+                continue
+            lanes = row.saturated_lanes
+            if lanes:
+                notes.append(("saturated", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "lanes": lane_ranges(lanes),
+                }))
+        by_replicate: dict[int, dict[str, BandRow]] = {}
+        for row in rows:
+            if row.replicate is not None:
+                by_replicate.setdefault(row.replicate, {})[row.role] = row
+        for replicate, pair in sorted(by_replicate.items()):
+            if ROLE_TARGET in pair and ROLE_LOADING in pair:
+                if pair[ROLE_TARGET].lane_count != pair[ROLE_LOADING].lane_count:
+                    notes.append(("lane_mismatch", {"replicate": replicate}))
+        return notes
+
+    # ── Export ────────────────────────────────────────────────────────────────
+
+    def records(self) -> list[dict[str, Any]]:
+        """One flat record per measured box, traceable back to its image."""
+        out: list[dict[str, Any]] = []
+        role_names = {ROLE_TARGET: "Target", ROLE_LOADING: "Loading control", ROLE_IGNORE: "Ignored"}
+        for row in self.rows():
+            for index, m in enumerate(row.measurements, start=1):
+                out.append({
+                    "Image": row.image_name,
+                    "Row": row.row_number,
+                    "Row name": row.name,
+                    "Role": role_names[row.role],
+                    "Replicate": row.replicate,
+                    "Lane": int(m.get("lane", index)),
+                    "Box x": m.get("box_x"),
+                    "Box y": m.get("box_y"),
+                    "Box width": m.get("box_width"),
+                    "Box height": m.get("box_height"),
+                    "Area (px)": m.get("Area"),
+                    "Mean": m.get("Mean"),
+                    "Min": m.get("Min"),
+                    "Max": m.get("Max"),
+                    "Raw volume (IntDen)": m.get("IntDen"),
+                    "Background (per px)": m.get("Background"),
+                    "Net volume (Net IntDen)": m.get("Net IntDen"),
+                    "Saturated pixels": m.get("Saturated"),
+                })
+        return out
