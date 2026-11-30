@@ -32,15 +32,14 @@ STEP_TITLES = (
     "Straighten",
     "Detect bands",
     "Loading & replicates",
-    "Name the rows",
     "Edit the chart",
     "Build the figure",
     "Export",
 )
 # Second at which each step starts in the video.
-STEP_STARTS = (4.5, 7.6, 13.0, 21.1, 28.0, 34.28, 43.58, 53.48)
+STEP_STARTS = (4.5, 7.6, 13.0, 21.1, 31.9, 36.5, 46.8)
 # The step list is on screen between these two times.
-STEPS_VISIBLE = (4.5, 58.8)
+STEPS_VISIBLE = (4.5, 52.3)
 # Step rows in video pixels: x, first row y, width, row height, row pitch.
 _STEP_X, _STEP_Y0, _STEP_W, _STEP_H, _STEP_PITCH = 44.0, 156.0, 370.0, 58.0, 64.0
 # Land slightly inside the step so its caption and highlight are already shown.
