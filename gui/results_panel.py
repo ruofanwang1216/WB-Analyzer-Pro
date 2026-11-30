@@ -12,8 +12,8 @@ from typing import Any
 import pandas as pd
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
-    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QStyledItemDelegate,
+    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from config.settings import (
@@ -53,6 +53,13 @@ _DETAIL_COLUMNS = [
     "Saturated pixels",
 ]
 _WARNING_COLOR = "#B4532A"
+
+
+class _WholeCellDelegate(QStyledItemDelegate):
+    """Gives a cell's widget the whole cell, not the cell minus the text padding."""
+
+    def updateEditorGeometry(self, editor, option, index) -> None:
+        editor.setGeometry(option.rect)
 
 
 class ResultsPanel(QWidget):
@@ -121,7 +128,7 @@ class ResultsPanel(QWidget):
             QToolButton#row_delete_btn {{
                 background: transparent;
                 border: none;
-                border-radius: 9px;
+                border-radius: 8px;
             }}
             QToolButton#row_delete_btn:hover {{
                 background-color: #F3DDD5;
@@ -172,10 +179,15 @@ class ResultsPanel(QWidget):
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(_ROW_COLUMN, QHeaderView.ResizeMode.Stretch)
         self._rows_table.setWordWrap(False)   # cut a long file name mid-word, not at the row number
-        for column, width in ((_DELETE_COLUMN, 30), (_ROLE_COLUMN, 112), (_NAME_COLUMN, 92)):
+        # The delete column is only as wide as its button needs.
+        self._rows_table.setItemDelegateForColumn(
+            _DELETE_COLUMN, _WholeCellDelegate(self._rows_table)
+        )
+        # Before the widths: a column cannot be set narrower than this minimum.
+        header.setMinimumSectionSize(20)
+        for column, width in ((_DELETE_COLUMN, 26), (_ROLE_COLUMN, 112), (_NAME_COLUMN, 92)):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self._rows_table.setColumnWidth(column, width)
-        header.setMinimumSectionSize(30)
         self._rows_table.itemChanged.connect(self._on_item_changed)
         self._rows_table.setVisible(False)
         root.addWidget(self._rows_table, 1)
@@ -254,7 +266,7 @@ class ResultsPanel(QWidget):
                 button.setObjectName("row_delete_btn")
                 button.setIcon(delete_icon)
                 button.setIconSize(QSize(10, 10))
-                button.setFixedSize(18, 18)
+                button.setFixedSize(16, 16)
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.setToolTip(delete_tip)
                 button.setAccessibleName(delete_tip)
