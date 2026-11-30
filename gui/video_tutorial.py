@@ -30,19 +30,17 @@ VIDEO_SIZE = QSize(1920, 1080)
 STEP_TITLES = (
     "Import",
     "Straighten",
-    "Adjust display",
-    "Box the bands",
-    "Analyze",
-    "Loading control",
-    "Replicates",
-    "Plot",
+    "Detect bands",
+    "Loading & replicates",
+    "Name the rows",
+    "Edit the chart",
     "Build the figure",
     "Export",
 )
 # Second at which each step starts in the video.
-STEP_STARTS = (4.5, 8.2, 11.0, 15.2, 20.8, 25.0, 31.8, 38.2, 41.8, 60.0)
+STEP_STARTS = (4.5, 8.0, 13.4, 21.9, 30.1, 36.84, 46.14, 51.34)
 # The step list is on screen between these two times.
-STEPS_VISIBLE = (4.5, 66.0)
+STEPS_VISIBLE = (4.5, 57.9)
 # Step rows in video pixels: x, first row y, width, row height, row pitch.
 _STEP_X, _STEP_Y0, _STEP_W, _STEP_H, _STEP_PITCH = 44.0, 156.0, 370.0, 58.0, 64.0
 # Land slightly inside the step so its caption and highlight are already shown.
