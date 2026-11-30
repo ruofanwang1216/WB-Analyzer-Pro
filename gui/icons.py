@@ -69,21 +69,26 @@ def _zoom_icon(*, zoom_in: bool, size: int = 18) -> QIcon:
     return QIcon(pixmap)
 
 
-def _remove_circle_icon(size: int = 18) -> QIcon:
-    """A cross inside a circle: remove this line from a list."""
-    pixmap = QPixmap(size, size)
+def _remove_circle_icon(size: int = 10) -> QIcon:
+    """A small cross inside a circle: remove this line from a list."""
+    # Drawn at twice the size so the thin lines stay sharp on a Retina screen.
+    ratio = 2
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.GlobalColor.transparent)
 
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    painter.scale(size / 18.0, size / 18.0)
-    pen = QPen(theming.color("#8A4A3A"), 1.5)
+    pen = QPen(theming.color("#8A4A3A"), 1.0)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     painter.setPen(pen)
     painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawEllipse(QRectF(2.0, 2.0, 14.0, 14.0))
-    painter.drawLine(QPointF(6.3, 6.3), QPointF(11.7, 11.7))
-    painter.drawLine(QPointF(11.7, 6.3), QPointF(6.3, 11.7))
+    edge = 0.75
+    painter.drawEllipse(QRectF(edge, edge, size - 2 * edge, size - 2 * edge))
+    arm = size * 0.19
+    centre = size / 2.0
+    painter.drawLine(QPointF(centre - arm, centre - arm), QPointF(centre + arm, centre + arm))
+    painter.drawLine(QPointF(centre + arm, centre - arm), QPointF(centre - arm, centre + arm))
     painter.end()
     return QIcon(pixmap)
 

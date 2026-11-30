@@ -121,7 +121,7 @@ class ResultsPanel(QWidget):
             QToolButton#row_delete_btn {{
                 background: transparent;
                 border: none;
-                border-radius: 11px;
+                border-radius: 9px;
             }}
             QToolButton#row_delete_btn:hover {{
                 background-color: #F3DDD5;
@@ -253,8 +253,8 @@ class ResultsPanel(QWidget):
                 button = QToolButton()
                 button.setObjectName("row_delete_btn")
                 button.setIcon(delete_icon)
-                button.setIconSize(QSize(18, 18))
-                button.setFixedSize(22, 22)
+                button.setIconSize(QSize(10, 10))
+                button.setFixedSize(18, 18)
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
                 button.setToolTip(delete_tip)
                 button.setAccessibleName(delete_tip)
