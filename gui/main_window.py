@@ -2010,6 +2010,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             for index, state in enumerate(self._slot_states)
             if state.get("path")
         }
+        pixels: dict[int, object] = {}
         for row in self._quant_session.rows():
             if row.role == "ignore":
                 continue
@@ -2024,6 +2025,8 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             ]
             if not boxes:
                 continue
+            if slot_index not in pixels:
+                pixels[slot_index] = self._quant_pixels(slot_index)
             rows.append({
                 "image_path": row.image_key,
                 "image_name": row.image_name,
@@ -2032,11 +2035,29 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 "replicate": row.replicate,
                 "name": row.name,
                 "boxes": boxes,
+                "band_spans": self._band_spans(pixels[slot_index], boxes, slot_index),
                 "image_size": canvas.image_scene_size(),
                 "image_transform": image_transform_to_dict(canvas.get_image_transform_params()),
                 "geometry_transform": geometry_transform_to_dict(canvas.get_geometry_transform()),
             })
         return {"rows": rows, "lane_names": self.lane_names()}
+
+    def _band_spans(self, pixels, boxes: list[QRectF], slot_index: int) -> list[tuple[float, float]]:
+        """Top and bottom of the band inside each box: what the figure crop is cut round."""
+        from core.lane_auto_detect import band_spans_in_boxes
+
+        own = [(box.top(), box.bottom()) for box in boxes]
+        if pixels is None:
+            return own
+        try:
+            return band_spans_in_boxes(
+                pixels,
+                [(box.x(), box.y(), box.width(), box.height()) for box in boxes],
+                light_on_dark=bool(self._quant_state(slot_index)["light_on_dark"]),
+            )
+        except Exception:
+            log.exception("Could not find the band extent inside the measured boxes")
+            return own
 
     def lane_names(self) -> list[str]:
         """The lane names typed in the data table header (one list for chart and figure)."""

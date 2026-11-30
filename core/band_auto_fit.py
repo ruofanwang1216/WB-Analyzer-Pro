@@ -9,6 +9,10 @@ from typing import Any
 from core.figure_project import ImageBBox
 
 
+# Membrane kept round the bands of a figure strip, in source-image pixels.
+DEFAULT_AUTO_FIT_MARGIN_PX = 2
+
+
 @dataclass(frozen=True)
 class AspectFitPlacement:
     """Uniform-scale placement of source content inside a target frame."""
@@ -105,8 +109,8 @@ def calculate_band_auto_fit(
     search_roi: Any,
     image_width: int,
     image_height: int,
-    horizontal_margin_px: int = 4,
-    vertical_margin_px: int = 4,
+    horizontal_margin_px: int = DEFAULT_AUTO_FIT_MARGIN_PX,
+    vertical_margin_px: int = DEFAULT_AUTO_FIT_MARGIN_PX,
     alignment: str = "center",
     target_row: int | None = None,
     expected_lane_count: int | None = None,

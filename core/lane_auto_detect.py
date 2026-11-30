@@ -118,6 +118,62 @@ def _row_extent(profile: np.ndarray, peak: int, floor_frac: float = 0.25) -> tup
     return top, bottom
 
 
+def band_spans_in_boxes(
+    pixels: np.ndarray,
+    boxes: list[tuple[float, float, float, float]],
+    *,
+    light_on_dark: bool,
+) -> list[tuple[float, float]]:
+    """Top and bottom of the band itself inside each measuring box of one row.
+
+    A measuring box keeps some membrane above and below its band.  A figure
+    crop is set by the band, so this finds the band's own extent the way the
+    detector does for a band row: the lanes are pooled (each relative to its
+    own box, so boxes that follow a slanted row still add up), background is
+    taken from the thin strips above and below the boxes, and the extent is
+    walked out from the peak.  The result never reaches outside a box; a row
+    without a recognisable band keeps the boxes' own tops and bottoms.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    gray = _to_float_gray(pixels)
+    image_h, image_w = gray.shape
+    own = [(float(y), float(y) + float(h)) for _x, y, _w, h in boxes]
+    bounds = []
+    for x, y, w, h in boxes:
+        x0, x1 = int(max(0, round(x))), int(min(image_w, round(x + w)))
+        y0, y1 = int(max(0, round(y))), int(min(image_h, round(y + h)))
+        if x1 - x0 < 1 or y1 - y0 < 3:
+            return own
+        bounds.append((x0, x1, y0, y1))
+    if not bounds:
+        return own
+    height = min(y1 - y0 for _x0, _x1, y0, y1 in bounds)
+    strip = max(2, int(round(height / 4.0)))
+    profiles = []
+    for x0, x1, y0, _y1 in bounds:
+        rows = np.full(height + 2 * strip, np.nan)
+        lo, hi = max(0, y0 - strip), min(image_h, y0 + height + strip)
+        values = gray[lo:hi, x0:x1].mean(axis=1)
+        rows[lo - (y0 - strip):hi - (y0 - strip)] = values if light_on_dark else -values
+        outside = np.concatenate([rows[:strip], rows[strip + height:]])
+        outside = outside[np.isfinite(outside)]
+        base = float(np.median(outside)) if outside.size else float(np.nanmin(rows))
+        profiles.append(np.nan_to_num(rows - base, nan=0.0))
+    stack = np.array(profiles)
+    inside = stack[:, strip:strip + height]
+    # The brighter half of the lanes, so empty lanes do not dilute the band.
+    order = np.argsort(inside.max(axis=1))[::-1][:max(1, (len(profiles) + 1) // 2)]
+    pooled = np.clip(gaussian_filter1d(stack[order].mean(axis=0), 1.0), 0.0, None)
+    peak = strip + int(np.argmax(pooled[strip:strip + height]))
+    if pooled[peak] <= 1e-9:
+        return own
+    top, bottom = _row_extent(pooled, peak)
+    top = min(max(top, strip), strip + height - 1) - strip
+    bottom = min(max(bottom, strip), strip + height - 1) - strip
+    return [(float(y0 + top), float(y0 + bottom + 1)) for _x0, _x1, y0, _y1 in bounds]
+
+
 def find_band_rows(signal: np.ndarray, min_rel: float = 0.12) -> list[dict]:
     """Return band rows (top..bottom, centre) from the pooled row profile."""
     from scipy.ndimage import gaussian_filter1d

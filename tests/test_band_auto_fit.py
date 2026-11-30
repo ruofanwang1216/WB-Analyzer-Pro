@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF
 
 from core.band_auto_fit import aspect_fit_placement, calculate_band_auto_fit
 from core.figure_project import ImageBBox
+from core.lane_auto_detect import band_spans_in_boxes
 
 
 def _lane(index: int, x: float, band_y: float, band_h: float = 10.0) -> dict:
@@ -301,6 +302,53 @@ class BandAutoFitTests(unittest.TestCase):
             self.assertLess(crop.h, 60)
         self.assertAlmostEqual(crops[0].x, crops[1].x, delta=4)
         self.assertAlmostEqual(crops[0].w, crops[1].w, delta=6)
+
+
+class BandSpansInBoxesTests(unittest.TestCase):
+    """The band's own top and bottom inside its roomier measuring box."""
+
+    @staticmethod
+    def _blot(band_tops: list[int], thickness: int = 6, dark_bands: bool = False) -> np.ndarray:
+        image = np.full((80, 40 * len(band_tops)), 1000.0)
+        for lane, top in enumerate(band_tops):
+            image[top:top + thickness, lane * 40 + 8:lane * 40 + 32] = 30000.0
+        return (60000.0 - image) if dark_bands else image
+
+    def test_span_is_the_band_not_the_box(self) -> None:
+        image = self._blot([30, 30, 30])
+        boxes = [(lane * 40 + 6.0, 24.0, 28.0, 18.0) for lane in range(3)]
+        for dark_bands in (False, True):
+            pixels = self._blot([30, 30, 30], dark_bands=dark_bands)
+            spans = band_spans_in_boxes(pixels, boxes, light_on_dark=not dark_bands)
+            for top, bottom in spans:
+                self.assertTrue(28 <= top <= 30, top)
+                self.assertTrue(36 <= bottom <= 38, bottom)
+        self.assertEqual(image.shape, (80, 120))
+
+    def test_boxes_that_follow_a_slanted_row_keep_their_own_offsets(self) -> None:
+        tops = [30, 32, 34]
+        pixels = self._blot(tops)
+        boxes = [(lane * 40 + 6.0, top - 6.0, 28.0, 18.0) for lane, top in enumerate(tops)]
+        spans = band_spans_in_boxes(pixels, boxes, light_on_dark=True)
+        for (top, bottom), band_top in zip(spans, tops):
+            self.assertTrue(band_top - 2 <= top <= band_top, (top, band_top))
+            self.assertTrue(band_top + 6 <= bottom <= band_top + 8, (bottom, band_top))
+
+    def test_an_empty_lane_does_not_change_the_row(self) -> None:
+        pixels = self._blot([30, 30, 30])
+        pixels[:, 40:80] = 1000.0
+        boxes = [(lane * 40 + 6.0, 24.0, 28.0, 18.0) for lane in range(3)]
+        spans = band_spans_in_boxes(pixels, boxes, light_on_dark=True)
+        self.assertEqual(len(set(spans)), 1)
+        self.assertTrue(28 <= spans[0][0] <= 30 and 36 <= spans[0][1] <= 38, spans[0])
+
+    def test_no_band_keeps_the_boxes(self) -> None:
+        pixels = np.full((80, 120), 1000.0)
+        boxes = [(lane * 40 + 6.0, 24.0, 28.0, 18.0) for lane in range(3)]
+        self.assertEqual(
+            band_spans_in_boxes(pixels, boxes, light_on_dark=True),
+            [(24.0, 42.0)] * 3,
+        )
 
 
 class EqualizeStripHeightsTests(unittest.TestCase):

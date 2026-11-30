@@ -1492,8 +1492,8 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(window._SIDEBAR_WIDTH, 248)
         self.assertEqual(window._step_panel.width(), 248)
         self.assertTrue(window._auto_detect_radio.isChecked())
-        self.assertEqual(window._auto_fit_h_margin.value(), 4)
-        self.assertEqual(window._auto_fit_v_margin.value(), 4)
+        self.assertEqual(window._auto_fit_h_margin.value(), 2)
+        self.assertEqual(window._auto_fit_v_margin.value(), 2)
         self.assertEqual(window._auto_fit_h_margin.singleStep(), 1)
         self.assertEqual(window._auto_fit_v_margin.singleStep(), 1)
         self.assertEqual(window._saved_blots_group.title_text(), "Saved Blot Files")
@@ -4350,7 +4350,8 @@ class FigureModeStructureTests(unittest.TestCase):
 
         self.assertEqual(
             slot.bounding_box,
-            ImageBBox(16.0, 40.0, 101.0, 18.0),
+            # The bands, plus the default 2 px margin on every side.
+            ImageBBox(18.0, 42.0, 97.0, 14.0),
         )
         self.assertTrue(slot.preserve_image_aspect)
         self.assertEqual(

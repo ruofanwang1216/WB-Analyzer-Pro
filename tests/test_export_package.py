@@ -194,14 +194,22 @@ class ExportPackageTests(FlowCase):
         panel = figure._project.panels[0]
         self.assertEqual([slot.label for slot in panel.blot_slots], ["pERK", "GAPDH"])
         rows = self._rows(window)
+        margin = figure._auto_fit_h_margin.value()
+        self.assertEqual((margin, figure._auto_fit_v_margin.value()), (2, 2))
         for slot, row in zip(panel.blot_slots, rows):
-            crop = slot.bounding_box
+            crop = slot.fit_box
             xs = [m["box_x"] for m in row.measurements]
             ys = [m["box_y"] for m in row.measurements]
-            # The strip is one continuous crop round the measured boxes.
-            self.assertLessEqual(crop.x, min(xs))
-            self.assertGreaterEqual(crop.x + crop.w, max(xs) + row.measurements[0]["box_width"])
-            self.assertLessEqual(crop.y, min(ys))
+            box_w = row.measurements[0]["box_width"]
+            box_h = row.measurements[0]["box_height"]
+            # Each strip runs from its own first box to its last one, plus the
+            # H margin, so every row fills its frame and the lanes line up.
+            self.assertAlmostEqual(crop.x, min(xs) - margin)
+            self.assertAlmostEqual(crop.x + crop.w, max(xs) + box_w + margin)
+            # The height follows the bands, not the roomier measuring boxes.
+            self.assertGreaterEqual(crop.y, min(ys) - margin)
+            self.assertLessEqual(crop.y + crop.h, max(ys) + box_h + margin)
+            self.assertLess(crop.h, max(ys) + box_h - min(ys) + 2 * margin)
             self.assertEqual(slot.lane_count, 6)
             # Lane names sit over the measured lanes.
             centres = [lane.x_offset + lane.width / 2 for lane in slot.lane_rois]
@@ -210,9 +218,9 @@ class ExportPackageTests(FlowCase):
             ]
             for centre, wanted in zip(centres, expected):
                 self.assertAlmostEqual(centre, wanted, places=3)
-        # Both strips of one image share their left and right edges.
-        first, second = (slot.bounding_box for slot in panel.blot_slots)
-        self.assertEqual((first.x, first.w), (second.x, second.w))
+        # The strips of a panel are shown at one height.
+        first, second = panel.blot_slots
+        self.assertAlmostEqual(first.display_height_pt, second.display_height_pt, places=3)
         self.assertEqual(panel.condition_table.rows[0][1:], names)
 
     def test_use_measured_bands_without_rows_explains_what_to_do(self) -> None:

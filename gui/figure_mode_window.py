@@ -47,7 +47,11 @@ from config.paths import blot_files_dir
 from core.export_engine import (
     PPTX_AVAILABLE,
 )
-from core.band_auto_fit import calculate_band_auto_fit, equalize_strip_heights
+from core.band_auto_fit import (
+    DEFAULT_AUTO_FIT_MARGIN_PX,
+    calculate_band_auto_fit,
+    equalize_strip_heights,
+)
 from core.image_transform import geometry_transform_from_dict
 from core.condition_template import make_condition_table
 from core.figure_project import (
@@ -189,10 +193,13 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self.build_from_measured_rows(rows, list(measured.get("lane_names") or []))
 
     def build_from_measured_rows(self, rows: list[dict], lane_names: list[str]) -> bool:
-        """One blot strip per measured row, cropped round its boxes.
+        """One blot strip per measured row, cropped the way Auto fill crops.
 
-        Rows of one image share their left and right edges, so their lanes
-        line up under each other.  The margins are the Auto-Fit margins.
+        Each strip runs from its own first box to its last one, so every row
+        fills its frame and the lanes of the rows sit under each other, also
+        when the rows come from separately cut strips of membrane.  The height
+        is set by the bands themselves (``band_spans``), not by the roomier
+        measuring boxes.  The H and V margins are added round that.
         """
         rows = rows[: self._blots_spin.maximum()]
         if not rows:
@@ -211,23 +218,16 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         h_margin = float(self._auto_fit_h_margin.value())
         v_margin = float(self._auto_fit_v_margin.value())
-        extents: dict[str, tuple[float, float]] = {}
-        for row in rows:
-            left = min(box.left() for box in row["boxes"])
-            right = max(box.right() for box in row["boxes"])
-            known = extents.get(row["image_path"])
-            extents[row["image_path"]] = (
-                (left, right) if known is None else (min(known[0], left), max(known[1], right))
-            )
-
         frame_width_pt = 0.0
         for slot_index, (slot, row) in enumerate(zip(panel.blot_slots, rows)):
             size = row.get("image_size")
             image_w = float(size.width()) if size is not None else float("inf")
             image_h = float(size.height()) if size is not None else float("inf")
-            left, right = extents[row["image_path"]]
-            top = min(box.top() for box in row["boxes"])
-            bottom = max(box.bottom() for box in row["boxes"])
+            spans = row.get("band_spans") or [(box.top(), box.bottom()) for box in row["boxes"]]
+            left = min(box.left() for box in row["boxes"])
+            right = max(box.right() for box in row["boxes"])
+            top = min(span[0] for span in spans)
+            bottom = max(span[1] for span in spans)
             left = max(0.0, left - h_margin)
             top = max(0.0, top - v_margin)
             right = min(image_w, right + h_margin)
@@ -905,7 +905,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         options_layout.setVerticalSpacing(2)
         self._auto_fit_h_margin = QSpinBox()
         self._auto_fit_h_margin.setRange(0, 200)
-        self._auto_fit_h_margin.setValue(4)
+        self._auto_fit_h_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
         self._auto_fit_h_margin.setSingleStep(1)
         self._auto_fit_h_margin.setAccelerated(True)
         self._auto_fit_h_margin.setSuffix(" px")
@@ -915,22 +915,20 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             "border-radius:4px; padding:1px 3px; font-size:12px; }"
         )
         self._auto_fit_h_margin.setToolTip(
-            "Original-image background retained to the left and right of each "
-            "detected lane crop. Arrow buttons adjust 4 px per step; type a "
-            "value for 1 px precision."
+            "Membrane kept to the left and right of the bands in each strip, "
+            "in pixels of the original image."
         )
         self._auto_fit_v_margin = QSpinBox()
         self._auto_fit_v_margin.setRange(0, 200)
-        self._auto_fit_v_margin.setValue(4)
+        self._auto_fit_v_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
         self._auto_fit_v_margin.setSingleStep(1)
         self._auto_fit_v_margin.setAccelerated(True)
         self._auto_fit_v_margin.setSuffix(" px")
         self._auto_fit_v_margin.setFixedHeight(28)
         self._auto_fit_v_margin.setStyleSheet(self._auto_fit_h_margin.styleSheet())
         self._auto_fit_v_margin.setToolTip(
-            "Original-image background retained above and below each aligned "
-            "band crop. Arrow buttons adjust 4 px per step; type a value for "
-            "1 px precision."
+            "Membrane kept above and below the bands in each strip, "
+            "in pixels of the original image."
         )
         self._auto_fit_alignment = QComboBox()
         self._auto_fit_alignment.addItem("Auto (Smear-resistant)", "auto")
