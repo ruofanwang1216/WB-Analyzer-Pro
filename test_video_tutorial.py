@@ -24,7 +24,7 @@ def test_video_file_is_bundled():
 
 
 def test_steps_match_the_video():
-    assert len(vt.STEP_TITLES) == len(vt.STEP_STARTS) == 10
+    assert len(vt.STEP_TITLES) == len(vt.STEP_STARTS) == 8
     assert list(vt.STEP_STARTS) == sorted(vt.STEP_STARTS)
     assert vt.step_at_time(0.0) == -1
     assert vt.step_at_time(vt.STEP_STARTS[5] + 0.1) == 5
