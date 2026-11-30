@@ -607,6 +607,56 @@ class QuantifyMixin:
     def _on_quant_row_name_changed(self, image_key: str, row_number: int, name: str) -> None:
         self._quant_session.set_name(image_key, row_number, name)
 
+    def _on_quant_row_delete_requested(self, image_key: str, row_number: int) -> None:
+        """The cross in front of a band row: remove the row and its boxes."""
+        slot_index = next(
+            (index for index in self._loaded_slot_indices()
+             if self._slot_states[index].get("path") == image_key),
+            None,
+        )
+        if slot_index is None:
+            # The image is gone; only the session still lists the row.
+            if self._quant_session.remove_row(image_key, row_number):
+                self._refresh_quant_results()
+            return
+        canvas = self._image_panels[slot_index].canvas
+        rows = canvas.ordered_auto_band_rows()
+        if not 1 <= row_number <= len(rows):
+            return
+        doomed = [rect for rect, _lane in rows[row_number - 1]]
+
+        def is_doomed(rect: QRectF) -> bool:
+            return any(
+                abs(rect.x() - other.x()) < 0.5 and abs(rect.y() - other.y()) < 0.5
+                and abs(rect.width() - other.width()) < 0.5
+                and abs(rect.height() - other.height()) < 0.5
+                for other in doomed
+            )
+
+        state = self._quant_state(slot_index)
+        kept: list[dict] = []
+        for frame in state["detections"]:
+            before = len(frame["bands"])
+            frame["bands"] = [band for band in frame["bands"] if not is_doomed(band["band_rect"])]
+            # A lane frame goes with its last box, so no empty outline stays behind.
+            if frame["bands"] or not before:
+                kept.append(frame)
+        # Changing Lanes must not bring the row back from the region it was drawn in.
+        state["regions"] = [
+            region for region in state["regions"]
+            if not any(region.contains(rect.center()) for rect in doomed)
+        ]
+        state["detections"] = self._renumber_rows(kept)
+        state["whole_image"] = False
+        # Roles and names of the rows below move up with them.
+        self._quant_session.remove_row(image_key, row_number)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+        self._status_bar.showMessage(tr(
+            "Band row {row} deleted. Click Detect Band to find the bands again.",
+            self._language, row=row_number,
+        ), 6000)
+
     def _on_quant_metric_changed(self, metric: str) -> None:
         self._quant_session.metric = metric
         self._refresh_quant_results()

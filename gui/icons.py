@@ -69,6 +69,25 @@ def _zoom_icon(*, zoom_in: bool, size: int = 18) -> QIcon:
     return QIcon(pixmap)
 
 
+def _remove_circle_icon(size: int = 18) -> QIcon:
+    """A cross inside a circle: remove this line from a list."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.scale(size / 18.0, size / 18.0)
+    pen = QPen(theming.color("#8A4A3A"), 1.5)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(QRectF(2.0, 2.0, 14.0, 14.0))
+    painter.drawLine(QPointF(6.3, 6.3), QPointF(11.7, 11.7))
+    painter.drawLine(QPointF(11.7, 6.3), QPointF(6.3, 11.7))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def _image_operation_icon(operation: str, size: int = 18) -> QIcon:
     """Draw compact, font-independent arrows for the image operation menu."""
     pixmap = QPixmap(size, size)

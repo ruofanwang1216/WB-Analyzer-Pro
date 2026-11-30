@@ -167,6 +167,28 @@ class QuantSessionTests(unittest.TestCase):
         self.assertFalse(session.has_rows())
         self.assertEqual(session.table()["replicates"], 0)
 
+    def test_deleting_a_row_keeps_the_roles_and_names_of_the_rows_after_it(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([1]), _row([2]), _row([3])], order=0)
+        session.set_image_rows("b.tif", "b.tif", [_row([4])], order=1)
+        session.set_name("a.tif", 2, "GAPDH")
+        session.set_name("a.tif", 3, "pAkt")
+        before = [(row.key, row.role) for row in session.rows()]
+        self.assertEqual([role for _key, role in before],
+                         [ROLE_TARGET, ROLE_LOADING, ROLE_TARGET, ROLE_LOADING])
+
+        self.assertTrue(session.remove_row("a.tif", 1))
+
+        rows = session.rows()
+        self.assertEqual(
+            [(row.key, row.role, row.name) for row in rows],
+            [(("a.tif", 1), ROLE_LOADING, "GAPDH"), (("a.tif", 2), ROLE_TARGET, "pAkt"),
+             (("b.tif", 1), ROLE_LOADING, "")],
+        )
+        self.assertEqual([row.measurements[0]["Net IntDen"] for row in rows], [2, 3, 4])
+        self.assertFalse(session.remove_row("a.tif", 9))
+        self.assertFalse(session.remove_row("missing.tif", 1))
+
     def test_lane_ranges_are_compact(self) -> None:
         self.assertEqual(lane_ranges([1, 2, 3, 5]), "1–3, 5")
         self.assertEqual(lane_ranges([6]), "6")

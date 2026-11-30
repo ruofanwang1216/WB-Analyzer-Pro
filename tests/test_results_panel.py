@@ -36,7 +36,7 @@ class ResultsPanelTests(unittest.TestCase):
         )
 
     def _role(self, row: int) -> str:
-        combo = self.panel._rows_table.cellWidget(row, 1)
+        combo = self.panel._rows_table.cellWidget(row, 2)
         self.assertIsInstance(combo, QComboBox)
         return combo.currentData()
 
@@ -51,18 +51,18 @@ class ResultsPanelTests(unittest.TestCase):
 
         table = self.panel._rows_table
         self.assertEqual(table.rowCount(), 2)
-        self.assertTrue(table.item(0, 0).text().startswith("Row 1"))
-        self.assertIn("blot.tif", table.item(0, 0).text())
+        self.assertTrue(table.item(0, 1).text().startswith("Row 1"))
+        self.assertIn("blot.tif", table.item(0, 1).text())
         self.assertEqual([self._role(0), self._role(1)], [ROLE_TARGET, ROLE_LOADING])
-        self.assertEqual([table.item(0, 2).text(), table.item(1, 2).text()], ["1", "1"])
+        self.assertEqual([table.item(0, 3).text(), table.item(1, 3).text()], ["1", "1"])
         self.assertTrue(self.panel._empty_label.isHidden())
 
     def test_saturated_lanes_are_flagged_on_the_row_and_explained_below(self) -> None:
         self.panel.show_session(self.session)
 
         table = self.panel._rows_table
-        self.assertEqual(table.item(0, 4).text(), "")
-        self.assertEqual(table.item(1, 4).text(), "Saturated: lanes 2–3")
+        self.assertEqual(table.item(0, 5).text(), "")
+        self.assertEqual(table.item(1, 5).text(), "Saturated: lanes 2–3")
         self.assertFalse(self.panel._warning_label.isHidden())
         self.assertIn("blot.tif row 2 (lanes 2–3)", self.panel._warning_label.text())
         self.assertIn("shorter exposure", self.panel._warning_label.text())
@@ -72,21 +72,33 @@ class ResultsPanelTests(unittest.TestCase):
         seen: list[tuple[str, int, str]] = []
         self.panel.roleChanged.connect(lambda *args: seen.append(args))
 
-        self.panel._rows_table.cellWidget(1, 1).setCurrentIndex(2)
+        self.panel._rows_table.cellWidget(1, 2).setCurrentIndex(2)
 
         self.assertEqual(seen, [("/data/blot.tif", 2, ROLE_IGNORE)])
+
+    def test_the_cross_in_front_of_a_row_asks_for_that_row_to_be_deleted(self) -> None:
+        self.panel.show_session(self.session)
+        seen: list[tuple[str, int]] = []
+        self.panel.rowDeleteRequested.connect(lambda *args: seen.append(args))
+
+        button = self.panel._delete_button(1)
+        self.assertFalse(button.icon().isNull())
+        self.assertIn("Delete this band row", button.toolTip())
+        button.click()
+
+        self.assertEqual(seen, [("/data/blot.tif", 2)])
 
     def test_typing_a_protein_name_reports_the_row_and_refresh_does_not(self) -> None:
         self.panel.show_session(self.session)
         seen: list[tuple[str, int, str]] = []
         self.panel.nameChanged.connect(lambda *args: seen.append(args))
 
-        self.panel._rows_table.item(0, 3).setText("  pERK ")
+        self.panel._rows_table.item(0, 4).setText("  pERK ")
         self.session.set_name("/data/blot.tif", 1, "pERK")
         self.panel.show_session(self.session)
 
         self.assertEqual(seen, [("/data/blot.tif", 1, "pERK")])
-        self.assertEqual(self.panel._rows_table.item(0, 3).text(), "pERK")
+        self.assertEqual(self.panel._rows_table.item(0, 4).text(), "pERK")
 
     def test_details_show_every_box_with_raw_background_and_net(self) -> None:
         self.panel.show_session(self.session)
@@ -119,7 +131,7 @@ class ResultsPanelTests(unittest.TestCase):
         self.panel.set_language(LANG_ZH_CN)
 
         self.assertNotEqual(self.panel._title.text(), "Band rows")
-        self.assertNotEqual(self.panel._rows_table.cellWidget(0, 1).itemText(0), "Target")
+        self.assertNotEqual(self.panel._rows_table.cellWidget(0, 2).itemText(0), "Target")
         self.assertNotIn("Saturated", self.panel._warning_label.text())
 
 

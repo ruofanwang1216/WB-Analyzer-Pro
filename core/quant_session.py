@@ -175,6 +175,29 @@ class QuantSession:
         else:
             self._names.pop(key, None)
 
+    def remove_row(self, image_key: str, row_number: int) -> bool:
+        """Drop one band row of an image.  False when there is no such row.
+
+        The rows after it keep the role and name they showed: without that, a
+        loading control would turn into a target once the target above it goes.
+        """
+        entry = self._images.get(image_key)
+        number = int(row_number)
+        if entry is None or not 1 <= number <= len(entry.rows):
+            return False
+        following = False
+        for row in self.rows():
+            if row.key == (image_key, number):
+                following = True
+            elif following:
+                self._role_overrides.setdefault(row.key, row.role)
+        del entry.rows[number - 1]
+        for store in (self._role_overrides, self._names):
+            store.pop((image_key, number), None)
+            for key in sorted(k for k in store if k[0] == image_key and k[1] > number):
+                store[(image_key, key[1] - 1)] = store.pop(key)
+        return True
+
     # ── Rows ──────────────────────────────────────────────────────────────────
 
     def rows(self) -> list[BandRow]:

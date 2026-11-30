@@ -2,17 +2,18 @@
 
 One line per band row on the open images.  The role (target, loading control
 or ignore) decides where the row goes in the data table; the name is used for
-the figure label.  "Details" shows every measured box with all its values.
+the figure label.  The cross in front of a row removes the row and its boxes.
+"Details" shows every measured box with all its values.
 """
 from __future__ import annotations
 
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
 from config.settings import (
@@ -30,6 +31,7 @@ from core.quant_session import (
     QuantSession, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, lane_ranges,
 )
 from gui import theming
+from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
 
 _ROLE_LABELS = (
@@ -37,9 +39,13 @@ _ROLE_LABELS = (
     (ROLE_LOADING, "Loading"),
     (ROLE_IGNORE, "Ignore"),
 )
-_ROW_HEADERS = ["Band row", "Role", "Replicate", "Protein", "Check"]
-_ROLE_COLUMN = 1
-_NAME_COLUMN = 3
+_ROW_HEADERS = ["", "Band row", "Role", "Replicate", "Protein", "Check"]
+_DELETE_COLUMN = 0
+_ROW_COLUMN = 1
+_ROLE_COLUMN = 2
+_REPLICATE_COLUMN = 3
+_NAME_COLUMN = 4
+_CHECK_COLUMN = 5
 _DETAIL_COLUMNS = [
     "Image", "Row", "Role", "Replicate", "Lane",
     "Area (px)", "Mean", "Min", "Max",
@@ -54,6 +60,7 @@ class ResultsPanel(QWidget):
 
     roleChanged = Signal(str, int, str)   # image key, row number, role
     nameChanged = Signal(str, int, str)   # image key, row number, name
+    rowDeleteRequested = Signal(str, int)  # image key, row number
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -64,7 +71,7 @@ class ResultsPanel(QWidget):
         self._session: QuantSession | None = None
         self._updating = False
         self._build_ui()
-        theming.on_change(self._refresh_warning_style)
+        theming.on_change(self._on_theme_changed)
 
     # ── Build ──────────────────────────────────────────────────────────────────
 
@@ -111,6 +118,14 @@ class ResultsPanel(QWidget):
                 font-size: 12px;
                 color: {COLOR_TEXT};
             }}
+            QToolButton#row_delete_btn {{
+                background: transparent;
+                border: none;
+                border-radius: 11px;
+            }}
+            QToolButton#row_delete_btn:hover {{
+                background-color: #F3DDD5;
+            }}
             QPushButton#details_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
@@ -155,12 +170,12 @@ class ResultsPanel(QWidget):
         self._rows_table.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         header = self._rows_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(_ROW_COLUMN, QHeaderView.ResizeMode.Stretch)
         self._rows_table.setWordWrap(False)   # cut a long file name mid-word, not at the row number
-        for column, width in ((_ROLE_COLUMN, 134), (_NAME_COLUMN, 92)):
+        for column, width in ((_DELETE_COLUMN, 30), (_ROLE_COLUMN, 112), (_NAME_COLUMN, 92)):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self._rows_table.setColumnWidth(column, width)
-        header.setMinimumSectionSize(54)
+        header.setMinimumSectionSize(30)
         self._rows_table.itemChanged.connect(self._on_item_changed)
         self._rows_table.setVisible(False)
         root.addWidget(self._rows_table, 1)
@@ -189,6 +204,14 @@ class ResultsPanel(QWidget):
         self._warning_label.setStyleSheet(
             f"color: {theming.color(_WARNING_COLOR).name()}; font-size: 12px; padding: 2px;"
         )
+
+    def _on_theme_changed(self) -> None:
+        self._refresh_warning_style()
+        icon = _remove_circle_icon()
+        for index in range(self._rows_table.rowCount()):
+            button = self._delete_button(index)
+            if button is not None:
+                button.setIcon(icon)
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
@@ -221,9 +244,30 @@ class ResultsPanel(QWidget):
         self._updating = True
         try:
             self._rows_table.setRowCount(len(rows))
+            delete_icon = _remove_circle_icon()
+            delete_tip = tr(
+                "Delete this band row: its boxes are removed from the image.", self._language
+            )
             for index, row in enumerate(rows):
+                self._set_text(index, _DELETE_COLUMN, "")
+                button = QToolButton()
+                button.setObjectName("row_delete_btn")
+                button.setIcon(delete_icon)
+                button.setIconSize(QSize(18, 18))
+                button.setFixedSize(22, 22)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setToolTip(delete_tip)
+                button.setAccessibleName(delete_tip)
+                # A bound method, for the same reason as the role combo below.
+                button.clicked.connect(self._on_delete_clicked)
+                holder = QWidget()
+                holder.setStyleSheet("background: transparent;")
+                holder_layout = QHBoxLayout(holder)
+                holder_layout.setContentsMargins(0, 0, 0, 0)
+                holder_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignCenter)
+                self._rows_table.setCellWidget(index, _DELETE_COLUMN, holder)
                 # Row number first, so it stays readable when the file name is cut short.
-                self._set_text(index, 0, tr(
+                self._set_text(index, _ROW_COLUMN, tr(
                     "Row {row} · {image}", self._language, row=row.row_number, image=row.image_name,
                 )).setToolTip(row.image_name)
                 combo = QComboBox()
@@ -235,7 +279,8 @@ class ResultsPanel(QWidget):
                 combo.currentIndexChanged.connect(self._on_role_picked)
                 self._rows_table.setCellWidget(index, _ROLE_COLUMN, combo)
                 self._set_text(
-                    index, 2, "" if row.replicate is None else str(row.replicate), centre=True
+                    index, _REPLICATE_COLUMN,
+                    "" if row.replicate is None else str(row.replicate), centre=True,
                 )
                 name_item = QTableWidgetItem(row.name)
                 name_item.setToolTip(tr(
@@ -250,7 +295,7 @@ class ResultsPanel(QWidget):
                         "Saturated: lanes {lanes}" if len(saturated) > 1 else "Saturated: lane {lanes}",
                         self._language, lanes=lane_ranges(saturated),
                     )
-                item = self._set_text(index, 4, check)
+                item = self._set_text(index, _CHECK_COLUMN, check)
                 if saturated:
                     item.setForeground(theming.color(_WARNING_COLOR))
                 self._rows_table.setRowHeight(index, 30)
@@ -329,6 +374,19 @@ class ResultsPanel(QWidget):
 
     def _on_details_toggled(self, checked: bool) -> None:
         self._details_table.setVisible(bool(checked) and bool(self._row_keys))
+
+    def _delete_button(self, index: int) -> QToolButton | None:
+        holder = self._rows_table.cellWidget(index, _DELETE_COLUMN)
+        return holder.findChild(QToolButton) if holder is not None else None
+
+    def _on_delete_clicked(self) -> None:
+        if self._updating:
+            return
+        button = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self._delete_button(index) is button:
+                self.rowDeleteRequested.emit(key[0], key[1])
+                return
 
     def _on_role_picked(self, picked: int) -> None:
         if self._updating or not 0 <= picked < len(_ROLE_LABELS):

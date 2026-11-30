@@ -464,6 +464,54 @@ class QuantifyFlowTests(FlowCase):
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
         self.assertTrue(window._embedded_column_table.has_generated_figure())
 
+    def test_deleting_a_band_row_removes_its_boxes_and_keeps_the_other_rows(self) -> None:
+        window = self._open(self._two_row_blot())
+        first, second = self._rows(window)
+        window.results_panel.nameChanged.emit(second.key[0], second.key[1], "GAPDH")
+        loading_y = second.measurements[0]["box_y"]
+
+        window.results_panel._delete_button(0).click()
+        self._pump(0.05)
+
+        rows = self._rows(window)
+        self.assertEqual(len(rows), 1)
+        # The loading control stays a loading control and keeps its name.
+        self.assertEqual((rows[0].row_number, rows[0].role, rows[0].name), (1, ROLE_LOADING, "GAPDH"))
+        self.assertEqual(rows[0].measurements[0]["box_y"], loading_y)
+        boxes = window.canvas.ordered_auto_band_rows()
+        self.assertEqual([len(row) for row in boxes], [6])
+        self.assertEqual(len(window.canvas._auto_band_items), 6)
+        self.assertEqual(window.results_panel.row_count(), 1)
+        self.assertEqual(self._cell(window, 0, 0), "")       # no target left
+        self.assertNotEqual(self._cell(window, 1, 0), "")    # the loading values stay
+        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        self.assertIn("deleted", window._status_bar.currentMessage())
+
+    def test_deleting_the_last_band_row_empties_the_image(self) -> None:
+        window = self._open(self._one_row_blot())
+
+        window.results_panel._delete_button(0).click()
+        self._pump(0.05)
+
+        self.assertFalse(window.canvas._auto_band_items)
+        self.assertFalse(window._quant_session.has_rows())
+        self.assertEqual(window.results_panel.row_count(), 0)
+        # Detect Band finds the row again.
+        window.param_panel._auto_lane_btn.click()
+        self.assertEqual(len(window.canvas._auto_band_items), 6)
+
+    def test_ignored_row_can_be_brought_back_but_a_deleted_one_is_gone(self) -> None:
+        window = self._open(self._two_row_blot(), self._one_row_blot([15000.0] * 6, seed=3))
+        keys = [row.key for row in self._rows(window)]
+
+        window.results_panel.roleChanged.emit(keys[1][0], keys[1][1], ROLE_IGNORE)
+        self.assertEqual(len(self._rows(window)), 3)
+        window.results_panel.rowDeleteRequested.emit(keys[2][0], keys[2][1])
+
+        self.assertEqual([row.key for row in self._rows(window)], keys[:2])
+        self.assertFalse(window._image_panels[1].canvas._auto_band_items)
+        self.assertEqual(len(window._image_panels[0].canvas._auto_band_items), 12)
+
     def test_raw_volume_can_be_chosen_instead_of_net(self) -> None:
         window = self._open(self._two_row_blot())
         table = window._embedded_column_table
@@ -497,7 +545,7 @@ class QuantifyFlowTests(FlowCase):
                  for code, details in window._quant_session.warnings()]
         self.assertEqual(codes, [("saturated", 1, "6")])
         self.assertFalse(window.results_panel._warning_label.isHidden())
-        self.assertIn("lane 6", window.results_panel._rows_table.item(0, 4).text())
+        self.assertIn("lane 6", window.results_panel._rows_table.item(0, 5).text())
 
     def test_protein_name_is_kept_with_the_row(self) -> None:
         window = self._open(self._two_row_blot())

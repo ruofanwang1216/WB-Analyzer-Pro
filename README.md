@@ -31,9 +31,11 @@ The app has two workspaces and one Export button.
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
    - set each row's **role** (target, loading control, ignore) and type its
-     **protein** name;
-   - type the lane names in the data table header. The same names are used by
-     the chart and by the figure.
+     **protein** name. **Ignore** keeps a row for later; the ⊗ in front of a
+     row deletes it together with its boxes;
+   - name the lanes in the data table header or by double-clicking a group
+     name under its bar: table, chart and figure always show the same names.
+     Double-clicking an axis title on the chart edits it in place, as in Prism.
 
 The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips

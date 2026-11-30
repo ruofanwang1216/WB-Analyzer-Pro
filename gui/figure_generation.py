@@ -18,6 +18,8 @@ from PySide6.QtGui import (
     QPainter,
     QPdfWriter,
     QPen,
+    QPolygonF,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -801,17 +803,37 @@ class FigureControlDialog(QDialog):
         self._emit_changed()
 
 
+class _InlineTextEdit(QLineEdit):
+    """The one-line editor that opens over a text of the chart; Esc leaves it unchanged."""
+
+    cancelled = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class _PrismBarPlotWidget(QWidget):
     """Column bar graph drawn in the GraphPad Prism look.
 
     All geometry is computed in *figure units* (1 unit = 1 pt in the exported
     PDF).  The on-screen widget is the figure scaled by ``display_scale``, so
     zooming the preview never changes the figure's proportions.
+
+    As in Prism, double-clicking a text (the figure title, an axis title or a
+    group name under a bar) edits it where it stands.
     """
 
     clicked = Signal()
     openControlPanel = Signal(str)
     styleEdited = Signal()
+    textEdited = Signal()                 # a title was retyped on the chart
+    groupNameEdited = Signal(int, str)    # group position, new name
+
+    _TITLE_TARGETS = ("title", "x_title", "y_title")
 
     _TICK_LEN = 9.0
     _TICK_GAP = 5.0
@@ -825,9 +847,18 @@ class _PrismBarPlotWidget(QWidget):
         means: list[float],
         errors: list[float],
         style_config: FigureStyleConfig | None = None,
+        title_hints: dict[str, str] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
+        # Faint on-screen stand-ins for an empty axis title, so there is
+        # something to double-click.  They are never exported.
+        self._title_hints = dict(title_hints or {})
+        self._edit_tip = self._title_hints.pop("tip", "")
+        self._group_label_polys: list[QPolygonF] = []
+        self._group_label_anchors: list[QPointF] = []
+        self._text_editor: _InlineTextEdit | None = None
+        self._text_edit_target: tuple[str, int] | None = None
         self._group_names = group_names
         self._grouped_values = grouped_values
         self._means = means
@@ -873,7 +904,9 @@ class _PrismBarPlotWidget(QWidget):
     def _update_handle_rects(self) -> None:
         """Compute handle positions via a fresh compute_layout call."""
         _y_min, _y_max, major_ticks, _minor = self._axis_ticks()
-        layout = self.compute_layout(self._style_config, self._logical_size(), major_ticks)
+        layout = self.compute_layout(
+            self._style_config, self._logical_size(), major_ticks, hints=True
+        )
         p = layout["plot"]
         if p.isNull() or p.width() <= 10 or p.height() <= 10:
             return
@@ -911,7 +944,22 @@ class _PrismBarPlotWidget(QWidget):
                         event.accept()
                         return
 
-            # 2. Left-click on the Y axis area → show Y handles (check Y before X to
+            # 2. A title lies inside its axis area, so it is tried first: a click
+            #    selects it (arrow keys then nudge it).
+            for name, rect in (
+                ("title", self._title_hit_rect),
+                ("x_title", self._x_title_hit_rect),
+                ("y_title", self._y_title_hit_rect),
+            ):
+                if rect.contains(pos):
+                    self.setFocus(Qt.FocusReason.MouseFocusReason)
+                    self._axis_handle_mode = None
+                    self._selected_text_object = name
+                    self.update()
+                    event.accept()
+                    return
+
+            # 3. Left-click on the Y axis area → show Y handles (check Y before X to
             #    avoid the corner ambiguity at plot.left(), plot.bottom()).
             if self._y_axis_hit_rect.contains(pos):
                 new_mode = "y" if self._axis_handle_mode != "y" else None
@@ -922,7 +970,7 @@ class _PrismBarPlotWidget(QWidget):
                 event.accept()
                 return
 
-            # 3. Left-click on the X axis area → show X handles.
+            # 4. Left-click on the X axis area → show X handles.
             if self._x_axis_hit_rect.contains(pos):
                 new_mode = "x" if self._axis_handle_mode != "x" else None
                 self._axis_handle_mode = new_mode
@@ -932,28 +980,13 @@ class _PrismBarPlotWidget(QWidget):
                 event.accept()
                 return
 
-            # 4. Click elsewhere → dismiss handles.
+            # 5. Click elsewhere → dismiss handles.
             if self._axis_handle_mode is not None:
                 self._axis_handle_mode = None
                 self.update()
 
-            # 5. Regular left-click handling (text labels, bars, etc.).
+            # 6. Bars open their style settings.
             self.setFocus(Qt.FocusReason.MouseFocusReason)
-            if self._title_hit_rect.contains(pos):
-                self._selected_text_object = "title"
-                self.update()
-                event.accept()
-                return
-            if self._x_title_hit_rect.contains(pos):
-                self._selected_text_object = "x_title"
-                self.update()
-                event.accept()
-                return
-            if self._y_title_hit_rect.contains(pos):
-                self._selected_text_object = "y_title"
-                self.update()
-                event.accept()
-                return
             for bar_rect in self._bar_hit_rects:
                 if bar_rect.contains(pos):
                     self.openControlPanel.emit("style")
@@ -991,6 +1024,10 @@ class _PrismBarPlotWidget(QWidget):
                 self.styleEdited.emit()
             event.accept()
             return
+        target = self._text_target_at(self._to_logical(event.position()))
+        tip = self._edit_tip if target is not None and self._text_editor is None else ""
+        if tip != self.toolTip():
+            self.setToolTip(tip)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
@@ -1005,9 +1042,12 @@ class _PrismBarPlotWidget(QWidget):
     def mouseDoubleClickEvent(self, event) -> None:
         self.clicked.emit()
         pos = self._to_logical(event.position())
-        if self._title_hit_rect.contains(pos):
-            self.openControlPanel.emit("general")
-        elif self._y_axis_hit_rect.contains(pos):
+        target = self._text_target_at(pos)
+        if target is not None:
+            self.begin_text_edit(*target)
+            event.accept()
+            return
+        if self._y_axis_hit_rect.contains(pos):
             self.openControlPanel.emit("axis")
         elif self._x_axis_hit_rect.contains(pos):
             self.openControlPanel.emit("axis")
@@ -1015,6 +1055,116 @@ class _PrismBarPlotWidget(QWidget):
             self.openControlPanel.emit("general")
         event.accept()
         super().mouseDoubleClickEvent(event)
+
+    # ------------------------------------------------------------------ text editing
+    def _text_target_at(self, pos: QPoint) -> tuple[str, int] | None:
+        """The editable text under a point (figure units): a title or a group name."""
+        for name, rect in (
+            ("title", self._title_hit_rect),
+            ("x_title", self._x_title_hit_rect),
+            ("y_title", self._y_title_hit_rect),
+        ):
+            if rect.contains(pos):
+                return name, -1
+        point = QPointF(pos)
+        for index, polygon in enumerate(self._group_label_polys):
+            if polygon.containsPoint(point, Qt.FillRule.OddEvenFill):
+                return "group", index
+        return None
+
+    def is_editing_text(self) -> bool:
+        return self._text_editor is not None
+
+    def begin_text_edit(self, target: str, index: int = -1) -> bool:
+        """Open the editor over a title ("title", "x_title", "y_title") or a group name."""
+        self._finish_text_edit(commit=True)
+        cfg = self._style_config
+        if target == "group":
+            if not (0 <= index < len(self._group_names) and index < len(self._group_label_anchors)):
+                return False
+            text = self._group_names[index]
+            anchor = self._group_label_anchors[index]
+            font_size = cfg.tick_label_font_size
+            centred_on_anchor = False
+        elif target in self._TITLE_TARGETS:
+            rect = {
+                "title": self._title_hit_rect,
+                "x_title": self._x_title_hit_rect,
+                "y_title": self._y_title_hit_rect,
+            }[target]
+            if rect.isNull():
+                return False
+            text = str(getattr(cfg, target))
+            anchor = QPointF(rect.center())
+            font_size = int(getattr(cfg, f"{target}_font_size"))
+            centred_on_anchor = True
+        else:
+            return False
+
+        scale = self._display_scale
+        editor = _InlineTextEdit(self)
+        editor.setObjectName("chart_text_editor")
+        font = QFont(cfg.font_family)
+        font.setPixelSize(int(max(12, min(22, round(font_size * scale)))))
+        editor.setFont(font)
+        editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # The figure page is white in both themes, and so is its editor.
+        editor.setProperty("_theme_static", True)
+        editor.setStyleSheet(
+            "QLineEdit { background: #FFFFFF; color: #000000; border: 1px solid #4A6A8A;"
+            " border-radius: 3px; padding: 1px 4px; selection-background-color: #B8D0E8;"
+            " selection-color: #000000; }"
+        )
+        editor.setText(text)
+        metrics = QFontMetrics(font)
+        width = min(self.width(), max(150, metrics.horizontalAdvance(text) + 44))
+        height = metrics.height() + 8
+        x = anchor.x() * scale - width / 2.0
+        y = anchor.y() * scale - (height / 2.0 if centred_on_anchor else 0.0)
+        x = max(0.0, min(float(self.width() - width), x))
+        y = max(0.0, min(float(self.height() - height), y))
+        editor.setGeometry(int(round(x)), int(round(y)), int(width), int(height))
+        editor.editingFinished.connect(self._commit_text_edit)
+        editor.cancelled.connect(self._cancel_text_edit)
+        self._text_editor = editor
+        self._text_edit_target = (target, index)
+        self._axis_handle_mode = None
+        self._selected_text_object = None
+        editor.show()
+        editor.selectAll()
+        editor.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.update()
+        return True
+
+    def _commit_text_edit(self) -> None:
+        self._finish_text_edit(commit=True)
+
+    def _cancel_text_edit(self) -> None:
+        self._finish_text_edit(commit=False)
+
+    def _finish_text_edit(self, *, commit: bool) -> None:
+        editor = self._text_editor
+        target = self._text_edit_target
+        if editor is None or target is None:
+            return
+        # Cleared first: hiding the editor takes its focus, which reports
+        # "editing finished" once more.
+        self._text_editor = None
+        self._text_edit_target = None
+        text = editor.text().strip()
+        editor.hide()
+        editor.deleteLater()
+        self.update()
+        if not commit:
+            return
+        name, index = target
+        if name == "group":
+            # A group cannot be nameless; an emptied field keeps the old name.
+            if text and 0 <= index < len(self._group_names) and text != self._group_names[index]:
+                self.groupNameEdited.emit(index, text)
+        elif text != str(getattr(self._style_config, name)).strip():
+            setattr(self._style_config, name, text)
+            self.textEdited.emit()
 
     def keyPressEvent(self, event) -> None:
         if self._selected_text_object is None:
@@ -1189,7 +1339,21 @@ class _PrismBarPlotWidget(QWidget):
         return font
 
     # ------------------------------------------------------------------ layout
-    def _margins(self, config: FigureStyleConfig, major_ticks: list[float], plot_w: float) -> dict[str, float]:
+    def _title_text(self, config: FigureStyleConfig, name: str, hints: bool) -> str:
+        """An axis title, or on screen (``hints``) its grey stand-in when it is empty."""
+        text = str(getattr(config, name))
+        if text.strip() or not hints:
+            return text
+        return self._title_hints.get(name, "")
+
+    def _margins(
+        self,
+        config: FigureStyleConfig,
+        major_ticks: list[float],
+        plot_w: float,
+        *,
+        hints: bool = False,
+    ) -> dict[str, float]:
         tick_font = self._font(config.tick_label_font_size, config.tick_label_bold)
         fm = QFontMetrics(tick_font)
         labels = self._tick_labels(major_ticks) or ["0"]
@@ -1198,7 +1362,7 @@ class _PrismBarPlotWidget(QWidget):
         x_axis_w = float(config.x_axis_thickness)
 
         y_title_w = 0.0
-        if config.y_title.strip():
+        if self._title_text(config, "y_title", hints).strip():
             y_title_w = QFontMetrics(self._font(config.y_title_font_size, config.y_title_bold)).height() + 10.0
 
         left = self._EDGE + y_title_w + max_y_label_w + self._TICK_GAP + self._TICK_LEN + y_axis_w / 2.0
@@ -1229,7 +1393,7 @@ class _PrismBarPlotWidget(QWidget):
             left = max(left, overflow_left + self._EDGE)
 
         x_title_h = 0.0
-        if config.x_title.strip():
+        if self._title_text(config, "x_title", hints).strip():
             x_title_h = QFontMetrics(self._font(config.x_title_font_size, config.x_title_bold)).height() + 10.0
 
         bottom = self._EDGE + x_axis_w / 2.0 + self._TICK_LEN + self._TICK_GAP + x_tick_h + x_title_h
@@ -1242,13 +1406,17 @@ class _PrismBarPlotWidget(QWidget):
             "x_tick_h": float(x_tick_h),
         }
 
-    def preferred_size(self) -> QSize:
-        """Figure size (in figure units) that fits the plot area and all labels."""
+    def preferred_size(self, *, for_export: bool = False) -> QSize:
+        """Figure size (in figure units) that fits the plot area and all labels.
+
+        On screen an empty axis title keeps its place, shown as a grey stand-in
+        to double-click; the exported page has no such room.
+        """
         cfg = self._style_config
         _y_min, _y_max, major, _minor = self._axis_ticks()
         plot_w = max(20, int(cfg.plot_width))
         plot_h = max(20, int(cfg.plot_height))
-        m = self._margins(cfg, major, plot_w)
+        m = self._margins(cfg, major, plot_w, hints=not for_export)
         return QSize(int(m["left"] + plot_w + m["right"]), int(m["top"] + plot_h + m["bottom"]))
 
     def compute_layout(
@@ -1256,11 +1424,13 @@ class _PrismBarPlotWidget(QWidget):
         config: FigureStyleConfig,
         size: QSize,
         major_ticks: list[float] | None = None,
+        *,
+        hints: bool = False,
     ) -> dict[str, QRect]:
         major_ticks = major_ticks or []
         desired_w = max(20, int(config.plot_width))
         desired_h = max(20, int(config.plot_height))
-        m = self._margins(config, major_ticks, desired_w)
+        m = self._margins(config, major_ticks, desired_w, hints=hints)
         left, top, right, bottom = int(m["left"]), int(m["top"]), int(m["right"]), int(m["bottom"])
 
         available_w = max(20, size.width() - left - right)
@@ -1297,7 +1467,7 @@ class _PrismBarPlotWidget(QWidget):
             plot.left() - config.y_axis_thickness / 2.0 - self._TICK_LEN - self._TICK_GAP - m["y_label_w"]
         )
         text_h = y_title_metrics.height()
-        text_w = y_title_metrics.horizontalAdvance(config.y_title)
+        text_w = y_title_metrics.horizontalAdvance(self._title_text(config, "y_title", hints))
         y_title_center_x = y_label_left - 10 - text_h / 2.0
         y_title_center_y = plot.center().y()
         y_title_rect = QRect(
@@ -1333,7 +1503,7 @@ class _PrismBarPlotWidget(QWidget):
         y_min, y_max, major_ticks, minor_ticks = self._axis_ticks()
         y_range = max(1e-9, y_max - y_min)
 
-        layout = self.compute_layout(cfg, size, major_ticks)
+        layout = self.compute_layout(cfg, size, major_ticks, hints=editing)
         plot = layout["plot"]
         if plot.isNull() or plot.width() <= 10 or plot.height() <= 10:
             return
@@ -1472,6 +1642,8 @@ class _PrismBarPlotWidget(QWidget):
                 )
 
         # X ticks (outward, one per column) and group labels.
+        self._group_label_polys = []
+        self._group_label_anchors = []
         tick_y0 = bottom + x_axis_w / 2.0
         painter.setPen(flat_pen(ink, x_axis_w))
         for cx in centers:
@@ -1484,51 +1656,66 @@ class _PrismBarPlotWidget(QWidget):
             label_top = tick_y0 + self._TICK_LEN + self._TICK_GAP
             for cx, name in zip(centers, self._group_names):
                 text_w = float(tick_metrics.horizontalAdvance(name)) + 2.0
+                self._group_label_anchors.append(QPointF(cx, label_top))
                 if rotation == 0:
                     painter.drawText(
                         QRectF(cx - max(slot_w, text_w) / 2.0, label_top, max(slot_w, text_w), label_h),
                         Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
                         name,
                     )
+                    self._group_label_polys.append(QPolygonF(
+                        QRectF(cx - text_w / 2.0, label_top, text_w, label_h).adjusted(-3, -2, 3, 2)
+                    ))
                 else:
                     # Prism style: the end of the label sits under its tick and
                     # the text runs down to the left.
+                    origin = QPointF(cx, label_top + label_h * math.sin(rad) / 2.0)
+                    text_rect = QRectF(-text_w, -label_h / 2.0, text_w, label_h)
                     painter.save()
-                    painter.translate(QPointF(cx, label_top + label_h * math.sin(rad) / 2.0))
+                    painter.translate(origin)
                     painter.rotate(-rotation)
                     painter.drawText(
-                        QRectF(-text_w, -label_h / 2.0, text_w, label_h),
+                        text_rect,
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                         name,
                     )
                     painter.restore()
+                    turned = QTransform().translate(origin.x(), origin.y()).rotate(-rotation)
+                    self._group_label_polys.append(
+                        turned.map(QPolygonF(text_rect.adjusted(-3, -2, 3, 2)))
+                    )
 
-        if cfg.x_title.strip():
-            painter.setFont(self._font(cfg.x_title_font_size, cfg.x_title_bold))
-            painter.setPen(QPen(ink, 1.0))
+        hint_ink = QColor("#A3ABA8")
+        x_title = self._title_text(cfg, "x_title", editing)
+        if x_title.strip():
+            is_hint = not cfg.x_title.strip()
+            painter.setFont(self._font(cfg.x_title_font_size, cfg.x_title_bold and not is_hint))
+            painter.setPen(QPen(hint_ink if is_hint else ink, 1.0))
             painter.drawText(
                 layout["x_title_rect"],
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
-                cfg.x_title,
+                x_title,
             )
             self._x_title_hit_rect = layout["x_title_rect"].adjusted(-6, -4, 6, 4)
         else:
             self._x_title_hit_rect = QRect()
 
-        if cfg.y_title.strip():
-            y_font = self._font(cfg.y_title_font_size, cfg.y_title_bold)
+        y_title = self._title_text(cfg, "y_title", editing)
+        if y_title.strip():
+            is_hint = not cfg.y_title.strip()
+            y_font = self._font(cfg.y_title_font_size, cfg.y_title_bold and not is_hint)
             y_metrics = QFontMetrics(y_font)
-            span = max(float(plot.height()), float(y_metrics.horizontalAdvance(cfg.y_title)) + 10.0)
+            span = max(float(plot.height()), float(y_metrics.horizontalAdvance(y_title)) + 10.0)
             painter.save()
             painter.setFont(y_font)
-            painter.setPen(QPen(ink, 1.0))
+            painter.setPen(QPen(hint_ink if is_hint else ink, 1.0))
             y_title_rect = layout["y_title_rect"]
             painter.translate(QPointF(y_title_rect.center().x() + 0.5, y_title_rect.center().y() + 0.5))
             painter.rotate(-90)
             painter.drawText(
                 QRectF(-span / 2.0, -y_metrics.height() / 2.0, span, float(y_metrics.height())),
                 Qt.AlignmentFlag.AlignCenter,
-                cfg.y_title,
+                y_title,
             )
             painter.restore()
             self._y_title_hit_rect = y_title_rect.adjusted(-6, -4, 6, 4)
@@ -1577,6 +1764,8 @@ class _PrismBarPlotWidget(QWidget):
             for r in self._y_handle_rects:
                 painter.drawRect(r)
 
+        if self._text_editor is not None:
+            return
         selected_rect = {
             "title": self._title_hit_rect,
             "x_title": self._x_title_hit_rect,
@@ -2028,11 +2217,18 @@ class ColumnTableWindow(QMainWindow):
             means=means,
             errors=errors,
             style_config=self._figure_style_config,
+            title_hints={
+                "x_title": tr("X axis title", self._language),
+                "y_title": tr("Y axis title", self._language),
+                "tip": tr("Double-click to edit", self._language),
+            },
             parent=scroll,
         )
         plot.clicked.connect(lambda: self.panelFocusRequested.emit("figure"))
         plot.openControlPanel.connect(self._on_plot_open_control_panel)
         plot.styleEdited.connect(self._on_style_config_changed)
+        plot.textEdited.connect(self._on_plot_text_edited)
+        plot.groupNameEdited.connect(self._on_plot_group_renamed)
         plot.apply_auto_width()
         preferred = plot.preferred_size()
         self._preview_plot = plot
@@ -2084,6 +2280,42 @@ class ColumnTableWindow(QMainWindow):
                 self._preview_plot.update()
             except RuntimeError:
                 self._preview_plot = None
+
+    def _on_plot_text_edited(self) -> None:
+        """A title was retyped on the chart: resize the page, keep the settings window in step."""
+        self._on_style_config_changed()
+        dialog = self._figure_control_dialog
+        if dialog is None:
+            return
+        # Its text fields still show the old title; build it again where it was.
+        section = "general"
+        row = dialog._sidebar.currentRow()
+        if 0 <= row < len(dialog._SECTIONS):
+            section = dialog._SECTIONS[row][1]
+        reopen = dialog.isVisible()
+        before = self._figure_style_before_dialog
+        self._refresh_figure_control_dialog()
+        if reopen:
+            self._show_figure_control_dialog(section)
+            self._figure_style_before_dialog = before
+
+    def _on_plot_group_renamed(self, group_index: int, name: str) -> None:
+        """A group name was retyped under its bar: the table header follows."""
+        self._rename_group(group_index, name)
+
+    def _rename_group(self, group_index: int, name: str) -> bool:
+        """Give a group another name everywhere: table header, chart and figure."""
+        name = str(name).strip()
+        if not name or not 0 <= group_index < self._samples:
+            return False
+        if name == self._group_names[group_index]:
+            return False
+        self._group_names[group_index] = name
+        self._refresh_header_visuals()
+        # The chart and the figure take their lane names from here.
+        self.auto_generate_figure()
+        self.groupNamesChanged.emit()
+        return True
 
     def _on_figure_style_undo_clicked(self) -> None:
         if not self._figure_style_history:
@@ -2308,7 +2540,7 @@ class ColumnTableWindow(QMainWindow):
         """
         if self._preview_plot is None:
             return False
-        size = self._preview_plot.preferred_size()
+        size = self._preview_plot.preferred_size(for_export=True)
         if size.width() <= 0 or size.height() <= 0:
             return False
         resolution = 300
@@ -2458,17 +2690,8 @@ class ColumnTableWindow(QMainWindow):
         self._editing_group_index = None
         updated = editor.text().strip()
         editor.deleteLater()
-        if group_index is None or group_index < 0 or group_index >= self._samples:
-            return
-        if not updated:
-            return
-        if updated == self._group_names[group_index]:
-            return
-        self._group_names[group_index] = updated
-        self._refresh_header_visuals()
-        # The chart and the figure take their lane names from here.
-        self.auto_generate_figure()
-        self.groupNamesChanged.emit()
+        if group_index is not None:
+            self._rename_group(group_index, updated)
 
     def _refresh_header_visuals(self) -> None:
         if self._table is None:

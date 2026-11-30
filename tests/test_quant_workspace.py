@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pandas as pd
-from PySide6.QtCore import QMimeData, QUrl
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
@@ -115,6 +115,117 @@ class DataTableTests(unittest.TestCase):
 
         self.assertEqual(table.group_names(), ["Group A", "Group B", "siRNA"])
         self.assertEqual(seen, [True])
+
+    # ── Editing the chart's texts in place ────────────────────────────────────
+
+    def _chart(self, table: ColumnTableWindow):
+        """The drawn chart of a table with a target ÷ loading pair."""
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+        plot = table._preview_plot
+        plot.resize(plot.preferred_size())
+        plot.grab()   # painting places the texts that can be clicked
+        return plot
+
+    @staticmethod
+    def _double_click(plot, point: QPoint) -> None:
+        scale = plot.display_scale()
+        position = QPointF(point.x() * scale, point.y() * scale)
+        plot.mouseDoubleClickEvent(QMouseEvent(
+            QEvent.Type.MouseButtonDblClick, position, plot.mapToGlobal(position),
+            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+        ))
+
+    def test_double_click_on_a_group_name_renames_it_in_chart_and_table(self) -> None:
+        table = self._table()
+        plot = self._chart(table)
+        seen: list[bool] = []
+        table.groupNamesChanged.connect(lambda: seen.append(True))
+        opened: list[str] = []
+        plot.openControlPanel.connect(opened.append)
+
+        centre = plot._group_label_polys[1].boundingRect().center().toPoint()
+        self._double_click(plot, centre)
+
+        self.assertTrue(plot.is_editing_text())
+        self.assertEqual(plot._text_editor.text(), "Group B")
+        self.assertEqual(opened, [])          # the settings window stays shut
+        plot._text_editor.setText("Drug")
+        plot._commit_text_edit()
+
+        self.assertEqual(table.group_names(), ["Group A", "Drug", "Group C"])
+        self.assertEqual(table._table.horizontalHeaderItem(3).text(), "Drug")
+        self.assertEqual(table._preview_plot._group_names[1], "Drug")
+        self.assertEqual(seen, [True])
+
+    def test_renaming_in_the_table_header_renames_the_group_on_the_chart(self) -> None:
+        table = self._table()
+        self._chart(table)
+
+        table._begin_inline_header_edit(0)
+        table._header_editor.setText("Control")
+        table._commit_header_edit()
+
+        self.assertEqual(table._preview_plot._group_names, ["Control", "Group B", "Group C"])
+
+    def test_double_click_on_the_y_title_edits_it_in_place(self) -> None:
+        table = self._table()
+        plot = self._chart(table)
+
+        self._double_click(plot, plot._y_title_hit_rect.center())
+        self.assertEqual(plot._text_editor.text(), "Relative Protein Level")
+        plot._text_editor.setText("pERK / GAPDH")
+        plot._commit_text_edit()
+
+        self.assertFalse(plot.is_editing_text())
+        self.assertEqual(table._figure_style_config.y_title, "pERK / GAPDH")
+        # The title stays when the measurements are refreshed.
+        table.set_measured_rows(_measured([[10, 20, 31]], [[5, 5, 5]]))
+        self.assertEqual(table._figure_style_config.y_title, "pERK / GAPDH")
+
+    def test_empty_x_title_shows_a_hint_that_can_be_double_clicked(self) -> None:
+        table = self._table()
+        plot = self._chart(table)
+        self.assertEqual(table._figure_style_config.x_title, "")
+        self.assertFalse(plot._x_title_hit_rect.isNull())
+        # The stand-in keeps the title's place on screen only, never in the export.
+        on_screen = plot.preferred_size()
+        size_without_title = plot.preferred_size(for_export=True)
+        self.assertGreater(on_screen.height(), size_without_title.height())
+
+        self._double_click(plot, plot._x_title_hit_rect.center())
+        self.assertEqual(plot._text_editor.text(), "")
+        plot._text_editor.setText("Treatment")
+        plot._commit_text_edit()
+
+        self.assertEqual(table._figure_style_config.x_title, "Treatment")
+        self.assertEqual(plot.preferred_size(for_export=True), on_screen)
+
+    def test_escape_and_an_emptied_group_name_change_nothing(self) -> None:
+        table = self._table()
+        plot = self._chart(table)
+
+        plot.begin_text_edit("y_title")
+        plot._text_editor.setText("Something else")
+        QTest.keyClick(plot._text_editor, Qt.Key.Key_Escape)
+        self.assertFalse(plot.is_editing_text())
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
+        plot.begin_text_edit("group", 0)
+        plot._text_editor.setText("   ")
+        plot._commit_text_edit()
+        self.assertEqual(table.group_names()[0], "Group A")
+
+    def test_double_click_elsewhere_still_opens_the_chart_settings(self) -> None:
+        table = self._table()
+        plot = self._chart(table)
+        opened: list[str] = []
+        plot.openControlPanel.disconnect()
+        plot.openControlPanel.connect(opened.append)
+
+        self._double_click(plot, plot._plot_rect_cache.center())
+
+        self.assertFalse(plot.is_editing_text())
+        self.assertIn("general", opened)
 
     def test_value_choice_is_net_by_default_and_reports_a_change(self) -> None:
         table = self._table()
