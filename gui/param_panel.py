@@ -25,7 +25,8 @@ from utils.i18n import LANG_EN, tr
 
 
 _HELP_TEXT = (
-    "Boxes appear on every band when an image opens, and the numbers update as you change them.\n"
+    "Select an image and click Detect Band: a box appears on every band and is measured.\n"
+    "The numbers update as you change the boxes.\n"
     "Wrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\n"
     "Drag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\n"
     "Hold Space + drag to pan. Scroll to zoom."
@@ -196,7 +197,7 @@ class ParamPanel(QWidget):
         header_row.addWidget(lane_inc)
         layout.addLayout(header_row)
 
-        self._auto_lane_btn = QPushButton("Detect again")
+        self._auto_lane_btn = QPushButton("Detect Band")
         self._auto_lane_btn.setObjectName("auto_lane_btn")
         self._auto_lane_btn.setFixedHeight(26)
         self._auto_lane_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -239,9 +240,9 @@ class ParamPanel(QWidget):
         self._roi_group.setTitle(tr("Band boxes", language))
         self._roi_title.setText(tr("Bands", language))
         self._lanes_label.setText(tr("Lanes", language))
-        self._auto_lane_btn.setText(tr("Detect again", language))
+        self._auto_lane_btn.setText(tr("Detect Band", language))
         self._auto_lane_btn.setToolTip(tr(
-            "Find the bands of the selected image again with the lane count shown above. "
+            "Find, box and measure the bands of the selected image. "
             "Boxes you moved or drew are replaced.",
             language,
         ))

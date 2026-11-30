@@ -66,6 +66,38 @@ class QuantSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             session.set_role("a.tif", 1, "something else")
 
+    def test_groups_side_by_side_share_a_role_and_count_as_replicates(self) -> None:
+        def group(values, x, y):
+            rows = _row(values)
+            for lane, m in enumerate(rows):
+                m.update(box_x=x + 10 * lane, box_y=y)
+            return rows
+
+        session = QuantSession()
+        # Two groups of three lanes on the upper line, two on the lower line.
+        session.set_image_rows("a.tif", "a.tif", [
+            group([10, 20, 30], 10, 5), group([11, 21, 31], 100, 6),
+            group([5, 5, 5], 10, 60), group([6, 6, 6], 100, 61),
+        ])
+
+        rows = session.rows()
+        self.assertEqual(
+            [(r.role, r.replicate) for r in rows],
+            [(ROLE_TARGET, 1), (ROLE_TARGET, 2), (ROLE_LOADING, 1), (ROLE_LOADING, 2)],
+        )
+        self.assertEqual(session.table(), {
+            "lanes": 3, "replicates": 2,
+            "target": [[10.0, 20.0, 30.0], [11.0, 21.0, 31.0]],
+            "loading": [[5.0, 5.0, 5.0], [6.0, 6.0, 6.0]],
+        })
+
+        # The second group can still be given another job: a loading control.
+        session.set_role("a.tif", 2, ROLE_LOADING)
+        self.assertEqual(
+            [(r.role, r.replicate) for r in session.rows()[:2]],
+            [(ROLE_TARGET, 1), (ROLE_LOADING, 1)],
+        )
+
     def test_missing_partner_leaves_that_table_row_empty(self) -> None:
         session = QuantSession()
         session.set_image_rows("a.tif", "a.tif", [_row([1, 2, 3])])

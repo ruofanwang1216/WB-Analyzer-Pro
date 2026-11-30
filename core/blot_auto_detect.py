@@ -15,6 +15,12 @@ opened:
 Every row is detected on its own because membrane strips are often cut and
 imaged side by side: their lanes need not line up.
 
+A row can also hold several separate groups of bands next to each other (two
+sets of samples, replicates, an IP beside its input).  When the groups are of
+equal size each one is detected on its own and becomes its own band row, so a
+saturated group cannot spoil the boxes of a clean one and each group can get
+its own role.  Groups of unequal size stay one row.
+
 The estimate is a first guess.  Callers must let the user change the lane
 count and run the detection again.
 """
@@ -38,6 +44,10 @@ MAX_LANES = 24
 STRONG_ROW_SHARE = 0.30
 # An edge lane under this share of the typical band is treated as blank.
 EDGE_EMPTY_SHARE = 0.10
+# Bands further apart than this many lane widths (edge to edge) start a new group.
+GROUP_GAP_PITCHES = 0.8
+# Groups count as equal while the widest is at most this much wider than the narrowest.
+GROUP_WIDTH_RATIO = 1.6
 
 
 def _strong_rows(signal: np.ndarray) -> list[dict]:
@@ -63,12 +73,11 @@ def _row_line(signal: np.ndarray, row: dict) -> np.ndarray:
     return gaussian_filter1d(line, max(1.0, width / 300.0))
 
 
-def _band_peaks(line: np.ndarray) -> list[int]:
-    """Columns of the separate bands along one row.
+def _significant_peaks(line: np.ndarray) -> list[tuple[int, float]]:
+    """(column, height) of every bump that stands out from its surroundings.
 
-    A bump counts when it stands out from its own surroundings (prominence of
-    at least 30 % of its height), so faint bands next to strong ones count,
-    while ripples on top of one band do not.
+    A bump counts with a prominence of at least 30 % of its height, so faint
+    bands next to strong ones count, while ripples on top of one band do not.
     """
     from scipy.signal import find_peaks, peak_prominences
 
@@ -80,11 +89,16 @@ def _band_peaks(line: np.ndarray) -> list[int]:
     if len(peaks) == 0:
         return []
     prominences = peak_prominences(padded, peaks)[0]
-    kept = [
+    return [
         (int(peak - 1), float(padded[peak]))
         for peak, prominence in zip(peaks, prominences)
         if prominence >= 0.3 * padded[peak]
     ]
+
+
+def _band_peaks(line: np.ndarray) -> list[int]:
+    """Columns of the separate bands along one row."""
+    kept = _significant_peaks(line)
     if len(kept) >= 3:
         # Two peaks much closer than the usual lane spacing are one band.
         gaps = np.diff([column for column, _ in kept])
@@ -100,6 +114,99 @@ def _band_peaks(line: np.ndarray) -> list[int]:
     return [column for column, _ in kept]
 
 
+def _band_clusters(line: np.ndarray) -> list[dict]:
+    """Stretches of touching bands along one row, left to right.
+
+    Neighbouring peaks belong to one stretch unless the profile between them
+    drops to a quarter of the lower peak.  Each stretch runs out to half the
+    height of its outermost peaks.
+    """
+    peaks = _significant_peaks(line)
+    if not peaks:
+        return []
+    runs = [[peaks[0]]]
+    for before, after in zip(peaks, peaks[1:]):
+        valley = float(line[before[0]:after[0] + 1].min())
+        if valley <= 0.25 * min(before[1], after[1]):
+            runs.append([after])
+        else:
+            runs[-1].append(after)
+    clusters = []
+    for run in runs:
+        left = run[0][0]
+        while left > 0 and line[left - 1] >= 0.5 * run[0][1]:
+            left -= 1
+        right = run[-1][0]
+        while right < len(line) - 1 and line[right + 1] >= 0.5 * run[-1][1]:
+            right += 1
+        clusters.append({
+            "left": left, "right": right,
+            "peaks": [column for column, _ in run],
+            "mass": float(line[left:right + 1].sum()),
+        })
+    return clusters
+
+
+def _lane_pitch(clusters: list[dict]) -> float | None:
+    """Usual distance between neighbouring bands, or None when it cannot be told."""
+    spacings = [
+        float(b - a)
+        for cluster in clusters
+        for a, b in zip(cluster["peaks"], cluster["peaks"][1:])
+    ]
+    if not spacings:
+        peaks = [column for cluster in clusters for column in cluster["peaks"]]
+        spacings = [float(b - a) for a, b in zip(peaks, peaks[1:])]
+    if not spacings:
+        return None
+    # The lower half: a wide gap between two groups must not pass as the pitch.
+    spacings.sort()
+    return float(np.median(spacings[:(len(spacings) + 1) // 2]))
+
+
+def _without_specks(clusters: list[dict], pitch: float, width: int) -> list[dict]:
+    """Drop specks and the smear along a membrane edge: almost weightless."""
+    wide = [c for c in clusters if c["right"] - c["left"] + 1 >= 0.4 * pitch]
+    if not wide:
+        return []
+    typical = float(np.median([c["mass"] / len(c["peaks"]) for c in wide]))
+    edge = 0.03 * width
+    kept = []
+    for cluster in clusters:
+        at_edge = cluster["left"] < edge or cluster["right"] > width - 1 - edge
+        if cluster["mass"] < (0.25 if at_edge else 0.1) * typical:
+            continue
+        kept.append(cluster)
+    return kept
+
+
+def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
+    """Separate, equally wide groups of bands along one row: [(left, right), ...].
+
+    Empty when the row is one group, or when its parts differ in size (six
+    samples and two controls further along are one row of eight lanes).
+    """
+    clusters = _band_clusters(line)
+    pitch = _lane_pitch(clusters)
+    if len(clusters) < 2 or not pitch:
+        return []
+    clusters = _without_specks(clusters, pitch, len(line))
+    if len(clusters) < 2:
+        return []
+    groups = [[clusters[0]["left"], clusters[0]["right"]]]
+    for cluster in clusters[1:]:
+        if cluster["left"] - groups[-1][1] >= GROUP_GAP_PITCHES * pitch:
+            groups.append([cluster["left"], cluster["right"]])
+        else:
+            groups[-1][1] = cluster["right"]
+    if len(groups) < 2:
+        return []
+    widths = [right - left + 1 for left, right in groups]
+    if min(widths) < 1.5 * pitch or max(widths) > GROUP_WIDTH_RATIO * min(widths):
+        return []
+    return [(int(left), int(right)) for left, right in groups]
+
+
 def _signal_extent(line: np.ndarray) -> tuple[int, int] | None:
     """First and last column where the row carries signal."""
     lifted = np.cbrt(np.clip(line, 0.0, None))
@@ -112,18 +219,100 @@ def _signal_extent(line: np.ndarray) -> tuple[int, int] | None:
     return int(on[0]), int(on[-1]) + 1
 
 
+def _row_layouts(signal: np.ndarray, rows: list[dict]) -> list[dict]:
+    """How the bands of every strong row are laid out along the row.
+
+    Per row: ``{"line", "groups", "seen"}``.  ``groups`` lists the separate
+    groups of bands as (left, right) and is empty for a row that is one group;
+    ``seen`` is the number of bands counted per group (or in the whole row).
+
+    A row whose own bands do not show the groups (some lanes are empty) takes
+    them over from the nearest row that does, when its bands fall inside them:
+    the rows share the membrane, so they share its lanes.
+    """
+    layouts = []
+    for row in rows:
+        line = _row_line(signal, row)
+        layouts.append({"line": line, "groups": _row_groups(line), "seen": 0})
+    for index, layout in enumerate(layouts):
+        if layout["groups"]:
+            continue
+        lenders = sorted(
+            (other for other in range(len(layouts)) if layouts[other]["groups"]),
+            key=lambda other: abs(other - index),
+        )
+        for other in lenders:
+            groups = layouts[other]["groups"]
+            if not _own_groups(layouts[other]) or not _fits_groups(layout["line"], groups):
+                continue
+            layout["groups"] = list(groups)
+            layout["borrowed"] = True
+            break
+    for layout in layouts:
+        line = layout["line"]
+        if layout["groups"]:
+            layout["seen"] = max(
+                len(_band_peaks(line[left:right + 1])) for left, right in layout["groups"]
+            )
+        else:
+            layout["seen"] = len(_band_peaks(line))
+    # Rows whose groups sit under each other hold the same lanes.
+    grouped = [layout for layout in layouts if layout["groups"]]
+    for layout in grouped:
+        layout["seen"] = max(
+            other["seen"] for other in grouped
+            if _same_columns(layout["groups"], other["groups"])
+        )
+    return layouts
+
+
+def _same_columns(first: list[tuple[int, int]], second: list[tuple[int, int]]) -> bool:
+    """True when two rows have their groups in the same places along the row."""
+    if len(first) != len(second):
+        return False
+    for (a1, a2), (b1, b2) in zip(first, second):
+        shared = min(a2, b2) - max(a1, b1)
+        if shared < 0.6 * max(a2 - a1, b2 - b1):
+            return False
+    return True
+
+
+def _own_groups(layout: dict) -> bool:
+    return bool(layout["groups"]) and not layout.get("borrowed")
+
+
+def _fits_groups(line: np.ndarray, groups: list[tuple[int, int]]) -> bool:
+    """True when every band stretch of a row lies inside one of the groups."""
+    clusters = _band_clusters(line)
+    pitch = _lane_pitch(clusters)
+    if not clusters:
+        return False
+    if pitch:
+        clusters = _without_specks(clusters, pitch, len(line))
+    slack = 0.5 * (pitch or 0.0)
+    if not clusters:
+        return False
+    return all(
+        any(left - slack <= c["left"] and c["right"] <= right + slack for left, right in groups)
+        for c in clusters
+    )
+
+
 def estimate_lane_count(pixels: np.ndarray) -> int | None:
-    """Best guess of the number of lanes on a blot image, or None."""
+    """Best guess of the number of lanes in a row of boxes on a blot image, or None."""
     prepared = _prepare(pixels)
     if prepared is None:
         return None
     signal, rows, _margin, _light = prepared
-    return _estimate_from_rows(signal, rows)
+    return _estimate_from_layouts(_row_layouts(signal, rows))
 
 
-def _estimate_from_rows(signal: np.ndarray, rows: list[dict]) -> int | None:
-    counts = [len(_band_peaks(_row_line(signal, row))) for row in rows]
-    counts = [count for count in counts if count > 0]
+def _estimate_from_layouts(layouts: list[dict], *, grouped: bool | None = None) -> int | None:
+    """The largest band count: of all rows, or of the grouped / ungrouped ones only."""
+    counts = [
+        layout["seen"] for layout in layouts
+        if layout["seen"] > 0 and (grouped is None or bool(layout["groups"]) == grouped)
+    ]
     if not counts:
         return None
     return int(min(MAX_LANES, max(MIN_LANES, max(counts))))
@@ -168,32 +357,47 @@ def detect_blot(
         return result
     signal, rows, margin, light_on_dark = prepared
     result["light_on_dark"] = bool(light_on_dark)
-    if lane_count is None:
-        lane_count = _estimate_from_rows(signal, rows)
-    if not lane_count:
-        return result
-    lane_count = int(min(MAX_LANES, max(MIN_LANES, lane_count)))
+    layouts = _row_layouts(signal, rows)
+    if estimated:
+        # Rows without groups share one count; a row of groups uses its own.
+        lane_count = _estimate_from_layouts(layouts, grouped=False)
+        if lane_count is None and not any(layout["groups"] for layout in layouts):
+            return result
+    else:
+        lane_count = int(min(MAX_LANES, max(MIN_LANES, lane_count)))
 
-    found, adjacent = _detect_rows(
-        pixels, signal, rows, margin, light_on_dark, lane_count, include_adjacent)
+    def run(count: int | None) -> tuple[list[dict], list[dict]]:
+        return _detect_rows(
+            pixels, signal, rows, layouts, margin, light_on_dark, count, include_adjacent,
+            lane_count_given=not estimated,
+        )
+
+    found, adjacent = run(lane_count)
     # A guessed count that leaves the first or last lane empty in every row
     # was one too high: a speck beside the bands was counted as a band.
-    retries = 2 if estimated else 0
-    while retries and lane_count > 2 and found and _edge_lane_empty(found, signal, margin):
+    retries = 2 if estimated and lane_count else 0
+    while retries and lane_count > 2:
+        whole = [row for row in found if not row["grouped"]]
+        if not whole or not _edge_lane_empty(whole, signal, margin):
+            break
         retries -= 1
-        fewer, fewer_adjacent = _detect_rows(
-            pixels, signal, rows, margin, light_on_dark, lane_count - 1, include_adjacent)
+        fewer, fewer_adjacent = run(lane_count - 1)
         if len(fewer) < len(found):
             break
         lane_count -= 1
         found, adjacent = fewer, fewer_adjacent
 
-    result["lane_count"] = lane_count
+    counts = [len(row["lanes"]) for row in found]
+    if counts:
+        # The count most rows of boxes have (the larger one on a tie).
+        lane_count = max(set(counts), key=lambda count: (counts.count(count), count))
+    result["lane_count"] = int(lane_count or 0)
     result["rows"] = found
     result["adjacent_rows"] = adjacent
     log.info(
-        "Whole-blot detection: %d row(s) × %d lane(s)%s",
-        len(found), lane_count, " (estimated)" if estimated else "",
+        "Whole-blot detection: %d row(s) of boxes, %s lane(s)%s",
+        len(found), "/".join(str(count) for count in sorted(set(counts))) or "0",
+        " (estimated)" if estimated else "",
     )
     return result
 
@@ -221,68 +425,203 @@ def _edge_lane_empty(found: list[dict], signal: np.ndarray, margin: int) -> bool
     )
 
 
+def _row_parts(
+    signal: np.ndarray,
+    rows: list[dict],
+    layouts: list[dict],
+    position: int,
+    lane_count: int | None,
+    lane_count_given: bool,
+) -> list[dict]:
+    """Where to look for the bands of one row: one rectangle per group of bands.
+
+    Each part is ``{"x1", "x2", "y1", "y2", "centre", "lanes", "merge"}`` in
+    signal coordinates.  ``merge`` is set when the groups are to be shown as
+    one row: the caller asked for exactly as many lanes as all groups hold
+    together.
+    """
+    sig_h, sig_w = signal.shape
+    row = rows[position]
+    layout = layouts[position]
+    line = layout["line"]
+    row_h = max(3, row["bottom"] - row["top"] + 1)
+    # Stay clear of the neighbouring strong rows.
+    y_low = (rows[position - 1]["bottom"] + row["top"]) / 2.0 if position > 0 else 0.0
+    y_high = (
+        (row["bottom"] + rows[position + 1]["top"]) / 2.0
+        if position < len(rows) - 1 else float(sig_h)
+    )
+
+    groups = layout["groups"]
+    merge = False
+    per_group = layout["seen"]
+    if groups and lane_count_given:
+        per_group = lane_count
+        if layout["seen"] and lane_count == layout["seen"] * len(groups):
+            merge, per_group = True, layout["seen"]
+    if groups and not per_group:
+        return []
+    if not groups and not lane_count:
+        return []
+    if not groups:
+        extent = _signal_extent(line)
+        if extent is None:
+            return []
+        left, right = extent
+        side = 0.6 * max(4.0, (right - left) / lane_count)
+        pad = max(4.0, 1.2 * row_h)
+        return [{
+            "x1": max(0.0, left - side), "x2": min(float(sig_w), right + side),
+            "y1": max(0.0, y_low, row["top"] - pad),
+            "y2": min(float(sig_h), y_high, row["bottom"] + 1 + pad),
+            "centre": float(row["center"]), "lanes": lane_count, "merge": False,
+        }]
+
+    parts = []
+    for index, (left, right) in enumerate(groups):
+        if float(line[left:right + 1].max()) <= 0:
+            continue  # nothing of this row in that group
+        # The group's own band: a saturated neighbour must not set its height.
+        top = int(max(y_low, row["top"] - row_h))
+        bottom = int(min(y_high, row["bottom"] + 1 + row_h))
+        own_rows = lad.find_band_rows(signal[top:bottom, left:right + 1])
+        if own_rows:
+            own = max(own_rows, key=lambda r: r["strength"])
+            band_top, band_bottom = top + own["top"], top + own["bottom"]
+            centre = float(top + own["center"])
+        else:
+            band_top, band_bottom, centre = row["top"], row["bottom"], float(row["center"])
+        # A thick, saturated band needs proportionally less room round it.
+        band_h = max(3, band_bottom - band_top + 1)
+        pad = max(4.0, min(1.2 * band_h, 0.4 * band_h + 8.0))
+        side = 0.6 * max(4.0, (right - left) / per_group)
+        # Half the gap to the neighbouring group at most.
+        x_low = (groups[index - 1][1] + left) / 2.0 if index > 0 else 0.0
+        x_high = (right + groups[index + 1][0]) / 2.0 if index < len(groups) - 1 else float(sig_w)
+        parts.append({
+            "x1": max(x_low, left - side), "x2": min(x_high, right + side),
+            "y1": max(0.0, y_low, band_top - pad),
+            "y2": min(float(sig_h), y_high, band_bottom + 1 + pad),
+            "centre": centre, "lanes": per_group, "merge": merge,
+            "fused": _fused_extent(line, left, right, per_group),
+        })
+    return parts
+
+
+def _fused_extent(
+    line: np.ndarray, left: int, right: int, lanes: int
+) -> tuple[float, float] | None:
+    """Left and right edge of a group whose bands have run into one blob.
+
+    Saturated bands bloom into each other and leave nothing to tell the lanes
+    apart by.  Such a group is one stretch with a single peak that fills the
+    group; its lanes are then taken as equal shares of the stretch.
+    """
+    if lanes < 2:
+        return None
+    inside = [
+        cluster for cluster in _band_clusters(line[left:right + 1])
+        if cluster["mass"] > 0
+    ]
+    if len(inside) != 1 or len(inside[0]["peaks"]) != 1:
+        return None
+    blob = inside[0]
+    if blob["right"] - blob["left"] + 1 < 0.6 * (right - left + 1):
+        return None
+    return float(left + blob["left"]), float(left + blob["right"] + 1)
+
+
+def _share_out(lanes: list[dict], left: float, right: float) -> None:
+    """Give the lanes of a fused group equal shares of its width, at one height."""
+    width = (right - left) / len(lanes)
+    rects = [lane["bands"][0]["band_rect"] for lane in lanes]
+    top = float(np.median([rect[1] for rect in rects]))
+    height = float(np.median([rect[3] for rect in rects]))
+    for number, lane in enumerate(lanes):
+        x = left + number * width
+        band = lane["bands"][0]
+        band["band_rect"] = (x, top, width, height)
+        signal_rect = band.get("signal_rect")
+        if signal_rect is not None:
+            band["signal_rect"] = (x, signal_rect[1], width, signal_rect[3])
+        lane_rect = lane["lane_rect"]
+        lane["lane_rect"] = (x, lane_rect[1], width, lane_rect[3])
+
+
 def _detect_rows(
     pixels: np.ndarray,
     signal: np.ndarray,
     rows: list[dict],
+    layouts: list[dict],
     margin: int,
     light_on_dark: bool,
-    lane_count: int,
+    lane_count: int | None,
     include_adjacent: bool,
+    *,
+    lane_count_given: bool = False,
 ) -> tuple[list[dict], list[dict]]:
     found: list[dict] = []
     adjacent: list[dict] = []
-    sig_h, sig_w = signal.shape
-    for position, row in enumerate(rows):
-        line = _row_line(signal, row)
-        extent = _signal_extent(line)
-        if extent is None:
-            continue
-        left, right = extent
-        pitch = max(4.0, (right - left) / lane_count)
-        side = 0.6 * pitch
-        x1 = max(0.0, left - side)
-        x2 = min(float(sig_w), right + side)
-        row_h = max(3, row["bottom"] - row["top"] + 1)
-        pad = max(4.0, 1.2 * row_h)
-        y1 = row["top"] - pad
-        y2 = row["bottom"] + 1 + pad
-        # Stay clear of the neighbouring strong rows.
-        if position > 0:
-            y1 = max(y1, (rows[position - 1]["bottom"] + row["top"]) / 2.0)
-        if position < len(rows) - 1:
-            y2 = min(y2, (row["bottom"] + rows[position + 1]["top"]) / 2.0)
-        y1 = max(0.0, y1)
-        y2 = min(float(sig_h), y2)
-        roi: Rect = (margin + x1, margin + y1, x2 - x1, y2 - y1)
-        detection = lad.detect_lanes_in_roi(
-            pixels, roi, lane_count,
-            light_on_dark=light_on_dark,
-            include_adjacent=include_adjacent,
-        )
-        if not detection["lanes"] or not any(lane["bands"] for lane in detection["lanes"]):
-            continue
-        centre_y = margin + row["center"]
-        row_index = len(found) + 1
-        lanes = []
-        for lane in detection["lanes"]:
-            if not lane["bands"]:
-                continue
-            band = min(
-                lane["bands"],
-                key=lambda b: abs(b["band_rect"][1] + b["band_rect"][3] / 2.0 - centre_y),
+    for position in range(len(rows)):
+        parts = _row_parts(signal, rows, layouts, position, lane_count, lane_count_given)
+        grouped = bool(layouts[position]["groups"]) and not (parts and parts[0]["merge"])
+        detected: list[tuple[dict, list[dict], bool]] = []
+        for part in parts:
+            roi: Rect = (
+                margin + part["x1"], margin + part["y1"],
+                part["x2"] - part["x1"], part["y2"] - part["y1"],
             )
-            kept = dict(band)
-            kept["band_index"] = 1
-            kept["row_index"] = row_index
-            lanes.append({
-                "lane_index": lane["lane_index"],
-                "lane_rect": lane["lane_rect"],
-                "bands": [kept],
+            detection = lad.detect_lanes_in_roi(
+                pixels, roi, part["lanes"],
+                light_on_dark=light_on_dark,
+                include_adjacent=include_adjacent,
+            )
+            centre_y = margin + part["centre"]
+            lanes = []
+            for lane in detection["lanes"]:
+                if not lane["bands"]:
+                    continue
+                band = min(
+                    lane["bands"],
+                    key=lambda b: abs(b["band_rect"][1] + b["band_rect"][3] / 2.0 - centre_y),
+                )
+                kept = dict(band)
+                kept["band_index"] = 1
+                lanes.append({
+                    "lane_index": lane["lane_index"],
+                    "lane_rect": lane["lane_rect"],
+                    "bands": [kept],
+                })
+            if len(lanes) != part["lanes"]:
+                continue
+            if part.get("fused"):
+                _share_out(lanes, margin + part["fused"][0], margin + part["fused"][1])
+            detected.append(({"roi": roi}, lanes, bool(detection.get("adjacent_rows"))))
+        if parts and parts[0]["merge"]:
+            if len(detected) != len(parts):
+                continue
+            # One row after all: the lanes are numbered across the groups.
+            lanes = [lane for _part, part_lanes, _adj in detected for lane in part_lanes]
+            for number, lane in enumerate(lanes, start=1):
+                lane["lane_index"] = number
+            xs = [part["roi"][0] for part, _l, _a in detected]
+            ys = [part["roi"][1] for part, _l, _a in detected]
+            x2 = max(part["roi"][0] + part["roi"][2] for part, _l, _a in detected)
+            y2 = max(part["roi"][1] + part["roi"][3] for part, _l, _a in detected)
+            detected = [(
+                {"roi": (min(xs), min(ys), x2 - min(xs), y2 - min(ys))},
+                lanes,
+                any(adj for _p, _l, adj in detected),
+            )]
+        for part, lanes, has_adjacent in detected:
+            row_index = len(found) + 1
+            for lane in lanes:
+                lane["bands"][0]["row_index"] = row_index
+            # ``line`` tells which rows sit side by side on the membrane.
+            found.append({
+                "row_index": row_index, "line": position + 1, "grouped": grouped,
+                "roi": part["roi"], "lanes": lanes,
             })
-        if len(lanes) != lane_count:
-            continue
-        found.append({"row_index": row_index, "roi": roi, "lanes": lanes})
-        if detection.get("adjacent_rows"):
-            adjacent.append({"row_index": row_index})
+            if has_adjacent:
+                adjacent.append({"row_index": row_index})
     return found, adjacent

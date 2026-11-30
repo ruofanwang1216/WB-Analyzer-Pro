@@ -201,7 +201,7 @@ class ResultsPanel(QWidget):
             language,
         ))
         self._empty_label.setText(tr(
-            "Open a blot. Its bands are boxed and measured automatically, and each row of bands appears here.",
+            "Open a blot, select it and click Detect Band. Each row of bands that is found appears here.",
             language,
         ))
         self._rows_table.setHorizontalHeaderLabels([tr(text, language) for text in _ROW_HEADERS])

@@ -18,12 +18,15 @@ The app has two workspaces and one Export button.
 
 1. **Import** a blot: a Bio-Rad Image Lab document (`.scn`) or a TIFF. Drag the
    file onto the window or click **Import Images**.
-2. The bands are **boxed and measured at once**. Each row of bands appears in
-   the **Band rows** list, the **data table** fills itself, and the **bar
-   chart** is drawn. There is no Analyze button: every change updates the
-   numbers.
+2. Select the blot and click **Detect Band**. A box is placed on every band and
+   measured: each row of bands appears in the **Band rows** list, the **data
+   table** fills itself, and the **bar chart** is drawn. From then on every
+   change updates the numbers. Nothing is detected until you ask for it.
+   Separate groups of bands in one row (two sets of samples, replicates, an IP
+   beside its input) are boxed on their own and listed as their own rows.
 3. **Check and adjust** only what needs it:
-   - wrong number of boxes: change **Lanes**;
+   - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
+     give the total to keep side-by-side groups in one row);
    - wrong place: drag a box round the row of bands yourself;
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;

@@ -37,7 +37,7 @@ class ChineseLocalizationTests(unittest.TestCase):
         dialog.set_language(LANG_ZH_CN)
 
         self.assertEqual(params._roi_group.title(), "条带框")
-        self.assertEqual(params._auto_lane_btn.text(), "重新识别")
+        self.assertEqual(params._auto_lane_btn.text(), "识别条带")
         self.assertEqual(params._clear_boxes_btn.text(), "清除条带框")
         self.assertEqual(results._title.text(), "条带行")
         self.assertEqual(results._details_btn.text(), "明细")

@@ -43,6 +43,33 @@ def lane_ranges(lanes: list[int]) -> str:
     return ", ".join(parts)
 
 
+def _span(measurements: list[dict[str, Any]]) -> tuple[float, float, float, float] | None:
+    """Left, top, right and bottom of the boxes of one row, or None when unknown."""
+    boxes = [
+        (float(m["box_x"]), float(m["box_y"]), float(m["box_width"]), float(m["box_height"]))
+        for m in measurements
+        if m.get("box_width") and m.get("box_height") and m.get("box_x") is not None
+        and m.get("box_y") is not None
+    ]
+    if not boxes:
+        return None
+    return (
+        min(x for x, _y, _w, _h in boxes), min(y for _x, y, _w, _h in boxes),
+        max(x + w for x, _y, w, _h in boxes), max(y + h for _x, y, _w, h in boxes),
+    )
+
+
+def _side_by_side(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> bool:
+    """True when two rows of boxes sit next to each other at the same height."""
+    a, b = _span(first), _span(second)
+    if a is None or b is None:
+        return False
+    shared = min(a[3], b[3]) - max(a[1], b[1])
+    if shared < 0.5 * min(a[3] - a[1], b[3] - b[1]):
+        return False
+    return a[2] <= b[0] + 1e-6 or b[2] <= a[0] + 1e-6
+
+
 @dataclass
 class BandRow:
     """One row of bands on one image, with its place in the experiment."""
@@ -156,16 +183,25 @@ class QuantSession:
         A row without a chosen role alternates: it is a target unless a target
         is still waiting for its loading control.  That reads two rows on one
         blot, or a target image followed by its loading image, correctly.
+        Groups of bands that sit side by side on one image (two sets of
+        samples, replicates) take the same role and count as replicates.
         """
         out: list[BandRow] = []
         targets = 0
         loadings = 0
         for entry in sorted(self._images.values(), key=lambda e: (e.order, e.key)):
+            beside_role: str | None = None
+            previous: list[dict[str, Any]] | None = None
             for number, measurements in enumerate(entry.rows, start=1):
                 key = (entry.key, number)
                 role = self._role_overrides.get(key)
+                if role is None and previous is not None and _side_by_side(previous, measurements):
+                    # A second group of bands on the same line shows the same protein.
+                    role = beside_role
                 if role is None:
                     role = ROLE_TARGET if targets <= loadings else ROLE_LOADING
+                previous = measurements
+                beside_role = role if role != ROLE_IGNORE else None
                 replicate: int | None = None
                 if role == ROLE_TARGET:
                     targets += 1

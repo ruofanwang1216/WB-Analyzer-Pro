@@ -199,9 +199,8 @@ class UploadMixin:
         self._status_bar.showMessage(
             tr("Loaded: {name}", self._language, name=Path(image_path).name)
         )
-        # In Quantify the bands are boxed and measured as soon as the pixels
-        # are there; the status line then says what was found.
-        self._quant_detect_pending_slots()
+        # Nothing is detected on import: the user picks the blot and asks for it.
+        self._quant_show_open_slots()
         log.info(
             "TIFF load finished in viewer slot %d (%s): %s",
             slot_index + 1,

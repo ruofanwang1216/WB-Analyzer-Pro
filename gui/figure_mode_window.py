@@ -183,9 +183,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 self,
                 tr("Use Measured Bands", self._language),
                 tr(
-                    "There are no measured band rows yet. Open your blots in "
-                    "Quantify & Plot first: the bands are boxed there, and those "
-                    "boxes become the strips of the figure.",
+                    "There are no measured band rows yet. In Quantify & Plot, "
+                    "select a blot and click Detect Band: the boxes it places "
+                    "become the strips of the figure.",
                     self._language,
                 ),
             )

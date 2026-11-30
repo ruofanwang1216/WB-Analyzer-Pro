@@ -2,11 +2,13 @@
 
 Mixed into MainWindow (gui.main_window); methods rely on its attributes.
 
-Flow: when an image opens, its band rows are found on the whole image and
-boxed (core.blot_auto_detect).  The boxes are measured straight away and every
-change to them — moving, resizing, deleting, another lane count, a region
-drawn by hand — is measured again at once.  The measured rows feed the Band
-rows list, the data table and the chart; nothing has to be confirmed.
+Flow: the user selects an image and clicks Detect Band.  Its band rows are
+found on the whole image and boxed (core.blot_auto_detect); separate groups of
+bands in one row become rows of their own.  The boxes are measured straight
+away and every change to them — moving, resizing, deleting, another lane
+count, a region drawn by hand — is measured again at once.  The measured rows
+feed the Band rows list, the data table and the chart; nothing else has to be
+confirmed.  Nothing is detected when an image is merely opened.
 """
 from __future__ import annotations
 
@@ -81,6 +83,7 @@ class QuantifyMixin:
             "regions": [],           # regions the user drew, in drawing order
             "adjacent": False,       # a faint adjacent band was seen
             "detected": False,       # detection has run for this image
+            "lanes_chosen": False,   # the user set Lanes before the first detection
         }
 
     def _quant_state(self, slot_index: int) -> dict:
@@ -102,10 +105,12 @@ class QuantifyMixin:
     def _quant_image_changed(self, slot_index: int) -> None:
         """The image was rotated or flipped: its old boxes no longer fit."""
         previous = self._quant_state(slot_index)
+        had_boxes = bool(previous["detected"] and previous["detections"])
         lane_count = previous["lane_count"] if previous["detected"] else None
         self._slot_states[slot_index]["quant"] = self._new_quant_state()
         self._quant_dirty_slots.discard(slot_index)
-        if self._quantify_on_screen():
+        if had_boxes and self._quantify_on_screen():
+            # The user had asked for this image's bands: find them again.
             self._quant_detect_slot(slot_index, lane_count=lane_count)
         else:
             self._image_panels[slot_index].canvas.clear_auto_overlays()
@@ -152,14 +157,28 @@ class QuantifyMixin:
 
     @staticmethod
     def _renumber_rows(frames: list[dict]) -> list[dict]:
-        """Number the band rows 1..n from the top of the image down."""
-        centres: dict[int, list[float]] = {}
+        """Number the band rows 1..n: top of the image down, side-by-side groups left to right."""
+        spans: dict[int, QRectF] = {}
         for frame in frames:
             for band in frame["bands"]:
                 row = band.get("row_index")
                 if row is not None:
-                    centres.setdefault(int(row), []).append(band["band_rect"].center().y())
-        order = sorted(centres, key=lambda row: sum(centres[row]) / len(centres[row]))
+                    rect = QRectF(band["band_rect"])
+                    spans[int(row)] = rect if int(row) not in spans else spans[int(row)].united(rect)
+
+        def side_by_side(a: QRectF, b: QRectF) -> bool:
+            shared = min(a.bottom(), b.bottom()) - max(a.top(), b.top())
+            if shared < 0.5 * min(a.height(), b.height()):
+                return False
+            return a.right() <= b.left() + 1e-6 or b.right() <= a.left() + 1e-6
+
+        lines: list[list[int]] = []
+        for row in sorted(spans, key=lambda r: spans[r].center().y()):
+            if lines and all(side_by_side(spans[other], spans[row]) for other in lines[-1]):
+                lines[-1].append(row)
+            else:
+                lines.append([row])
+        order = [row for line in lines for row in sorted(line, key=lambda r: spans[r].left())]
         new_number = {row: position for position, row in enumerate(order, start=1)}
         for frame in frames:
             for band in frame["bands"]:
@@ -218,20 +237,24 @@ class QuantifyMixin:
             ))
         return bool(result["rows"])
 
-    def _quant_detect_pending_slots(self) -> None:
-        """Box every open image that has not been looked at yet."""
+    def _quant_show_open_slots(self) -> None:
+        """Draw the boxes the open images already have.  Nothing is detected here."""
         if not self._quantify_on_screen():
             return
+        waiting = False
         for slot_index in self._loaded_slot_indices():
             canvas = self._image_panels[slot_index].canvas
             if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
                 continue
             state = self._quant_state(slot_index)
-            if not state["detected"]:
-                self._quant_detect_slot(slot_index)
-            else:
-                self._quant_show_slot(slot_index)
+            self._quant_show_slot(slot_index)
+            waiting = waiting or not (state["detected"] or state["detections"])
         self._sync_quant_controls()
+        if waiting:
+            self._status_bar.showMessage(tr(
+                "Select a blot and click Detect Band to box and measure its bands.",
+                self._language,
+            ))
 
     def _quant_show_slot(self, slot_index: int) -> None:
         """Draw one image's boxes and keep the mirrors of the active image current."""
@@ -263,13 +286,21 @@ class QuantifyMixin:
             self.param_panel.set_adjacent_band_option(bool(state["adjacent"]))
 
     def _run_quant_auto_lane_detect(self) -> None:
-        """"Detect again": box the active image afresh with the lane count shown."""
+        """"Detect Band": find and box the bands of the selected image.
+
+        The first time the lane count is estimated, unless the user has set
+        Lanes for this image; after that the count shown is used.
+        """
         if self._layout_workspace_active():
             return
         index = self._quant_require_active_slot()
         if index is None:
             return
-        self._quant_detect_slot(index, lane_count=self.param_panel.get_lane_count())
+        state = self._quant_state(index)
+        known = state["detected"] or state["lanes_chosen"] or bool(state["detections"])
+        self._quant_detect_slot(
+            index, lane_count=self.param_panel.get_lane_count() if known else None
+        )
 
     def _quant_require_active_slot(self) -> int | None:
         loaded = self._loaded_slot_indices()
@@ -304,10 +335,19 @@ class QuantifyMixin:
     def _on_quant_lane_count_changed(self) -> None:
         """Another lane count for the active image: place the boxes again."""
         index = self._active_slot_index
+        if index is None:
+            # With one image open there is no doubt which one is meant.
+            loaded = self._loaded_slot_indices()
+            index = loaded[0] if len(loaded) == 1 else None
         if index is None or not self._slot_states[index].get("path"):
             return
         state = self._quant_state(index)
         lane_count = self.param_panel.get_lane_count()
+        if not state["detected"] and not state["detections"]:
+            # Nothing was asked for yet: remember the count for Detect Band.
+            state["lane_count"] = lane_count
+            state["lanes_chosen"] = True
+            return
         if state["whole_image"] or not state["regions"]:
             self._quant_detect_slot(index, lane_count=lane_count)
             return

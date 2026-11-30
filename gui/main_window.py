@@ -1212,12 +1212,11 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             self._sync_workspace_tabs()
         self._set_workspace_focus_target("image")
         if self._loaded_slot_indices():
-            # Box and measure whatever is open and not looked at yet.
-            self._quant_detect_pending_slots()
+            self._quant_show_open_slots()
             self._refresh_quant_results()
         else:
             self._status_bar.showMessage(tr(
-                "Import a blot image: its bands are boxed and measured straight away.",
+                "Import a blot image, then click Detect Band to box and measure its bands.",
                 self._language,
             ))
 

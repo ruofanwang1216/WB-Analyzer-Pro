@@ -39,8 +39,11 @@ class FlowCase(unittest.TestCase):
             self._app.processEvents()
             time.sleep(0.005)
 
-    def _open(self, *images: np.ndarray) -> MainWindow:
-        """Open Quantify & Plot and import the images the way a user does."""
+    def _open(self, *images: np.ndarray, detect: bool = True) -> MainWindow:
+        """Open Quantify & Plot, import the images and click Detect Band on each.
+
+        ``detect=False`` stops after the import, where nothing is boxed yet.
+        """
         with (
             patch("gui.main_window.AppPersistence.update_config", return_value=None),
             patch("gui.main_window.AppPersistence.read_config", return_value={"ui": {}}),
@@ -66,12 +69,26 @@ class FlowCase(unittest.TestCase):
                 self._app.processEvents()
                 loaded = window._loaded_slot_indices()
                 if len(loaded) == len(paths) and all(
-                    window._quant_state(i)["detected"] for i in loaded
+                    window._image_panels[i].canvas.raw_pixels_for_estimation() is not None
+                    and not window._image_panels[i].canvas.is_loading()
+                    for i in loaded
                 ):
                     break
                 time.sleep(0.01)
             self._pump()
+            if detect:
+                self._detect_all(window)
         return window
+
+    def _detect_all(self, window: MainWindow) -> None:
+        """Select every open image in turn and click Detect Band."""
+        for index in window._loaded_slot_indices():
+            window._set_active_slot(index)
+            window.param_panel._auto_lane_btn.click()
+        loaded = window._loaded_slot_indices()
+        if loaded:
+            window._set_active_slot(loaded[0])
+        self._pump(0.05)
 
     @staticmethod
     def _two_row_blot(**kwargs) -> np.ndarray:
@@ -93,8 +110,42 @@ class FlowCase(unittest.TestCase):
 class QuantifyFlowTests(FlowCase):
     # ── Import ─────────────────────────────────────────────────────────────────
 
-    def test_import_boxes_measures_and_plots_without_a_click(self) -> None:
-        window = self._open(self._two_row_blot())
+    def test_import_alone_detects_nothing(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+
+        self.assertFalse(window.canvas._auto_band_items)
+        self.assertFalse(window._quant_session.has_rows())
+        self.assertEqual(window.results_panel.row_count(), 0)
+        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        self.assertEqual(window.param_panel._auto_lane_btn.text(), "Detect Band")
+        self.assertIn("click Detect Band", window._status_bar.currentMessage())
+
+    def test_lanes_set_before_detect_band_are_used(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+
+        window.param_panel.lane_count.setValue(2)
+        self.assertFalse(window.canvas._auto_band_items)   # still nothing detected
+
+        window.param_panel._auto_lane_btn.click()
+
+        self.assertEqual([len(row) for row in window.canvas.ordered_auto_band_rows()], [2, 2])
+
+    def test_detect_band_works_on_the_selected_image_only(self) -> None:
+        window = self._open(
+            self._one_row_blot(), self._one_row_blot([15000.0] * 6, seed=3), detect=False,
+        )
+
+        window._set_active_slot(1)
+        window.param_panel._auto_lane_btn.click()
+
+        self.assertFalse(window._image_panels[0].canvas._auto_band_items)
+        self.assertEqual(len(window._image_panels[1].canvas._auto_band_items), 6)
+        self.assertEqual([r.image_name for r in self._rows(window)], ["blot2.tif"])
+
+    def test_detect_band_boxes_measures_and_plots(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+
+        window.param_panel._auto_lane_btn.click()
 
         canvas = window.canvas
         self.assertTrue(canvas.is_quant_auto_review())
@@ -112,6 +163,35 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(values, sorted(values))
         self.assertEqual(self._cell(window, 0, 0), f"{values[0]:.2f}".rstrip("0").rstrip("."))
         self.assertIn("2 band row(s) × 6 lane(s)", window._status_bar.currentMessage())
+
+    def test_separate_groups_of_bands_become_their_own_rows(self) -> None:
+        from test_blot_auto_detect import _grouped_blot
+
+        window = self._open(_grouped_blot([(50, 3), (200, 3)], rows=(70, 170)))
+
+        canvas = window.canvas
+        rows = canvas.ordered_auto_band_rows()
+        self.assertEqual([len(row) for row in rows], [3, 3, 3, 3])
+        # Numbered along each line: upper left, upper right, lower left, lower right.
+        lefts = [row[0][0].left() for row in rows]
+        tops = [row[0][0].top() for row in rows]
+        self.assertLess(lefts[0], lefts[1])
+        self.assertLess(lefts[2], lefts[3])
+        self.assertLess(tops[1], tops[2])
+        self.assertEqual([[lane for _rect, lane in row] for row in rows], [[1, 2, 3]] * 4)
+        # Groups on one line show the same protein: replicates of each other.
+        self.assertEqual(
+            [(r.role, r.replicate, r.lane_count) for r in self._rows(window)],
+            [(ROLE_TARGET, 1, 3), (ROLE_TARGET, 2, 3), (ROLE_LOADING, 1, 3), (ROLE_LOADING, 2, 3)],
+        )
+        self.assertEqual(window._embedded_column_table.table_dimensions(), (3, 2))
+        self.assertEqual(window.param_panel.get_lane_count(), 3)
+        self.assertEqual(window.results_panel.row_count(), 4)
+
+        # Asking for all six lanes puts each line back into one row.
+        window.param_panel.lane_count.setValue(6)
+        self.assertEqual([len(row) for row in canvas.ordered_auto_band_rows()], [6, 6])
+        self.assertEqual(window._embedded_column_table.table_dimensions(), (6, 1))
 
     def test_boxes_of_a_row_measure_the_same_area_with_local_background(self) -> None:
         window = self._open(self._two_row_blot())
@@ -136,7 +216,7 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(table.table_dimensions(), (6, 1))
         self.assertTrue(table.has_generated_figure())
 
-    def test_images_opened_before_quantify_are_boxed_on_entering_it(self) -> None:
+    def test_images_opened_before_quantify_wait_for_detect_band(self) -> None:
         with (
             patch("gui.main_window.AppPersistence.update_config", return_value=None),
             patch("gui.main_window.AppPersistence.read_config", return_value={"ui": {}}),
@@ -155,6 +235,9 @@ class QuantifyFlowTests(FlowCase):
         self.assertFalse(window._quant_session.has_rows())
 
         window._open_quantify_workspace()
+        self.assertFalse(window._quant_session.has_rows())
+
+        window.param_panel._auto_lane_btn.click()
 
         self.assertEqual(len(self._rows(window)), 1)
         self.assertEqual(len(window.canvas._auto_band_items), 6)
