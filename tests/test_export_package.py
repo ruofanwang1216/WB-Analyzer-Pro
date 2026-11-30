@@ -223,6 +223,69 @@ class ExportPackageTests(FlowCase):
         self.assertAlmostEqual(first.display_height_pt, second.display_height_pt, places=3)
         self.assertEqual(panel.condition_table.rows[0][1:], names)
 
+    def _lane_pitch_pt(self, figure) -> float:
+        from core.figure_project import SourceRef
+        from core.layout_engine import scene_to_pt
+
+        slot = figure._project.panels[0].blot_slots[0]
+        frame = figure._canvas._blot_frames[SourceRef(panel_idx=0, slot_idx=0, field="blot").key()]
+        centres = sorted(lane.x_offset + lane.width / 2 for lane in slot.lane_rois)
+        return min(b - a for a, b in zip(centres, centres[1:])) * scene_to_pt(frame.rect().width())
+
+    @staticmethod
+    def _widest_pt(names: list[str], family: str, size_pt: float) -> float:
+        from PySide6.QtGui import QFont, QFontMetricsF
+
+        font = QFont(family)
+        font.setPixelSize(100)
+        metrics = QFontMetricsF(font)
+        return max(metrics.horizontalAdvance(name) for name in names) * size_pt / 100.0
+
+    def test_lane_names_too_wide_for_their_lanes_are_set_smaller(self) -> None:
+        window = self._named_window()
+        table = window._embedded_column_table
+        names = [f"Treatment {letter}" for letter in "ABCDEF"]
+        table._group_names[:] = names
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+
+        figure._measured_btn.click()
+        self._pump(0.5)
+
+        layout = figure._project.global_layout
+        pitch = self._lane_pitch_pt(figure)
+        # At the usual size the names would run into each other ...
+        self.assertGreater(self._widest_pt(names, layout.font_family, 13.0), pitch)
+        # ... so they are set at a size where each stays inside its own lane.
+        size = layout.condition_table_font_size_pt
+        self.assertLess(size, 13.0)
+        self.assertGreaterEqual(size, 6.0)
+        self.assertLessEqual(self._widest_pt(names, layout.font_family, size), pitch)
+
+        # Short names keep the usual size.
+        table._group_names[:] = ["Ctrl", "A", "B", "C", "D", "E"]
+        figure._measured_btn.click()
+        self._pump(0.5)
+        self.assertEqual(figure._project.global_layout.condition_table_font_size_pt, 13.0)
+
+    def test_a_condition_table_goes_back_to_the_usual_text_size(self) -> None:
+        window = self._named_window()
+        window._embedded_column_table._group_names[:] = [
+            f"Treatment {letter}" for letter in "ABCDEF"
+        ]
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+        figure._measured_btn.click()
+        self._pump(0.5)
+        self.assertLess(figure._project.global_layout.condition_table_font_size_pt, 13.0)
+
+        figure._apply_condition_templates_to_panels([(0, 6, 2, None)])
+        self._pump(0.3)
+
+        self.assertEqual(figure._project.global_layout.condition_table_font_size_pt, 13.0)
+
     def test_use_measured_bands_without_rows_explains_what_to_do(self) -> None:
         window = self._open()
         window._open_layout_workspace()

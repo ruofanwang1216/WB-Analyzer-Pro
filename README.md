@@ -49,7 +49,8 @@ rotation and flips change the display only.
 
 Click **Use Measured Bands**: the figure is built from the rows measured in
 Quantify & Plot, one strip per target and loading row, cropped round its boxes
-and labelled with the protein and lane names. Everything stays editable:
+and labelled with the protein and lane names (lane names too wide for their
+lanes are set smaller, so they do not run into each other). Everything stays editable:
 frames, labels, conditions table, text and lines. **New Blot Frames** starts
 from an empty layout instead, and **Saved Templates** / **Saved Blots** reuse
 earlier work.

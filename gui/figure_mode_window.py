@@ -33,7 +33,7 @@ from typing import Callable
 
 from PySide6.QtCore import Qt, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
-    QKeySequence, QShortcut,
+    QFont, QFontMetricsF, QKeySequence, QShortcut,
 )
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QCheckBox,
@@ -90,6 +90,11 @@ from gui.figure_mode_export import FigureExportMixin
 from gui.localization import MessageBox, translate_widget_tree
 
 _FIXED_ROI_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+# Lane names under a blot: the usual size, and the smallest one a long name is
+# shrunk to so that neighbouring names do not run into each other.
+_DEFAULT_CONDITION_FONT_PT = GlobalLayout().condition_table_font_size_pt
+_SMALLEST_LANE_NAME_PT = 6.0
 USER_BLOT_FILES_DIR: Path = blot_files_dir()
 
 
@@ -272,14 +277,43 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 rows=[[""] + names],
             )
             self._active_table_style = "custom"
-            self._project.global_layout.show_condition_table = True
-            self._project.global_layout.condition_table_row_height_pt = 13.0
+            layout = self._project.global_layout
+            layout.show_condition_table = True
+            layout.condition_table_row_height_pt = 13.0
+            layout.condition_table_font_size_pt = self._lane_name_font_size_pt(
+                names, panel.blot_slots[0], frame_width_pt, layout.font_family
+            )
 
         self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.fit_frame_content_to_view()
         self.go_to_step(2)
         return True
+
+    @staticmethod
+    def _lane_name_font_size_pt(names: list[str], slot, frame_width_pt: float, family: str) -> float:
+        """The largest lane-name size at which neighbouring names do not run together.
+
+        Eight lanes named "Group A" to "Group H" do not fit over a strip at the
+        usual size; rather than print them over each other they are set smaller.
+        """
+        usual = _DEFAULT_CONDITION_FONT_PT
+        names = [name for name in names if name]
+        if not names or frame_width_pt <= 0:
+            return usual
+        centres = sorted(lane.x_offset + lane.width / 2.0 for lane in slot.lane_rois)
+        if len(centres) >= 2:
+            pitch = min(b - a for a, b in zip(centres, centres[1:])) * frame_width_pt
+        else:
+            pitch = frame_width_pt / max(1, len(names))
+        font = QFont(family or "Arial")
+        font.setPixelSize(100)
+        metrics = QFontMetricsF(font)
+        widest_per_pt = max(metrics.horizontalAdvance(name) for name in names) / 100.0
+        if widest_per_pt <= 0 or pitch <= 0:
+            return usual
+        fitting = 0.9 * pitch / widest_per_pt   # a tenth of the lane stays free between names
+        return max(_SMALLEST_LANE_NAME_PT, min(usual, int(fitting * 2) / 2.0))
 
     def set_focus_request_handler(self, handler: Callable[[], None]) -> None:
         self._focus_requested = handler
@@ -834,6 +868,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._active_table_style = "custom"
         self._project.global_layout.show_condition_table = True
         self._project.global_layout.condition_table_row_height_pt = 13.0
+        # Lane names from the measured bands may have been set smaller to fit.
+        self._project.global_layout.condition_table_font_size_pt = _DEFAULT_CONDITION_FONT_PT
         self._rebuild_fill_step()
         # Preserve the user's current zoom/pan while the horizontal layout
         # aligns every blot stack below the tallest condition table.
