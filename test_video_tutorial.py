@@ -24,11 +24,11 @@ def test_video_file_is_bundled():
 
 
 def test_steps_match_the_video():
-    assert len(vt.STEP_TITLES) == len(vt.STEP_STARTS) == 8
+    assert len(vt.STEP_TITLES) == len(vt.STEP_STARTS) == 7
     assert list(vt.STEP_STARTS) == sorted(vt.STEP_STARTS)
     assert vt.step_at_time(0.0) == -1
     assert vt.step_at_time(vt.STEP_STARTS[5] + 0.1) == 5
-    assert vt.step_at_time(55.0) == 7
+    assert vt.step_at_time(50.0) == 6
 
 
 def test_clicking_a_step_emits_its_index_and_hover_shows_hand():
@@ -38,7 +38,7 @@ def test_clicking_a_step_emits_its_index_and_hover_shows_hand():
     clicked, background = [], []
     surface.stepClicked.connect(clicked.append)
     surface.backgroundClicked.connect(lambda: background.append(True))
-    centre = surface.step_widget_rect(6).center()
+    centre = surface.step_widget_rect(5).center()
 
     # Steps are inert while the list is not on screen (title and outro).
     surface.mousePressEvent(_mouse(QEvent.Type.MouseButtonPress, centre))
@@ -48,9 +48,9 @@ def test_clicking_a_step_emits_its_index_and_hover_shows_hand():
     surface.mouseMoveEvent(_mouse(QEvent.Type.MouseMove, centre))
     assert surface.cursor().shape() == Qt.CursorShape.PointingHandCursor
     surface.mousePressEvent(_mouse(QEvent.Type.MouseButtonPress, centre))
-    assert clicked == [6]
+    assert clicked == [5]
     surface.mousePressEvent(_mouse(QEvent.Type.MouseButtonPress, QPointF(700, 300)))
-    assert clicked == [6] and len(background) == 2
+    assert clicked == [5] and len(background) == 2
 
 
 def test_jump_to_step_seeks_the_player():
