@@ -189,6 +189,27 @@ class QuantifyMixin:
                 frame["row_index"] = new_number.get(int(frame["row_index"]))
         return frames
 
+    @staticmethod
+    def _close_row_numbers(frames: list[dict]) -> list[dict]:
+        """Number the band rows 1..n in the order they already have.
+
+        Rows boxed one after the other keep the order they were boxed in,
+        wherever they sit on the image; this only closes gaps in the numbers.
+        """
+        numbers = sorted({
+            int(band["row_index"])
+            for frame in frames for band in frame["bands"]
+            if band.get("row_index") is not None
+        })
+        new_number = {row: position for position, row in enumerate(numbers, start=1)}
+        for frame in frames:
+            for band in frame["bands"]:
+                if band.get("row_index") is not None:
+                    band["row_index"] = new_number[int(band["row_index"])]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = new_number.get(int(frame["row_index"]))
+        return frames
+
     def _quant_detect_slot(self, slot_index: int, *, lane_count: int | None = None) -> bool:
         """Find and box the band rows of a whole image.  True when boxes were placed."""
         from core.blot_auto_detect import detect_blot
@@ -416,10 +437,39 @@ class QuantifyMixin:
             ]
             if frame["bands"]:
                 kept.append(frame)
-        state["regions"] = [
-            region for region in state["regions"] if not roi.intersects(region)
-        ] + [QRectF(roi)]
-        state["detections"] = self._renumber_rows(kept + self._lane_frames(lanes, row_base=1000))
+        # The new region takes the place of the first one it covers, so that
+        # placing the boxes again (another lane count) keeps the same order.
+        regions: list[QRectF] = []
+        placed = False
+        for region in state["regions"]:
+            if not roi.intersects(region):
+                regions.append(region)
+            elif not placed:
+                regions.append(QRectF(roi))
+                placed = True
+        state["regions"] = regions if placed else regions + [QRectF(roi)]
+        # Rows are numbered in the order they were boxed, not by where they sit
+        # on the image: the rows that stay keep their numbers, a row boxed again
+        # keeps its own, and a new row comes after the others.
+        new_frames = self._lane_frames(lanes, row_base=0)
+        new_rows = sorted({
+            int(band["row_index"]) for frame in new_frames for band in frame["bands"]
+        })
+        used = [
+            int(band["row_index"]) for frame in kept for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        free = sorted(int(row) for row in touched if row is not None)
+        after = max(used + free, default=0)
+        number_for: dict[int, int] = {}
+        for position, row in enumerate(new_rows):
+            number_for[row] = free[position] if position < len(free) else after + 1 + position
+        for frame in new_frames:
+            for band in frame["bands"]:
+                band["row_index"] = number_for[int(band["row_index"])]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = number_for[int(frame["row_index"])]
+        state["detections"] = self._close_row_numbers(kept + new_frames)
         state["whole_image"] = False
         state["adjacent"] = bool(result.get("adjacent_rows"))
         if not announce:
@@ -646,9 +696,9 @@ class QuantifyMixin:
             region for region in state["regions"]
             if not any(region.contains(rect.center()) for rect in doomed)
         ]
-        state["detections"] = self._renumber_rows(kept)
+        state["detections"] = self._close_row_numbers(kept)
         state["whole_image"] = False
-        # Roles and names of the rows below move up with them.
+        # Roles and names of the rows after it move up with them.
         self._quant_session.remove_row(image_key, row_number)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)

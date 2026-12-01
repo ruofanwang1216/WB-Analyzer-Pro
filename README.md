@@ -33,8 +33,9 @@ The app has two workspaces and one Export button.
      with the arrow keys, remove with Delete;
    - set each row's **role** (target, loading control, ignore) and type its
      **protein** name. Each row in the list names its boxes on the image
-     ("Row 1 (#1–#9)"). A role stays with its bands: box the target first and
-     its loading control second, in either order on the blot, and the first
+     ("Row 1 (#1–#9)"). Rows you box yourself are numbered in the order you
+     box them, wherever they sit on the blot: the first stays Row 1 with
+     boxes #1, #2, #3…, the next one counts on from there, and the first
      stays the target. **Ignore** keeps a row for later; the ⊗ in front of a
      row deletes it together with its boxes;
    - name the lanes in the data table header or by double-clicking a group

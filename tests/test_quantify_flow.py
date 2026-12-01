@@ -284,7 +284,7 @@ class QuantifyFlowTests(FlowCase):
         self.assertIn("3 lane(s)", window._status_bar.currentMessage())
         self.assertEqual([r.lane_count for r in self._rows(window)], [3, 6])
 
-    def test_the_row_boxed_first_stays_the_target_when_one_is_boxed_above_it(self) -> None:
+    def test_rows_are_numbered_in_the_order_they_were_boxed(self) -> None:
         # The target protein is the lower row here and is boxed first; its
         # loading control is the upper row and is boxed second.
         window = self._open(self._two_row_blot(), detect=False)
@@ -301,25 +301,72 @@ class QuantifyFlowTests(FlowCase):
         canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row
         self._pump(0.05)
 
+        # The row boxed first is still Row 1 with boxes #1 to #6; the row
+        # above it came second and counts on from there.
         rows = self._rows(window)
         self.assertEqual(
-            [(r.row_number, r.role, r.name) for r in rows],
-            [(1, ROLE_LOADING, ""), (2, ROLE_TARGET, "pERK")],
+            [(r.row_number, r.role, r.name, r.band_span) for r in rows],
+            [(1, ROLE_TARGET, "pERK", "#1–#6"), (2, ROLE_LOADING, "", "#7–#12")],
         )
-        self.assertEqual([m["Net IntDen"] for m in rows[1].measurements], target_values)
+        self.assertEqual([m["Net IntDen"] for m in rows[0].measurements], target_values)
+        boxes = canvas.ordered_auto_band_rows()
+        self.assertGreater(boxes[0][0][0].center().y(), boxes[1][0][0].center().y())
         table = window.results_panel._rows_table
         self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
-        self.assertEqual(table.cellWidget(0, 2).currentData(), ROLE_LOADING)
-        self.assertEqual(table.cellWidget(1, 2).currentData(), ROLE_TARGET)
+        self.assertTrue(table.item(1, 1).text().startswith("Row 2 (#7–#12)"))
+        self.assertEqual(table.cellWidget(0, 2).currentData(), ROLE_TARGET)
+        self.assertEqual(table.cellWidget(1, 2).currentData(), ROLE_LOADING)
         self.assertTrue(window._embedded_column_table.has_generated_figure())
 
-        # Roles swapped by hand stay when a row is boxed once more.
-        table.cellWidget(0, 2).setCurrentIndex(0)             # upper row: Target
-        window.results_panel._rows_table.cellWidget(1, 2).setCurrentIndex(1)   # lower: Loading
+        # Boxing a row once more, or another lane count, keeps the numbers.
+        canvas.roi_changed.emit(QRectF(20, 49, 180, 28))      # the lower row again
+        self._pump(0.05)
+        self.assertEqual(
+            [(r.row_number, r.name, r.band_span) for r in self._rows(window)],
+            [(1, "pERK", "#1–#6"), (2, "", "#7–#12")],
+        )
+        window.param_panel.set_lane_count_quietly(5)
+        window._on_quant_lane_count_changed()
+        self._pump(0.05)
+        self.assertEqual(
+            [(r.row_number, r.name, r.band_span) for r in self._rows(window)],
+            [(1, "pERK", "#1–#5"), (2, "", "#6–#10")],
+        )
+        lower_now = canvas.ordered_auto_band_rows()[0]
+        self.assertGreater(lower_now[0][0].center().y(), 45)
+
+    def test_roles_swapped_by_hand_stay_when_a_row_is_boxed_once_more(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(6)
+        canvas.roi_changed.emit(QRectF(20, 50, 180, 26))      # the lower row: Row 1
+        canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row: Row 2
+        self._pump(0.05)
+
+        table = window.results_panel._rows_table
+        table.cellWidget(0, 2).setCurrentIndex(1)             # Row 1: Loading
+        window.results_panel._rows_table.cellWidget(1, 2).setCurrentIndex(0)   # Row 2: Target
         canvas.roi_changed.emit(QRectF(20, 17, 180, 28))
         self._pump(0.05)
 
-        self.assertEqual([r.role for r in self._rows(window)], [ROLE_TARGET, ROLE_LOADING])
+        self.assertEqual([r.role for r in self._rows(window)], [ROLE_LOADING, ROLE_TARGET])
+
+    def test_the_rows_after_a_deleted_row_move_up_in_the_order_they_were_boxed(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(6)
+        canvas.roi_changed.emit(QRectF(20, 50, 180, 26))      # the lower row: Row 1
+        canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row: Row 2
+        self._pump(0.05)
+        image_key = self._rows(window)[0].key[0]
+
+        window.results_panel.rowDeleteRequested.emit(image_key, 1)
+        self._pump(0.05)
+
+        rows = self._rows(window)
+        self.assertEqual([(r.row_number, r.role, r.band_span) for r in rows],
+                         [(1, ROLE_LOADING, "#1–#6")])
+        self.assertLess(canvas.ordered_auto_band_rows()[0][0][0].center().y(), 45)
 
     def test_blank_region_is_split_evenly_into_the_lanes(self) -> None:
         window = self._open(self._one_row_blot())

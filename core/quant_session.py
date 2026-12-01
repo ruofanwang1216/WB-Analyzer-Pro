@@ -89,7 +89,7 @@ class BandRow:
 
     image_key: str
     image_name: str
-    row_number: int                      # 1-based, top to bottom on the image
+    row_number: int                      # 1-based: Detect Band counts from the top, drawn rows in drawing order
     measurements: list[dict[str, Any]]   # one dict per box, left to right
     role: str = ROLE_TARGET
     replicate: int | None = None         # None for ignored rows
@@ -185,11 +185,11 @@ class QuantSession:
     ) -> None:
         """Roles and names stay with the bands when the rows of an image are renumbered.
 
-        Rows are numbered from the top of the image.  When a row is added above
-        one that is already there, that one moves down the list: it keeps the
-        role and name it showed, and the new row takes the role that is still
-        missing (a loading control for a target, or the other way round)
-        instead of whatever its place in the list would give it.
+        A row that gets another number (the rows of the image were detected
+        again, or one was added in between) keeps the role and name it showed,
+        and a new row takes the role that is still missing (a loading control
+        for a target, or the other way round) instead of whatever its place in
+        the list would give it.
         """
         shown = self.rows()
         old_rows = [row for row in shown if row.image_key == image_key]
