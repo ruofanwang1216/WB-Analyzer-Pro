@@ -1,8 +1,9 @@
-"""Band rows panel: one line per measured row of bands, with its role and cautions."""
+"""Band rows panel: each row of bands with its role, and what was measured in its boxes."""
 from __future__ import annotations
 
 import unittest
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QComboBox
 
 from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession
@@ -36,26 +37,73 @@ class ResultsPanelTests(unittest.TestCase):
         )
 
     def _role(self, row: int) -> str:
-        combo = self.panel._rows_table.cellWidget(row, 2)
+        combo = self.panel.role_combo(row)
         self.assertIsInstance(combo, QComboBox)
         return combo.currentData()
+
+    def _headers(self) -> list[str]:
+        table = self.panel._rows_table
+        return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
 
     def test_empty_panel_explains_what_will_happen(self) -> None:
         self.assertEqual(self.panel.row_count(), 0)
         self.assertFalse(self.panel._empty_label.isHidden())
         self.assertTrue(self.panel._rows_table.isHidden())
-        self.assertFalse(self.panel._details_btn.isEnabled())
 
-    def test_each_band_row_gets_one_line_with_role_and_replicate(self) -> None:
+    def test_each_band_row_stands_once_with_its_role_and_replicate(self) -> None:
         self.panel.show_session(self.session)
 
         table = self.panel._rows_table
-        self.assertEqual(table.rowCount(), 2)
-        self.assertTrue(table.item(0, 1).text().startswith("Row 1"))
-        self.assertIn("blot.tif", table.item(0, 1).text())
+        self.assertEqual(self.panel.row_count(), 2)
+        # One line per box; the name, role and replicate run down beside them.
+        self.assertEqual(table.rowCount(), 6)
+        self.assertEqual([self.panel.first_line(0), self.panel.first_line(1)], [0, 3])
+        self.assertEqual((table.rowSpan(0, 1), table.rowSpan(3, 2), table.rowSpan(3, 3)), (3, 3, 3))
+        # The name is short: the row number, nothing else.
+        self.assertEqual([self.panel.row_label(0), self.panel.row_label(1)], ["Row 1", "Row 2"])
+        self.assertIn("blot.tif", table.item(0, 1).toolTip())
         self.assertEqual([self._role(0), self._role(1)], [ROLE_TARGET, ROLE_LOADING])
-        self.assertEqual([table.item(0, 3).text(), table.item(1, 3).text()], ["1", "1"])
+        self.assertEqual([table.item(0, 3).text(), table.item(3, 3).text()], ["1", "1"])
         self.assertTrue(self.panel._empty_label.isHidden())
+
+    def test_the_list_has_no_protein_and_no_check_column_and_no_details_button(self) -> None:
+        self.panel.show_session(self.session)
+
+        headers = self._headers()
+
+        self.assertEqual(headers[1:4], ["Band row", "Role", "Replicate"])
+        self.assertNotIn("Protein", headers)
+        self.assertNotIn("Check", headers)
+        self.assertFalse(hasattr(self.panel, "_details_btn"))
+        self.assertFalse(any(
+            self.panel._rows_table.item(0, column).flags() & Qt.ItemFlag.ItemIsEditable
+            for column in range(1, len(headers)) if self.panel._rows_table.item(0, column)
+        ))
+
+    def test_every_box_shows_what_was_measured_in_it_beside_its_row(self) -> None:
+        self.panel.show_session(self.session)
+
+        table = self.panel._rows_table
+        headers = self._headers()
+        self.assertEqual(headers[4:], [
+            "Band", "Area (px)", "Mean", "Min", "Max",
+            "Raw volume", "Background", "Net volume", "Saturated pixels",
+        ])
+        # Shown at once, without a click.
+        self.assertFalse(table.isHidden())
+        values = {
+            title: [table.item(line, headers.index(title)).text() for line in range(6)]
+            for title in headers[4:]
+        }
+        self.assertEqual(values["Band"], ["1", "2", "3", "1", "2", "3"])
+        self.assertEqual(values["Net volume"], ["10", "20", "30", "5", "5", "5"])
+        self.assertEqual(values["Raw volume"], ["90", "100", "110", "85", "85", "85"])
+        self.assertEqual(values["Background"], ["2"] * 6)
+        self.assertEqual(values["Area (px)"], ["40"] * 6)
+        self.assertEqual(values["Mean"][:2], ["0.25", "0.5"])
+        self.assertEqual(values["Saturated pixels"], ["0", "0", "0", "0", "4", "1"])
+        frame = self.panel.records_dataframe()
+        self.assertEqual(list(frame["Lane"]), [1, 2, 3, 1, 2, 3])
 
     def _numbered_session(self) -> QuantSession:
         """Two rows of nine boxes, numbered #1–#18 like the labels on the image."""
@@ -67,52 +115,54 @@ class ResultsPanelTests(unittest.TestCase):
         session.set_image_rows("/data/long_file_name_of_a_blot.tif", "long_file_name_of_a_blot.tif", rows)
         return session
 
-    def test_each_line_says_which_boxes_on_the_image_are_its_row(self) -> None:
+    def test_each_box_line_carries_the_number_the_box_has_on_the_image(self) -> None:
         self.panel.show_session(self._numbered_session())
 
         table = self.panel._rows_table
-        self.assertEqual(table.item(0, 1).text(), "Row 1 (#1–#9) · long_file_name_of_a_blot.tif")
-        self.assertEqual(table.item(1, 1).text(), "Row 2 (#10–#18) · long_file_name_of_a_blot.tif")
-        self.assertIn("#10–#18", table.item(1, 1).toolTip())
-        self.assertIn("long_file_name_of_a_blot.tif", table.item(1, 1).toolTip())
+        self.assertEqual([table.item(line, 4).text() for line in range(18)],
+                         [f"#{number}" for number in range(1, 19)])
+        self.assertEqual([self.panel.row_label(0), self.panel.row_label(1)], ["Row 1", "Row 2"])
+        self.assertIn("#10–#18", table.item(9, 1).toolTip())
+        self.assertIn("long_file_name_of_a_blot.tif", table.item(9, 1).toolTip())
 
         self.panel.set_language(LANG_ZH_CN)
-        self.assertEqual(table.item(1, 1).text(), "第 2 行（#10–#18）· long_file_name_of_a_blot.tif")
+        self.assertEqual(self.panel.row_label(1), "第 2 行")
 
-    def test_the_box_numbers_stay_readable_in_a_narrow_list(self) -> None:
+    def test_rows_of_several_images_say_which_image_they_are_on(self) -> None:
+        self.session.set_image_rows("/data/vinculin.tif", "vinculin.tif", [_row([7, 7, 7])])
+
+        self.panel.show_session(self.session)
+
+        labels = [self.panel.row_label(index) for index in range(3)]
+        self.assertEqual(labels, ["Row 1 · blot", "Row 2 · blot", "Row 1 · vinculin"])
+        table = self.panel._rows_table
+        self.assertGreaterEqual(
+            table.columnWidth(1), table.fontMetrics().horizontalAdvance("Row 1 · vinculin")
+        )
+
+    def test_a_wide_table_scrolls_sideways_instead_of_cutting_its_columns(self) -> None:
         self.panel.show_session(self._numbered_session())
         table = self.panel._rows_table
-        metrics = table.fontMetrics()
 
-        self.panel.resize(600, 300)
+        self.panel.resize(520, 300)
         self.panel.show()
         self._app.processEvents()
 
-        # The file name is cut short, never the numbers.
-        self.assertGreaterEqual(
-            table.columnWidth(1), metrics.horizontalAdvance("Row 2 (#10–#18) …")
-        )
-        # No sideways scrolling: the columns share the width that is there.
         total = sum(table.columnWidth(column) for column in range(table.columnCount()))
-        self.assertLessEqual(total, table.viewport().width())
-        # Check says it shorter; its tooltip has it in full.
-        self.assertEqual(table.item(1, 5).text(), "Sat. lanes 4, 6–7")
-        self.assertEqual(table.item(1, 5).toolTip(), "Saturated: lanes 4, 6–7")
+        self.assertGreater(total, table.viewport().width())
+        self.assertGreater(table.horizontalScrollBar().maximum(), 0)
+        metrics = table.fontMetrics()
+        for column, title in enumerate(self._headers()):
+            self.assertGreaterEqual(table.columnWidth(column), metrics.horizontalAdvance(title))
 
-        self.panel.resize(1100, 300)
-        self._app.processEvents()
-
-        self.assertEqual(table.item(1, 5).text(), "Saturated: lanes 4, 6–7")
-        self.assertGreaterEqual(
-            table.columnWidth(1), metrics.horizontalAdvance(table.item(1, 1).text())
-        )
-
-    def test_saturated_lanes_are_flagged_on_the_row_and_explained_below(self) -> None:
+    def test_saturated_boxes_are_marked_on_their_line_and_explained_below(self) -> None:
         self.panel.show_session(self.session)
 
         table = self.panel._rows_table
-        self.assertEqual(table.item(0, 5).text(), "")
-        self.assertEqual(table.item(1, 5).text(), "Saturated: lanes 2–3")
+        saturated = self._headers().index("Saturated pixels")
+        plain = table.item(0, saturated).foreground().color()
+        self.assertEqual(table.item(4, saturated).text(), "4")
+        self.assertNotEqual(table.item(4, saturated).foreground().color(), plain)
         self.assertFalse(self.panel._warning_label.isHidden())
         self.assertIn("blot.tif row 2 (lanes 2–3)", self.panel._warning_label.text())
         self.assertIn("shorter exposure", self.panel._warning_label.text())
@@ -122,7 +172,7 @@ class ResultsPanelTests(unittest.TestCase):
         seen: list[tuple[str, int, str]] = []
         self.panel.roleChanged.connect(lambda *args: seen.append(args))
 
-        self.panel._rows_table.cellWidget(1, 2).setCurrentIndex(2)
+        self.panel.role_combo(1).setCurrentIndex(2)
 
         self.assertEqual(seen, [("/data/blot.tif", 2, ROLE_IGNORE)])
 
@@ -138,33 +188,16 @@ class ResultsPanelTests(unittest.TestCase):
 
         self.assertEqual(seen, [("/data/blot.tif", 2)])
 
-    def test_typing_a_protein_name_reports_the_row_and_refresh_does_not(self) -> None:
+    def test_showing_the_rows_again_leaves_no_old_chooser_behind(self) -> None:
         self.panel.show_session(self.session)
-        seen: list[tuple[str, int, str]] = []
-        self.panel.nameChanged.connect(lambda *args: seen.append(args))
+        self.panel.show()
+        self._app.processEvents()
 
-        self.panel._rows_table.item(0, 4).setText("  pERK ")
-        self.session.set_name("/data/blot.tif", 1, "pERK")
         self.panel.show_session(self.session)
+        self._app.processEvents()
 
-        self.assertEqual(seen, [("/data/blot.tif", 1, "pERK")])
-        self.assertEqual(self.panel._rows_table.item(0, 4).text(), "pERK")
-
-    def test_details_show_every_box_with_raw_background_and_net(self) -> None:
-        self.panel.show_session(self.session)
-        self.assertTrue(self.panel._details_table.isHidden())
-
-        self.panel._details_btn.setChecked(True)
-
-        details = self.panel._details_table
-        self.assertFalse(details.isHidden())
-        self.assertEqual(details.rowCount(), 6)
-        headers = [details.horizontalHeaderItem(c).text() for c in range(details.columnCount())]
-        for wanted in ("Raw volume (IntDen)", "Background (per px)", "Net volume (Net IntDen)", "Saturated pixels"):
-            self.assertIn(wanted, headers)
-        self.assertEqual(details.item(0, headers.index("Net volume (Net IntDen)")).text(), "10")
-        frame = self.panel.records_dataframe()
-        self.assertEqual(list(frame["Lane"]), [1, 2, 3, 1, 2, 3])
+        shown = [combo for combo in self.panel.findChildren(QComboBox) if combo.isVisible()]
+        self.assertEqual(len(shown), 2)
 
     def test_clear_returns_to_the_empty_state(self) -> None:
         self.panel.show_session(self.session)
@@ -181,7 +214,8 @@ class ResultsPanelTests(unittest.TestCase):
         self.panel.set_language(LANG_ZH_CN)
 
         self.assertNotEqual(self.panel._title.text(), "Band rows")
-        self.assertNotEqual(self.panel._rows_table.cellWidget(0, 2).itemText(0), "Target")
+        self.assertNotEqual(self.panel.role_combo(0).itemText(0), "Target")
+        self.assertNotIn("Net volume", self._headers())
         self.assertNotIn("Saturated", self.panel._warning_label.text())
 
 

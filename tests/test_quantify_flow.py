@@ -296,7 +296,7 @@ class QuantifyFlowTests(FlowCase):
         lower = self._rows(window)
         self.assertEqual([(r.row_number, r.role) for r in lower], [(1, ROLE_TARGET)])
         target_values = [m["Net IntDen"] for m in lower[0].measurements]
-        window.results_panel.nameChanged.emit(lower[0].key[0], 1, "pERK")
+        window._on_quant_row_name_changed(lower[0].key[0], 1, "pERK")
 
         canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row
         self._pump(0.05)
@@ -311,11 +311,11 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual([m["Net IntDen"] for m in rows[0].measurements], target_values)
         boxes = canvas.ordered_auto_band_rows()
         self.assertGreater(boxes[0][0][0].center().y(), boxes[1][0][0].center().y())
-        table = window.results_panel._rows_table
-        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
-        self.assertTrue(table.item(1, 1).text().startswith("Row 2 (#7–#12)"))
-        self.assertEqual(table.cellWidget(0, 2).currentData(), ROLE_TARGET)
-        self.assertEqual(table.cellWidget(1, 2).currentData(), ROLE_LOADING)
+        panel = window.results_panel
+        self.assertEqual([panel.row_label(0), panel.row_label(1)], ["Row 1", "Row 2"])
+        self.assertEqual(self._band_numbers(window), [f"#{n}" for n in range(1, 13)])
+        self.assertEqual(panel.role_combo(0).currentData(), ROLE_TARGET)
+        self.assertEqual(panel.role_combo(1).currentData(), ROLE_LOADING)
         self.assertTrue(window._embedded_column_table.has_generated_figure())
 
         # Boxing a row once more, or another lane count, keeps the numbers.
@@ -343,9 +343,8 @@ class QuantifyFlowTests(FlowCase):
         canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row: Row 2
         self._pump(0.05)
 
-        table = window.results_panel._rows_table
-        table.cellWidget(0, 2).setCurrentIndex(1)             # Row 1: Loading
-        window.results_panel._rows_table.cellWidget(1, 2).setCurrentIndex(0)   # Row 2: Target
+        window.results_panel.role_combo(0).setCurrentIndex(1)     # Row 1: Loading
+        window.results_panel.role_combo(1).setCurrentIndex(0)     # Row 2: Target
         canvas.roi_changed.emit(QRectF(20, 17, 180, 28))
         self._pump(0.05)
 
@@ -548,13 +547,21 @@ class QuantifyFlowTests(FlowCase):
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
         self.assertTrue(window._embedded_column_table.has_generated_figure())
 
+    @staticmethod
+    def _band_numbers(window) -> list[str]:
+        """The "#N" of every box line in the Band rows table, top to bottom."""
+        table = window.results_panel._rows_table
+        return [table.item(line, 4).text() for line in range(table.rowCount())]
+
     def test_band_rows_list_names_the_boxes_of_each_row(self) -> None:
         window = self._open(self._two_row_blot())
 
-        table = window.results_panel._rows_table
+        panel = window.results_panel
         self.assertEqual([len(row) for row in window.canvas.ordered_auto_band_rows()], [6, 6])
-        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
-        self.assertTrue(table.item(1, 1).text().startswith("Row 2 (#7–#12)"))
+        self.assertEqual([panel.row_label(0), panel.row_label(1)], ["Row 1", "Row 2"])
+        # Each box has its line, under the number it carries on the image.
+        self.assertEqual(self._band_numbers(window), [f"#{n}" for n in range(1, 13)])
+        self.assertEqual([panel.first_line(0), panel.first_line(1)], [0, 6])
 
         # Once the first row is gone, the row that is left is numbered from #1,
         # like its labels on the image.
@@ -565,12 +572,14 @@ class QuantifyFlowTests(FlowCase):
             [label.toPlainText() for label in window.canvas._auto_band_labels],
             [f"#{n}" for n in range(1, 7)],
         )
-        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
+        self.assertEqual(panel.row_count(), 1)
+        self.assertEqual(panel.row_label(0), "Row 1")
+        self.assertEqual(self._band_numbers(window), [f"#{n}" for n in range(1, 7)])
 
     def test_deleting_a_band_row_removes_its_boxes_and_keeps_the_other_rows(self) -> None:
         window = self._open(self._two_row_blot())
         first, second = self._rows(window)
-        window.results_panel.nameChanged.emit(second.key[0], second.key[1], "GAPDH")
+        window._on_quant_row_name_changed(second.key[0], second.key[1], "GAPDH")
         loading_y = second.measurements[0]["box_y"]
 
         window.results_panel._delete_button(0).click()
@@ -648,13 +657,18 @@ class QuantifyFlowTests(FlowCase):
                  for code, details in window._quant_session.warnings()]
         self.assertEqual(codes, [("saturated", 1, "6")])
         self.assertFalse(window.results_panel._warning_label.isHidden())
-        self.assertIn("lane 6", window.results_panel._rows_table.item(0, 5).text())
+        self.assertIn("lane 6", window.results_panel._warning_label.text())
+        # The box itself shows how many of its pixels are saturated.
+        table = window.results_panel._rows_table
+        saturated = [int(table.item(line, table.columnCount() - 1).text()) for line in range(12)]
+        self.assertGreater(saturated[5], 0)
+        self.assertEqual(sum(saturated) - saturated[5], 0)
 
     def test_protein_name_is_kept_with_the_row(self) -> None:
         window = self._open(self._two_row_blot())
         key = self._rows(window)[0].key
 
-        window.results_panel.nameChanged.emit(key[0], key[1], "pERK")
+        window._on_quant_row_name_changed(key[0], key[1], "pERK")
         window.param_panel.lane_count.setValue(5)
 
         self.assertEqual(self._rows(window)[0].name, "pERK")

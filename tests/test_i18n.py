@@ -40,7 +40,12 @@ class ChineseLocalizationTests(unittest.TestCase):
         self.assertEqual(params._auto_lane_btn.text(), "识别条带")
         self.assertEqual(params._clear_boxes_btn.text(), "清除条带框")
         self.assertEqual(results._title.text(), "条带行")
-        self.assertEqual(results._details_btn.text(), "明细")
+        headers = [
+            results._rows_table.horizontalHeaderItem(column).text()
+            for column in range(results._rows_table.columnCount())
+        ]
+        self.assertEqual(headers[1:5], ["所在行", "角色", "重复", "条带"])
+        self.assertEqual(headers[-3:], ["局部背景（每像素）", "净体积", "饱和像素"])
         self.assertEqual(dialog.windowTitle(), "图像显示调整")
         self.assertFalse(hasattr(dialog, "_note"))
         self.assertEqual(dialog._low_slider.minimum(), MIN_TONE_VALUE)

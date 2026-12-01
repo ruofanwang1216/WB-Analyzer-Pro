@@ -183,7 +183,7 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
     if not lanes_are_named(list(info.get("lane_names", []))):
         notes.append("Name the lanes in the data table header and export again.")
     if not info.get("targets") or (info.get("has_loading") and not info.get("loadings")):
-        notes.append("Type the protein names in the Band rows panel and export again.")
+        notes.append("Write the protein names where the methods and the legend say \"target protein\".")
     return notes
 
 

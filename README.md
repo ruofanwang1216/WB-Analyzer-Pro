@@ -31,13 +31,15 @@ The app has two workspaces and one Export button.
      row share one width, wide enough for the widest band from end to end);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
-   - set each row's **role** (target, loading control, ignore) and type its
-     **protein** name. Each row in the list names its boxes on the image
-     ("Row 1 (#1–#9)"). Rows you box yourself are numbered in the order you
-     box them, wherever they sit on the blot: the first stays Row 1 with
-     boxes #1, #2, #3…, the next one counts on from there, and the first
-     stays the target. **Ignore** keeps a row for later; the ⊗ in front of a
-     row deletes it together with its boxes;
+   - set each row's **role** (target, loading control, ignore). Beside each
+     row the **Band rows** list has one line per box, under the number the
+     box carries on the image (#1, #2, …), with everything measured in it:
+     area, mean, min, max, raw volume, background, net volume and saturated
+     pixels. The list scrolls sideways. Rows you box yourself are numbered
+     in the order you box them, wherever they sit on the blot: the first
+     stays Row 1 with boxes #1, #2, #3…, the next one counts on from there,
+     and the first stays the target. **Ignore** keeps a row for later; the ⊗
+     in front of a row deletes it together with its boxes;
    - name the lanes in the data table header or by double-clicking a group
      name under its bar: table, chart and figure always show the same names.
      Double-clicking an axis title on the chart edits it in place, as in Prism.
@@ -54,11 +56,16 @@ rotation and flips change the display only.
 
 Click **Use Measured Bands**: the figure is built from the rows measured in
 Quantify & Plot, one strip per target and loading row, cropped round its boxes
-and labelled with the protein and lane names (lane names too wide for their
-lanes are set smaller, so they do not run into each other). Everything stays editable:
-frames, labels, conditions table, text and lines. **New Blot Frames** starts
-from an empty layout instead, and **Saved Templates** / **Saved Blots** reuse
-earlier work.
+and labelled with the lane names (lane names too wide for their lanes are set
+smaller, so they do not run into each other). Type each protein on its label.
+Everything stays editable: frames, labels, conditions table, text and lines.
+**New Blot Frames** starts from an empty layout instead, and **Saved
+Templates** / **Saved Blots** reuse earlier work.
+
+The blot frames of a figure have one size, in every panel: the tallest strip
+sets the height, and frames that are still empty take it too. A frame filled
+with the wrong bands is emptied with **Delete** (select the frame first): it
+goes back to "no image" and can be filled again.
 
 ### Export
 

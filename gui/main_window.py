@@ -554,7 +554,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._center_splitter.addWidget(self._results_dock)
         self._center_splitter.setStretchFactor(0, 3)
         self._center_splitter.setStretchFactor(1, 1)
-        self._center_splitter.setSizes([520, 250])
+        self._center_splitter.setSizes([470, 300])
         self._workspace_splitter.addWidget(self._center_splitter)
 
         self._figure_workspace = QWidget()
@@ -1935,7 +1935,6 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self.param_panel.auto_lane_detect_requested.connect(self._run_quant_auto_lane_detect)
         self.param_panel.clear_boxes_requested.connect(self._clear_quant_boxes)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
-        self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
         self.results_panel.rowDeleteRequested.connect(self._on_quant_row_delete_requested)
 
     # ── Boxes on the images ────────────────────────────────────────────────────
