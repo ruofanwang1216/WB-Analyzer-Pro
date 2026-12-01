@@ -27,11 +27,15 @@ The app has two workspaces and one Export button.
 3. **Check and adjust** only what needs it:
    - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
      give the total to keep side-by-side groups in one row);
-   - wrong place: drag a box round the row of bands yourself;
+   - wrong place: drag a box round the row of bands yourself (the boxes of a
+     row share one width, wide enough for the widest band from end to end);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
    - set each row's **role** (target, loading control, ignore) and type its
-     **protein** name. **Ignore** keeps a row for later; the ⊗ in front of a
+     **protein** name. Each row in the list names its boxes on the image
+     ("Row 1 (#1–#9)"). A role stays with its bands: box the target first and
+     its loading control second, in either order on the blot, and the first
+     stays the target. **Ignore** keeps a row for later; the ⊗ in front of a
      row deletes it together with its boxes;
    - name the lanes in the data table header or by double-clicking a group
      name under its bar: table, chart and figure always show the same names.

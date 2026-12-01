@@ -390,36 +390,49 @@ class ResultsPanel(QWidget):
         header = table.horizontalHeader()
         table.ensurePolished()
         metrics = table.fontMetrics()
-        padding = 20   # the item padding of the stylesheet plus the cell margin
-        others = sum(
-            header.sectionSize(column) for column in range(table.columnCount())
-            if column not in (_ROW_COLUMN, _CHECK_COLUMN)
-        )
-        available = table.viewport().width() - others
-        needed = max(self._row_label_widths, default=0) + padding
-        needed = max(needed, header.sectionSizeHint(_ROW_COLUMN))
-        full = max(needed, table.sizeHintForColumn(_ROW_COLUMN))
-        check_wanted = max(
-            max((metrics.horizontalAdvance(text) for text, _short in self._check_texts), default=0)
-            + padding,
-            header.sectionSizeHint(_CHECK_COLUMN),
-        )
-        row_width = min(full, max(needed, available - check_wanted))
-        check_width = max(header.sectionSizeHint(_CHECK_COLUMN), available - row_width)
-        if header.sectionSize(_ROW_COLUMN) != row_width:
-            table.setColumnWidth(_ROW_COLUMN, row_width)
-        if header.sectionSize(_CHECK_COLUMN) != check_width:
-            table.setColumnWidth(_CHECK_COLUMN, check_width)
+
+        def cell_width(row: int, column: int) -> int:
+            """What the cell needs to show its text in full, as the view draws it.
+
+            A few pixels more than the size hint: at exactly the hinted width
+            the view still cuts the last letters.
+            """
+            return table.sizeHintForIndex(table.model().index(row, column)).width() + 4
+
         was_updating, self._updating = self._updating, True
         try:
-            for index, (text, short) in enumerate(self._check_texts):
+            # Measured with the texts in full: what the view itself asks for.
+            for index, (text, _short) in enumerate(self._check_texts):
                 item = table.item(index, _CHECK_COLUMN)
-                if item is None:
-                    continue
-                fits = metrics.horizontalAdvance(text) + padding <= check_width
-                wanted = text if fits else short
-                if item.text() != wanted:
-                    item.setText(wanted)
+                if item is not None and item.text() != text:
+                    item.setText(text)
+            check_widths = [cell_width(index, _CHECK_COLUMN) for index in range(table.rowCount())]
+            # Around a text: the item padding of the stylesheet plus the cell margin.
+            padding = 20
+            first = table.item(0, _ROW_COLUMN)
+            if first is not None:
+                padding = max(
+                    padding, cell_width(0, _ROW_COLUMN) - metrics.horizontalAdvance(first.text())
+                )
+            others = sum(
+                header.sectionSize(column) for column in range(table.columnCount())
+                if column not in (_ROW_COLUMN, _CHECK_COLUMN)
+            )
+            available = table.viewport().width() - others
+            needed = max(self._row_label_widths, default=0) + padding
+            needed = max(needed, header.sectionSizeHint(_ROW_COLUMN))
+            full = max(needed, table.sizeHintForColumn(_ROW_COLUMN))
+            check_wanted = max(max(check_widths, default=0), header.sectionSizeHint(_CHECK_COLUMN))
+            row_width = min(full, max(needed, available - check_wanted))
+            check_width = max(header.sectionSizeHint(_CHECK_COLUMN), available - row_width)
+            if header.sectionSize(_ROW_COLUMN) != row_width:
+                table.setColumnWidth(_ROW_COLUMN, row_width)
+            if header.sectionSize(_CHECK_COLUMN) != check_width:
+                table.setColumnWidth(_CHECK_COLUMN, check_width)
+            for index, (_text, short) in enumerate(self._check_texts):
+                item = table.item(index, _CHECK_COLUMN)
+                if item is not None and check_widths[index] > check_width:
+                    item.setText(short)
         finally:
             self._updating = was_updating
 

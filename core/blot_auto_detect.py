@@ -548,6 +548,24 @@ def _share_out(lanes: list[dict], left: float, right: float) -> None:
         lane["lane_rect"] = (x, lane_rect[1], width, lane_rect[3])
 
 
+def _separate_boxes(lanes: list[dict], image_width: float) -> None:
+    """Boxes of one row never overlap, also where two groups of a row meet."""
+    bands = [lane["bands"][0] for lane in lanes]
+    lefts = [float(band["band_rect"][0]) for band in bands]
+    moved = lad.spread_apart(
+        lefts, [float(band["band_rect"][2]) for band in bands], [1.0] * len(bands),
+        0.0, image_width,
+    )
+    for band, before, after in zip(bands, lefts, moved):
+        if abs(after - before) < 1e-9:
+            continue
+        x, y, w, h = band["band_rect"]
+        band["band_rect"] = (after, y, w, h)
+        signal_rect = band.get("signal_rect")
+        if signal_rect is not None:
+            band["signal_rect"] = (after, signal_rect[1], signal_rect[2], signal_rect[3])
+
+
 def _detect_rows(
     pixels: np.ndarray,
     signal: np.ndarray,
@@ -614,6 +632,7 @@ def _detect_rows(
                 any(adj for _p, _l, adj in detected),
             )]
         for part, lanes, has_adjacent in detected:
+            _separate_boxes(lanes, float(pixels.shape[1]))
             row_index = len(found) + 1
             for lane in lanes:
                 lane["bands"][0]["row_index"] = row_index

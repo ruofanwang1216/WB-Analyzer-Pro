@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 
-from core.lane_auto_detect import detect_lanes_in_roi
+from core.lane_auto_detect import detect_lanes_in_roi, spread_apart
 from core.measure import background_strips, local_background_level, measure_all_lanes_in_array
 
 
@@ -38,6 +38,45 @@ def _synthetic_blot(
                 image += relative * amplitude * across * along
     image += np.random.default_rng(seed).normal(0.0, 60.0, size=shape)
     return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+def _tailed_blot(
+    bands: list[tuple[float, float, float, float]],
+    *,
+    shape: tuple[int, int] = (110, 470),
+    row: float = 55.0,
+    amplitude: float = 30000.0,
+    seed: int = 3,
+) -> np.ndarray:
+    """Bands with thin, fainter ends, as real bands often have.
+
+    Each band is ``(left, right, left tail, right tail)``: over the length of a
+    tail the band thins out and fades to a third of its strength.
+    """
+    from scipy.ndimage import gaussian_filter
+
+    h, w = shape
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    image = np.zeros(shape)
+    for left, right, left_tail, right_tail in bands:
+        level = np.where((xx[0] >= left) & (xx[0] <= right), 1.0, 0.0)
+        if left_tail:
+            inside = (xx[0] >= left) & (xx[0] < left + left_tail)
+            level = np.where(inside, 0.33 + 0.67 * (xx[0] - left) / left_tail, level)
+        if right_tail:
+            inside = (xx[0] <= right) & (xx[0] > right - right_tail)
+            level = np.where(inside, 0.33 + 0.67 * (right - xx[0]) / right_tail, level)
+        thickness = 5.0 * (0.55 + 0.45 * level)
+        image += amplitude * level[None, :] * np.exp(-0.5 * ((yy - row) / thickness[None, :]) ** 2)
+    image = 3000.0 + gaussian_filter(image, 1.0)
+    image += np.random.default_rng(seed).normal(0.0, 300.0, size=shape)
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+def _boxes(result: dict) -> list[tuple[float, float]]:
+    """Left and right edge of every box, left to right."""
+    rects = sorted(band["band_rect"] for lane in result["lanes"] for band in lane["bands"])
+    return [(rect[0], rect[0] + rect[2]) for rect in rects]
 
 
 def _band_centres(result: dict) -> list[float]:
@@ -139,6 +178,52 @@ class LaneAutoDetectCoreTests(unittest.TestCase):
         for left, right in zip(boxes, boxes[1:]):
             self.assertLessEqual(left[0] + left[2], right[0] + 1e-6, "boxes must not overlap")
         self.assertEqual(len({box[2] for box in boxes}), 1)
+
+    def test_a_band_with_a_thin_faint_end_is_boxed_to_its_end(self) -> None:
+        # The third band starts with a long thin end, well under half of its
+        # peak; the first one ends with one.
+        bands = [(60.0, 150.0, 0.0, 28.0), (185.0, 285.0, 0.0, 0.0), (300.0, 420.0, 36.0, 0.0)]
+        image = _tailed_blot(bands)
+
+        result = detect_lanes_in_roi(image, (30.0, 25.0, 420.0, 60.0), 3)
+
+        boxes = _boxes(result)
+        self.assertEqual(len(boxes), 3)
+        for (box_left, box_right), (left, right, _lt, _rt) in zip(boxes, bands):
+            self.assertLessEqual(box_left, left + 1.0, f"boxes {boxes}")
+            self.assertGreaterEqual(box_right, right - 1.0, f"boxes {boxes}")
+        # Still one width for the row, and no box runs into the next.
+        self.assertEqual(len({round(right - left, 6) for left, right in boxes}), 1)
+        for (_l, right), (left, _r) in zip(boxes, boxes[1:]):
+            self.assertLessEqual(right, left + 1e-6)
+
+    def test_boxes_packed_side_by_side_do_not_push_each_other_off_their_bands(self) -> None:
+        # Wide bands with little room between them, and a region drawn close
+        # round them: the boxes have to share the width without cutting a band.
+        bands = [(40.0, 105.0, 0.0, 8.0), (140.0, 207.0, 10.0, 0.0),
+                 (228.0, 312.0, 0.0, 12.0), (325.0, 389.0, 0.0, 0.0)]
+        image = _tailed_blot(bands, shape=(110, 430))
+
+        result = detect_lanes_in_roi(image, (22.0, 25.0, 372.0, 60.0), 4)
+
+        boxes = _boxes(result)
+        self.assertEqual(len(boxes), 4)
+        for (box_left, box_right), (left, right, _lt, _rt) in zip(boxes, bands):
+            self.assertLessEqual(box_left, left + 1.0, f"boxes {boxes}")
+            self.assertGreaterEqual(box_right, right - 1.0, f"boxes {boxes}")
+        for (_l, right), (left, _r) in zip(boxes, boxes[1:]):
+            self.assertLessEqual(right, left + 1e-6)
+
+    def test_overlapping_boxes_are_moved_apart_as_little_as_possible(self) -> None:
+        # Two boxes 10 wide that overlap by 4: each gives way by 2.
+        self.assertEqual(spread_apart([0.0, 6.0], [10.0, 10.0], [1.0, 1.0], -50.0, 100.0), [-2.0, 8.0])
+        # A box that weighs little (an empty lane) does nearly all the moving.
+        left, right = spread_apart([20.0, 26.0], [10.0, 10.0], [1.0, 0.001], 0.0, 100.0)
+        self.assertAlmostEqual(left, 20.0, places=1)
+        self.assertAlmostEqual(right, 30.0, places=1)
+        # Boxes that do not overlap stay, and all stay inside the limits.
+        self.assertEqual(spread_apart([5.0, 30.0], [10.0, 10.0], [1.0, 1.0], 0.0, 100.0), [5.0, 30.0])
+        self.assertEqual(spread_apart([95.0, 97.0], [10.0, 10.0], [1.0, 1.0], 0.0, 100.0), [80.0, 90.0])
 
     def test_faint_adjacent_band_is_left_out_by_default_and_can_be_included(self) -> None:
         # A faint band 8 px below every main band: too weak to be a row of
