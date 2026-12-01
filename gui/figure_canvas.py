@@ -465,6 +465,8 @@ class FigureCanvas(QGraphicsView):
         self.on_text_rotation_changed: Callable[[dict[tuple, dict]], None] | None = None
         self.on_blot_resized: Callable[[list[SourceRef], float, float], None] | None = None
         self.on_blot_selected: Callable[[SourceRef], None] | None = None
+        # Delete on selected blot frames: empty them (back to "no image").
+        self.on_blot_clear_requested: Callable[[list[SourceRef]], None] | None = None
         self.on_blot_selection_cleared: Callable[[], None] | None = None
         self.on_view_interacted: Callable[[], None] | None = None
         self.on_state_about_to_change: Callable[[], None] | None = None
@@ -1733,6 +1735,10 @@ class FigureCanvas(QGraphicsView):
                 self._emit_blot_resized(refs, width_pt, height_pt),
         )
 
+    def _emit_blot_clear(self, refs: list[SourceRef]) -> None:
+        if self.on_blot_clear_requested is not None:
+            self.on_blot_clear_requested(refs)
+
     def _emit_blot_resized(
         self,
         refs: list[SourceRef],
@@ -2754,7 +2760,15 @@ class FigureCanvas(QGraphicsView):
                 for key, item in self._line_items.items()
                 if item.isSelected()
             ]
-            if to_remove or built_in_to_remove or built_in_lines_to_remove:
+            # A selected blot frame that holds a strip is emptied, not removed:
+            # it goes back to "no image" and can be filled again.
+            filled_blot_refs = [
+                frame.source_ref
+                for key, frame in self._blot_frames.items()
+                if key in self._selected_blot_keys
+                and getattr(self._blot_layout_items.get(key), "image_path", None)
+            ] if self.on_blot_clear_requested is not None else []
+            if to_remove or built_in_to_remove or built_in_lines_to_remove or filled_blot_refs:
                 self._notify_state_about_to_change()
                 for i in to_remove:
                     self._scene.removeItem(i)
@@ -2770,6 +2784,11 @@ class FigureCanvas(QGraphicsView):
                     self._hidden_line_keys.add(key)
                     self._scene.removeItem(item)
                     self._line_items.pop(key, None)
+                if filled_blot_refs:
+                    # After this key event: emptying a frame draws the figure again.
+                    QTimer.singleShot(
+                        0, lambda refs=list(filled_blot_refs): self._emit_blot_clear(refs)
+                    )
                 event.accept()
                 return
 

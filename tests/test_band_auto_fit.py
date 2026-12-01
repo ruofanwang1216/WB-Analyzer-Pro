@@ -398,7 +398,7 @@ class EqualizeStripHeightsTests(unittest.TestCase):
         self.assertEqual(fitted[2]["crop"], (0.0, 0.0, 200.0, 50.0))  # image only 50 px tall
         self.assertAlmostEqual(fitted[2]["frame_height"], 75.0)
 
-    def test_panel_slots_end_up_with_one_height_after_auto_fit(self) -> None:
+    def test_the_frames_of_every_panel_end_up_with_one_height_after_auto_fit(self) -> None:
         from types import SimpleNamespace
 
         from core.figure_project import BlotSlot
@@ -415,16 +415,24 @@ class EqualizeStripHeightsTests(unittest.TestCase):
         thin = slot(ImageBBox(50, 160, 200, 20), 30.0)
         manual = slot(ImageBBox(0, 0, 100, 10), 22.0, auto=False)
         empty = BlotSlot(label="", mw_marker="", source_image_path="", bounding_box=None)
+        # The strips of a second panel stand beside those of the first one.
+        beside = slot(ImageBBox(50, 200, 200, 30), 45.0)
+        empty_beside = BlotSlot(label="", mw_marker="", source_image_path="", bounding_box=None)
         window = SimpleNamespace(
-            _project=SimpleNamespace(
-                panels=[SimpleNamespace(blot_slots=[thick, thin, manual, empty])]
-            ),
+            _project=SimpleNamespace(panels=[
+                SimpleNamespace(blot_slots=[thick, thin, manual, empty]),
+                SimpleNamespace(blot_slots=[beside, empty_beside]),
+            ]),
             _presentation_image_height=lambda _slot: 260.0,
         )
 
-        FigureModeWindow._equalize_panel_strip_heights(window, 0, 300.0)
+        FigureModeWindow._level_strip_heights(window, 300.0)
 
         self.assertEqual((thick.display_height_pt, thin.display_height_pt), (60.0, 60.0))
+        # The other panel follows, and so do the frames that are still empty.
+        self.assertEqual(beside.display_height_pt, 60.0)
+        self.assertEqual((beside.bounding_box.y, beside.bounding_box.h), (195.0, 40.0))
+        self.assertEqual((empty.display_height_pt, empty_beside.display_height_pt), (60.0, 60.0))
         self.assertEqual(
             (thin.bounding_box.x, thin.bounding_box.y, thin.bounding_box.w, thin.bounding_box.h),
             (50, 150.0, 200, 40.0),
@@ -455,7 +463,7 @@ class EqualizeStripHeightsTests(unittest.TestCase):
             _presentation_image_height=lambda _slot: 260.0,
         )
 
-        FigureModeWindow._equalize_panel_strip_heights(window, 0, 300.0)
+        FigureModeWindow._level_strip_heights(window, 300.0)
 
         self.assertEqual((refitted.display_height_pt, other.display_height_pt), (30.0, 30.0))
         self.assertEqual((other.bounding_box.y, other.bounding_box.h), (160, 20))

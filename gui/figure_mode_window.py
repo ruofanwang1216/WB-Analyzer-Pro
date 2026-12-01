@@ -266,7 +266,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 frame_width_pt = scene_to_pt(frame.rect().width())
                 slot.display_height_pt = frame_width_pt / (crop.w / crop.h)
         if frame_width_pt > 0:
-            self._equalize_panel_strip_heights(0, frame_width_pt)
+            self._level_strip_heights(frame_width_pt)
 
         if lane_names:
             # One row of lane names above the strips, the same names as the chart.
@@ -375,6 +375,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._canvas.on_text_rotation_changed = self._on_canvas_text_rotation_changed
         self._canvas.on_blot_resized = self._on_canvas_blot_resized
         self._canvas.on_blot_selected = self._on_canvas_blot_selected
+        self._canvas.on_blot_clear_requested = self._on_canvas_blot_clear_requested
         self._canvas.on_blot_selection_cleared = self._on_canvas_blot_selection_cleared
         self._canvas.on_view_interacted = self._on_canvas_view_interacted
         self._canvas.on_state_about_to_change = self._remember_canvas_undo_state
@@ -1613,9 +1614,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             if frame is not None:
                 frame_width_pt = scene_to_pt(frame.rect().width())
                 slot.display_height_pt = frame_width_pt / crop_aspect_ratio
-                # Strips of one panel are shown at one height: shorter crops
-                # are widened vertically to match the tallest strip.
-                self._equalize_panel_strip_heights(ref.panel_idx, frame_width_pt)
+                # The strips of the figure are shown at one height: shorter
+                # crops are widened vertically to match the tallest strip.
+                self._level_strip_heights(frame_width_pt)
             # Keep lane definitions and frame width unchanged. Only Auto-Fit
             # height follows the tight crop so contain-scaling fills the frame.
             self._rebuild_fill_step()
@@ -1632,13 +1633,22 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             )
         return True
 
-    def _equalize_panel_strip_heights(self, panel_idx: int, default_width_pt: float) -> None:
-        """Make every Auto-Fit strip in a panel the same height without stretching."""
-        if self._project is None or not (0 <= panel_idx < len(self._project.panels)):
+    def _level_strip_heights(self, default_width_pt: float) -> None:
+        """Give the blot frames of the whole figure one height, without stretching.
+
+        Every panel counts, not each panel for itself: in a figure of several
+        panels the frames stand side by side and are compared with each other.
+        The tallest filled strip sets the height.  Shorter strips get more
+        membrane above and below, and frames that are still empty take the
+        same height, so that all frames of the figure have one size.  A frame
+        filled by hand from a drawn region keeps the size it was given.
+        """
+        if self._project is None:
             return
+        every_slot = [slot for panel in self._project.panels for slot in panel.blot_slots]
         slots = [
             slot
-            for slot in self._project.panels[panel_idx].blot_slots
+            for slot in every_slot
             if slot.source_image_path
             and slot.bounding_box is not None
             and slot.preserve_image_aspect
@@ -1647,7 +1657,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return
         strips = []
         for slot in slots:
-            # Always start from the crop as chosen, so the panel can also get
+            # Always start from the crop as chosen, so the figure can also get
             # shorter again when its tallest strip is re-fitted more tightly.
             box = slot.fit_box or slot.bounding_box
             strips.append({
@@ -1655,7 +1665,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 "frame_width": float(slot.display_width_pt or default_width_pt),
                 "image_height": self._presentation_image_height(slot),
             })
-        for slot, fitted in zip(slots, equalize_strip_heights(strips)):
+        fitted_strips = equalize_strip_heights(strips)
+        for slot, fitted in zip(slots, fitted_strips):
             x, y, w, h = fitted["crop"]
             current = slot.bounding_box
             if (
@@ -1664,8 +1675,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             ):
                 slot.bounding_box = ImageBBox(x, y, w, h)
                 slot.saved_preview_path = ""
-            if fitted["frame_height"] > 0:
-                slot.display_height_pt = fitted["frame_height"]
+        height = max(fitted["frame_height"] for fitted in fitted_strips)
+        if height <= 0:
+            return
+        fitted_ids = {id(slot) for slot in slots}
+        for slot in every_slot:
+            # A strip whose image is too short to be grown that far keeps its
+            # proportions inside the frame; the frame itself has the one height.
+            if id(slot) in fitted_ids or not slot.source_image_path:
+                slot.display_height_pt = height
 
     @staticmethod
     def _presentation_image_height(slot: BlotSlot) -> float | None:
@@ -1810,7 +1828,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             frame_width_pt = scene_to_pt(frame.rect().width())
             slot.preserve_image_aspect = True
             slot.display_height_pt = frame_width_pt * roi["h"] / roi["w"]
-            self._equalize_panel_strip_heights(pi, frame_width_pt)
+            self._level_strip_heights(frame_width_pt)
         else:
             slot.preserve_image_aspect = False
 
@@ -2452,6 +2470,43 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             slot.display_width_pt = width_pt
             slot.display_height_pt = height_pt
         self._recompute_and_refresh()
+
+    def _on_canvas_blot_clear_requested(self, refs: list[SourceRef]) -> None:
+        """Delete on selected blot frames: take the strips out, keep the frames.
+
+        A frame filled with the wrong bands goes back to "no image", with its
+        label, its lanes and its place in the figure, ready to be filled again.
+        """
+        if self._project is None:
+            return
+        emptied = False
+        frame_width_pt = 0.0
+        for ref in refs:
+            if ref.panel_idx is None or ref.slot_idx is None:
+                continue
+            slot = self._project.get_slot(ref.panel_idx, ref.slot_idx)
+            if slot is None or not (slot.source_image_path or slot.saved_preview_path):
+                continue
+            frame = self._canvas._blot_frames.get(ref.key())
+            if frame is not None:
+                frame_width_pt = scene_to_pt(frame.rect().width())
+            slot.source_image_path = ""
+            slot.bounding_box = None
+            slot.fit_box = None
+            slot.image_transform = None
+            slot.geometry_transform = None
+            slot.preserve_image_aspect = False
+            slot.saved_preview_path = ""
+            slot.saved_preview_view = None
+            emptied = True
+        if not emptied:
+            return
+        blot_view_state = self._canvas.capture_blot_view_state()
+        if frame_width_pt > 0:
+            self._level_strip_heights(frame_width_pt)
+        self._rebuild_fill_step()
+        self._recompute_and_refresh(fit_view=False)
+        self._canvas.restore_blot_view_state(blot_view_state)
 
     # ── Export actions ────────────────────────────────────────────────────
 
