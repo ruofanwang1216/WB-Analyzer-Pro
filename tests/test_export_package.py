@@ -337,3 +337,177 @@ class ExportPackageTests(FlowCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FigureAndItsPptxTests(FlowCase):
+    """What the figure shows on screen is what its PPTX holds."""
+
+    def _figure(self):
+        window = self._open(self._two_row_blot())
+        key = self._rows(window)[0].key[0]
+        window._on_quant_row_name_changed(key, 1, "pERK")
+        window._on_quant_row_name_changed(key, 2, "Vinculin")
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+        figure._measured_btn.click()
+        self._pump(0.5)
+        return figure
+
+    @staticmethod
+    def _type(figure, key: tuple, text: str) -> None:
+        """Type a text on the figure, the way a double-click and typing does."""
+        item = figure._canvas._text_items[key]
+        item.setPlainText(text)
+        figure._canvas._handle_text_edit(item.source_ref, text)
+
+    def _make_crops_end_between_pixels(self, figure) -> None:
+        # A crop box as the equal strip heights leave it: not on a pixel edge.
+        from core.figure_project import ImageBBox
+        from core.layout_engine import scene_to_pt
+
+        for index, (slot, extra) in enumerate(zip(figure._project.panels[0].blot_slots, (0.6, 0.3))):
+            box = slot.bounding_box
+            frame = figure._canvas._blot_frames[(0, index, None, None, None, "blot")]
+            width_pt = scene_to_pt(frame.rect().width())
+            slot.bounding_box = ImageBBox(box.x + 0.25, box.y - extra / 2, box.w - 0.5, box.h + extra)
+            slot.display_height_pt = width_pt * slot.bounding_box.h / slot.bounding_box.w
+        figure._recompute_and_refresh()
+        self._pump(0.2)
+
+    def _assert_strips_fill_their_frames(self, figure) -> None:
+        from gui.figure_canvas import _BlotPixmapItem
+
+        canvas = figure._canvas
+        self.assertTrue(canvas._blot_frames)
+        for key, frame in canvas._blot_frames.items():
+            strip = next(
+                item for item in canvas._blot_content_items[key]
+                if isinstance(item, _BlotPixmapItem)
+            )
+            shown = strip.mapRectToScene(strip.view_rect())
+            wanted = frame.mapRectToScene(frame.rect())
+            for edge in ("left", "right", "top", "bottom"):
+                self.assertAlmostEqual(
+                    getattr(shown, edge)(), getattr(wanted, edge)(), delta=0.05,
+                    msg=f"{edge} edge of strip {key[1] + 1}",
+                )
+
+    def _pptx(self, figure, folder: str):
+        from pptx import Presentation
+
+        from core.export_engine import PPTXExporter
+
+        path = str(Path(folder) / "figure.pptx")
+        PPTXExporter().export(figure._layout_with_annotations(), path)
+        shapes = list(Presentation(path).slides[0].shapes)
+        texts = [s.text_frame.text for s in shapes if s.has_text_frame and s.text_frame.text]
+        pictures = [s for s in shapes if s.shape_type == 13]
+        return texts, pictures
+
+    def test_texts_typed_on_the_figure_are_the_texts_in_the_pptx(self) -> None:
+        figure = self._figure()
+        figure._apply_condition_templates_to_panels(
+            [(0, 6, 1, [[(1, 2), (3, 4), (5, 6)], [(1, 6)]])]
+        )
+        self._pump(0.3)
+        cell = "condition_cell"
+        self._type(figure, (0, None, None, 0, 3, cell), "DMS114")
+        for column, name in ((2, "4h"), (4, "8h"), (6, "24h")):
+            self._type(figure, (0, None, None, 1, column, cell), name)
+        for column in range(1, 7):
+            self._type(figure, (0, None, None, 2, column, cell), ("ctrl", "C1")[column % 2])
+        self._type(figure, (0, 1, None, None, None, "label"), "IB: Vinculin")
+
+        wanted = {"DMS114", "4h", "8h", "24h", "ctrl", "C1", "IB: Vinculin"}
+        exported = {item.text for item in figure._layout_with_annotations().items if item.text}
+        self.assertLessEqual(wanted, exported)
+        self.assertFalse({"Group 1", "Group 2", "Group 3", "+", "-"} & exported)
+        with tempfile.TemporaryDirectory() as folder:
+            texts, _pictures = self._pptx(figure, folder)
+        self.assertLessEqual(wanted, set(texts))
+        self.assertFalse({"Group 1", "Group 2", "Group 3", "+", "-"} & set(texts))
+
+    def test_a_text_still_being_typed_is_exported_as_it_stands(self) -> None:
+        figure = self._figure()
+        item = figure._canvas._text_items[(0, 0, None, None, None, "label")]
+        item.setPlainText("IB: pERK1/2")          # typed, focus still in the text
+
+        exported = {entry.text for entry in figure._layout_with_annotations().items}
+
+        self.assertIn("IB: pERK1/2", exported)
+
+    def test_every_strip_fills_its_frame_on_screen_and_in_the_pptx(self) -> None:
+        figure = self._figure()
+        self._make_crops_end_between_pixels(figure)
+
+        self._assert_strips_fill_their_frames(figure)
+        with tempfile.TemporaryDirectory() as folder:
+            _texts, pictures = self._pptx(figure, folder)
+        self.assertEqual(len(pictures), 2)
+        first, second = pictures
+        # Same left edge and same width (within 0.01 pt; lengths are in EMU):
+        # no strip stands short of the others.
+        self.assertLessEqual(abs(first.left - second.left), 127)
+        self.assertLessEqual(abs(first.width - second.width), 127)
+        # Nothing is stretched: each picture shows its crop box in proportion.
+        for picture, slot in zip(pictures, figure._project.panels[0].blot_slots):
+            box = slot.bounding_box
+            self.assertAlmostEqual(picture.width / picture.height, box.w / box.h, places=2)
+            self.assertGreater(picture.crop_top + picture.crop_bottom, 0.0)
+
+    def test_a_saved_blot_file_shows_and_exports_the_same_strips(self) -> None:
+        import gui.figure_mode_window as figure_module
+
+        figure = self._figure()
+        self._make_crops_end_between_pixels(figure)
+        old_dir = figure_module.USER_BLOT_FILES_DIR
+        try:
+            with tempfile.TemporaryDirectory() as parent:
+                figure_module.USER_BLOT_FILES_DIR = Path(parent) / "blot_files"
+                figure._write_blot_file("blot_fill", "Fill")
+                figure._active_blot_file_id = "blot_fill"
+                figure._write_blot_file("blot_fill", "Fill")      # saved again: unchanged
+                figure._on_reset_figure()
+                figure._load_blot_file("blot_fill")
+                self._pump(0.3)
+
+                slots = figure._project.panels[0].blot_slots
+                self.assertTrue(all(slot.saved_preview_path for slot in slots))
+                self.assertTrue(all(slot.saved_preview_view for slot in slots))
+                self._assert_strips_fill_their_frames(figure)
+                _texts, pictures = self._pptx(figure, parent)
+                self.assertLessEqual(abs(pictures[0].width - pictures[1].width), 127)
+        finally:
+            figure_module.USER_BLOT_FILES_DIR = old_dir
+
+    def test_a_blot_file_saved_by_an_older_version_fills_its_frames_when_opened(self) -> None:
+        import gui.figure_mode_window as figure_module
+        from core.export_engine import _crop_qimage
+
+        figure = self._figure()
+        self._make_crops_end_between_pixels(figure)
+        old_dir = figure_module.USER_BLOT_FILES_DIR
+        try:
+            with tempfile.TemporaryDirectory() as parent:
+                figure_module.USER_BLOT_FILES_DIR = Path(parent) / "blot_files"
+                figure._write_blot_file("blot_old", "Old")
+                # Older versions saved each strip rounded to whole pixels.
+                path = figure_module.USER_BLOT_FILES_DIR / "blot_old.json"
+                data = json.loads(path.read_text(encoding="utf-8"))
+                for blot in data["project"]["panels"][0]["blot_slots"]:
+                    del blot["saved_preview_view"]
+                    rounded = _crop_qimage(
+                        blot["source_image_path"], blot["bounding_box"],
+                        blot["image_transform"], geometry_transform=blot["geometry_transform"],
+                    )
+                    self.assertTrue(rounded.save(blot["saved_preview_path"], "PNG"))
+                path.write_text(json.dumps(data), encoding="utf-8")
+                figure._on_reset_figure()
+
+                figure._load_blot_file("blot_old")
+                self._pump(0.3)
+
+                self._assert_strips_fill_their_frames(figure)
+        finally:
+            figure_module.USER_BLOT_FILES_DIR = old_dir

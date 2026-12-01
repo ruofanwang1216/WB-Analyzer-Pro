@@ -1224,6 +1224,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if data.get("format") != "wb_blot_file":
             raise ValueError(f"Not a blot file: {blot_file_id!r}")
         self._project = self._project_from_blot_file_data(data.get("project", {}))
+        self._show_exact_crops_of_older_blot_file(self._project)
         self._active_blot_file_id = blot_file_id
         self._active_template_id = str(data.get("active_template_id") or self._project.template_type or "normal_wb")
         self._active_table_style = str(data.get("active_table_style") or "none")
@@ -1248,6 +1249,45 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._rebuild_fill_step()
         self._recompute_and_refresh()
         self._select_blot_file_id(blot_file_id)
+
+    @staticmethod
+    def _show_exact_crops_of_older_blot_file(project: FigureProject) -> None:
+        """Strips of a Blot File saved before 0.5 fill their frames again.
+
+        Those files hold each strip rounded to whole pixels, which no longer
+        has the proportions of its frame: the strip stood a little short of
+        the frame on two sides.  Where the saved image file still gives
+        exactly the saved pixels, the strip is drawn from the image file and
+        its crop box instead; the next save stores it in the new form.
+        """
+        from PySide6.QtGui import QImage
+
+        from core.export_engine import _crop_qimage
+
+        for panel in project.panels:
+            for slot in panel.blot_slots:
+                if (
+                    not slot.preserve_image_aspect
+                    or slot.saved_preview_view is not None
+                    or slot.bounding_box is None
+                    or not slot.saved_preview_path
+                    or not Path(slot.saved_preview_path).exists()
+                    or not slot.source_image_path
+                    or not Path(slot.source_image_path).exists()
+                ):
+                    continue
+                saved = QImage(slot.saved_preview_path)
+                again = _crop_qimage(
+                    slot.source_image_path,
+                    slot.bounding_box.to_dict(),
+                    slot.image_transform,
+                    geometry_transform=slot.geometry_transform,
+                )
+                if saved.isNull() or again.isNull():
+                    continue
+                gray = QImage.Format.Format_Grayscale8
+                if saved.convertToFormat(gray) == again.convertToFormat(gray):
+                    slot.saved_preview_path = ""
 
     def _select_blot_file_id(self, blot_file_id: str) -> None:
         for row in range(self._blot_file_list.count()):
@@ -1291,6 +1331,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                     image_transform=dict(bd.get("image_transform")) if isinstance(bd.get("image_transform"), dict) else None,
                     geometry_transform=dict(bd.get("geometry_transform")) if isinstance(bd.get("geometry_transform"), dict) else None,
                     saved_preview_path=str(bd.get("saved_preview_path", "")),
+                    saved_preview_view=(
+                        [float(value) for value in bd["saved_preview_view"]]
+                        if isinstance(bd.get("saved_preview_view"), list)
+                        and len(bd["saved_preview_view"]) == 4 else None
+                    ),
                 )
                 if not slot.lane_rois:
                     slot.reset_equal_lanes()
@@ -2157,6 +2202,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                         blot["saved_preview_path"] = str(
                             assets_dir / preview_name
                         )
+                        blot["saved_preview_view"] = self._canvas.blot_preview_view((
+                            panel_idx, slot_idx, None, None, None, "blot",
+                        ))
                     elif had_visible_source:
                         raise RuntimeError(
                             "Cannot save the Blot File because the visible "
@@ -2245,6 +2293,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                     live_slot.saved_preview_path = str(
                         saved_slot.get("saved_preview_path", "")
                     )
+                    live_slot.saved_preview_view = saved_slot.get("saved_preview_view")
 
         saved_overlay_blots = [
             item
@@ -2365,6 +2414,17 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_canvas_text_edited(self, ref: SourceRef, new_text: str) -> None:
         if self._project is not None:
             self._project.apply_edit(ref, new_text)
+        # The layout that is exported holds the text too: an edit that is not
+        # followed by a new layout would otherwise be missing from the PPTX.
+        if self._layout_result is not None:
+            key = ref.key()
+            for item in self._layout_result.items:
+                if (
+                    item.source_ref is not None
+                    and item.source_ref.key() == key
+                    and item.kind != "line"
+                ):
+                    item.text = new_text
 
     def _on_canvas_text_rotation_changed(self, styles: dict[tuple, dict]) -> None:
         """Persist a completed on-canvas rotation for built-in text items."""

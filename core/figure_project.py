@@ -116,6 +116,10 @@ class BlotSlot:
     # render/export use it so reopening cannot reinterpret TIFF polarity or
     # tone controls differently from what the user saved.
     saved_preview_path: str = ""
+    # The part of that saved crop to show, (x, y, w, h) in its pixels.  The
+    # crop holds every pixel the crop box touches; the box itself seldom ends
+    # on a pixel edge.  None (files saved before 0.5): the whole saved crop.
+    saved_preview_view: list[float] | None = None
     # The crop exactly as it was chosen (Auto-Fit result or manual ROI).
     # bounding_box may be taller: strips of one panel are shown at one height
     # by growing shorter crops vertically from this box.

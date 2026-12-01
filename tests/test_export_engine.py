@@ -423,3 +423,40 @@ class TIFFExporterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CropBoxBetweenPixelsTests(unittest.TestCase):
+    """A crop box that ends between two pixels is shown as it is, not rounded."""
+
+    def test_every_pixel_the_box_touches_is_kept_and_the_box_is_found_in_them(self) -> None:
+        from core.export_engine import crop_qimage_around
+
+        with TemporaryDirectory() as tmp:
+            path = f"{tmp}/source.png"
+            Image.fromarray(np.arange(200, dtype=np.uint8).reshape(10, 20)).save(path)
+            tone = {"low": 0, "high": 65535, "gamma": 1.0, "inverted": False}
+            crop = {"x": 2.0, "y": 3.4, "w": 12.0, "h": 4.2}
+
+            image, view = crop_qimage_around(path, crop, tone)
+            rounded = _crop_qimage(path, crop, tone)
+
+        # Rows 3 to 7 are touched (3.4 to 7.6); rounding keeps rows 3 to 6 only.
+        self.assertEqual((image.width(), image.height()), (12, 5))
+        self.assertEqual((rounded.width(), rounded.height()), (12, 4))
+        for got, wanted in zip(view, (0.0, 0.4, 12.0, 4.2)):
+            self.assertAlmostEqual(got, wanted, places=6)
+        # The box keeps its own proportions, whatever the pixel grid.
+        self.assertAlmostEqual(view[2] / view[3], crop["w"] / crop["h"], places=6)
+
+    def test_a_box_on_pixel_edges_or_past_the_image_stays_inside_it(self) -> None:
+        from core.export_engine import crop_box_in_whole_pixels
+
+        self.assertEqual(
+            crop_box_in_whole_pixels((20, 10), {"x": 2, "y": 3, "w": 12, "h": 4}),
+            (0.0, 0.0, 12.0, 4.0),
+        )
+        x, y, w, h = crop_box_in_whole_pixels((20, 10), {"x": 15.5, "y": 8.5, "w": 10, "h": 10})
+        self.assertEqual((x, y), (0.5, 0.5))
+        self.assertAlmostEqual(w, 4.5)
+        self.assertAlmostEqual(h, 1.5)
+        self.assertEqual(crop_box_in_whole_pixels((20, 10), None), (0.0, 0.0, 20.0, 10.0))

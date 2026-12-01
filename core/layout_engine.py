@@ -723,11 +723,14 @@ class LayoutEngine:
                     and Path(slot.saved_preview_path).exists()
                     else ""
                 )
-                crop = (
-                    None
-                    if saved_preview
-                    else slot.bounding_box.to_dict() if slot.bounding_box else None
-                )
+                if saved_preview:
+                    view = slot.saved_preview_view
+                    crop = (
+                        dict(zip(("x", "y", "w", "h"), (float(v) for v in view)))
+                        if view and len(view) == 4 else None
+                    )
+                else:
+                    crop = slot.bounding_box.to_dict() if slot.bounding_box else None
                 items.append(LayoutItem(
                     kind="blot",
                     x_pt=blot_origin_x,

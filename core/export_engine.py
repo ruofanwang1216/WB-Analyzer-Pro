@@ -224,19 +224,126 @@ def _fit_rect_to_slide(
     )
 
 
-def _crop_array(pixels: np.ndarray, crop_px: dict | None) -> np.ndarray:
+def _crop_bounds(
+    shape: tuple[int, int], crop_px: dict | None, *, whole_pixels_around: bool = False
+) -> tuple[int, int, int, int]:
+    """The pixel columns and rows (left, top, right, bottom) a crop box takes.
+
+    A crop box may end between two pixels.  Usually it is rounded to the
+    nearest pixel; with ``whole_pixels_around`` every pixel it touches is kept.
+    """
+    img_h, img_w = shape
+    if not crop_px:
+        return 0, 0, img_w, img_h
+    x = float(crop_px.get("x", 0.0))
+    y = float(crop_px.get("y", 0.0))
+    w = float(crop_px.get("w", img_w - x))
+    h = float(crop_px.get("h", img_h - y))
+    if whole_pixels_around:
+        # A box that ends a hair past a pixel edge does not take the next pixel.
+        left, top = math.floor(x + 1e-6), math.floor(y + 1e-6)
+        right, bottom = math.ceil(x + w - 1e-6), math.ceil(y + h - 1e-6)
+    else:
+        left, top = int(round(x)), int(round(y))
+        right, bottom = left + max(1, int(round(w))), top + max(1, int(round(h)))
+    left = max(0, min(img_w - 1, left))
+    top = max(0, min(img_h - 1, top))
+    right = max(left + 1, min(img_w, right))
+    bottom = max(top + 1, min(img_h, bottom))
+    return left, top, right, bottom
+
+
+def _crop_array(
+    pixels: np.ndarray, crop_px: dict | None, *, whole_pixels_around: bool = False
+) -> np.ndarray:
     if not crop_px:
         return pixels
     img_h, img_w = pixels.shape
     if img_w <= 0 or img_h <= 0:
         return pixels[0:0, 0:0]
-    x = max(0, min(img_w - 1, int(round(float(crop_px.get("x", 0.0))))))
-    y = max(0, min(img_h - 1, int(round(float(crop_px.get("y", 0.0))))))
-    crop_w = max(1, int(round(float(crop_px.get("w", img_w - x)))))
-    crop_h = max(1, int(round(float(crop_px.get("h", img_h - y)))))
-    right = max(x + 1, min(img_w, x + crop_w))
-    bottom = max(y + 1, min(img_h, y + crop_h))
-    return pixels[y:bottom, x:right]
+    left, top, right, bottom = _crop_bounds(
+        (img_h, img_w), crop_px, whole_pixels_around=whole_pixels_around
+    )
+    return pixels[top:bottom, left:right]
+
+
+def crop_box_in_whole_pixels(
+    image_size: tuple[int, int], crop_px: dict | None
+) -> tuple[float, float, float, float]:
+    """Where a crop box lies inside the whole pixels cut out around it.
+
+    ``image_size`` is (width, height) of the image the box was cut from.
+    Returns (x, y, width, height) inside the image ``crop_qimage_around``
+    gives: showing just that part shows the crop box exactly, also when it
+    ends between two pixels.
+    """
+    img_w, img_h = image_size
+    left, top, right, bottom = _crop_bounds(
+        (img_h, img_w), crop_px, whole_pixels_around=True
+    )
+    if not crop_px:
+        return 0.0, 0.0, float(right - left), float(bottom - top)
+    x = float(crop_px.get("x", 0.0))
+    y = float(crop_px.get("y", 0.0))
+    w = float(crop_px.get("w", img_w - x))
+    h = float(crop_px.get("h", img_h - y))
+    view_left = min(max(x, left), right - 1e-6)
+    view_top = min(max(y, top), bottom - 1e-6)
+    view_right = max(view_left + 1e-6, min(x + w, right))
+    view_bottom = max(view_top + 1e-6, min(y + h, bottom))
+    return view_left - left, view_top - top, view_right - view_left, view_bottom - view_top
+
+
+def _render_crop(
+    image_path: str,
+    crop_px: dict | None,
+    image_transform: dict | None = None,
+    geometry_transform: dict | None = None,
+    *,
+    whole_pixels_around: bool = False,
+) -> tuple[QImage, tuple[int, int]]:
+    """The cropped image, and the (width, height) of the image it was cut from."""
+    try:
+        with Image.open(image_path) as img:
+            source = np.array(img)
+            default_tone = default_display_params(img, source)
+            pixels = image_array_to_uint16_luminance(source)
+    except Exception:
+        return QImage(), (0, 0)
+
+    # Without saved settings the image is shown the way the Quantify view
+    # first shows it (Image Lab's stored settings, or an auto scale).
+    tone = (
+        image_transform_from_dict(image_transform, default_inverted=default_tone.inverted)
+        if image_transform
+        else default_tone
+    )
+    geometry = geometry_transform_from_dict(geometry_transform)
+    if geometry.is_identity():
+        full_size = (int(pixels.shape[1]), int(pixels.shape[0]))
+        if crop_px:
+            pixels = _crop_array(pixels, crop_px, whole_pixels_around=whole_pixels_around)
+        if pixels.size == 0:
+            return QImage(), (0, 0)
+        display = transform_pixels_16_to_8(pixels, tone)
+    else:
+        # Geometry belongs to presentation. Render it over the full immutable
+        # source first, then apply the Canvas-space crop saved by the project.
+        display = transform_pixels_16_to_8(pixels, tone)
+        display = apply_geometry_to_display(display, geometry)
+        full_size = (int(display.shape[1]), int(display.shape[0]))
+        display = _crop_array(display, crop_px, whole_pixels_around=whole_pixels_around)
+        if display.size == 0:
+            return QImage(), (0, 0)
+    display = np.ascontiguousarray(display)
+    height, width = display.shape
+    return QImage(
+        display.data,
+        width,
+        height,
+        display.strides[0],
+        QImage.Format.Format_Grayscale8,
+    ).copy(), full_size
 
 
 def _crop_qimage(
@@ -248,48 +355,33 @@ def _crop_qimage(
     """Load *image_path* and crop to *crop_px* (IMAGE_PX coordinates).
 
     Returns a null QImage if the file is missing or unreadable.
-    The crop rect is applied in the source image's own pixel space.
-    No coordinate-space conversion is performed here.
+    The crop rect is applied in the source image's own pixel space, rounded
+    to whole pixels.  No coordinate-space conversion is performed here.
     """
-    try:
-        with Image.open(image_path) as img:
-            source = np.array(img)
-            default_tone = default_display_params(img, source)
-            pixels = image_array_to_uint16_luminance(source)
-    except Exception:
-        return QImage()
+    return _render_crop(image_path, crop_px, image_transform, geometry_transform)[0]
 
-    # Without saved settings the image is shown the way the Quantify view
-    # first shows it (Image Lab's stored settings, or an auto scale).
-    tone = (
-        image_transform_from_dict(image_transform, default_inverted=default_tone.inverted)
-        if image_transform
-        else default_tone
+
+def crop_qimage_around(
+    image_path: str,
+    crop_px: dict | None,
+    image_transform: dict | None = None,
+    geometry_transform: dict | None = None,
+) -> tuple[QImage, tuple[float, float, float, float]]:
+    """The whole pixels round a crop box, and where the box lies in them.
+
+    A crop box seldom ends on a pixel edge.  Rounded to whole pixels it no
+    longer has the proportions of its frame, and a strip that keeps its
+    proportions then stands a little short of the frame on two sides.  Draw
+    the returned (x, y, width, height) part of the image instead: that is the
+    crop box itself.
+    """
+    image, full_size = _render_crop(
+        image_path, crop_px, image_transform, geometry_transform,
+        whole_pixels_around=True,
     )
-    geometry = geometry_transform_from_dict(geometry_transform)
-    if geometry.is_identity():
-        if crop_px:
-            pixels = _crop_array(pixels, crop_px)
-        if pixels.size == 0:
-            return QImage()
-        display = transform_pixels_16_to_8(pixels, tone)
-    else:
-        # Geometry belongs to presentation. Render it over the full immutable
-        # source first, then apply the Canvas-space crop saved by the project.
-        display = transform_pixels_16_to_8(pixels, tone)
-        display = apply_geometry_to_display(display, geometry)
-        display = _crop_array(display, crop_px)
-        if display.size == 0:
-            return QImage()
-    display = np.ascontiguousarray(display)
-    height, width = display.shape
-    return QImage(
-        display.data,
-        width,
-        height,
-        display.strides[0],
-        QImage.Format.Format_Grayscale8,
-    ).copy()
+    if image.isNull():
+        return image, (0.0, 0.0, 0.0, 0.0)
+    return image, crop_box_in_whole_pixels(full_size, crop_px)
 
 
 def _qimage_to_png_bytes(image: QImage) -> bytes | None:
@@ -473,26 +565,40 @@ class PDFExporter:
         self, painter: QPainter, item: LayoutItem, rect: QRect, dpi: float
     ) -> None:
         if item.image_path and Path(item.image_path).exists():
-            img = _crop_qimage(
-                item.image_path,
-                item.image_crop_px,
-                item.image_transform,
-                geometry_transform=item.geometry_transform,
-            )
-            if not img.isNull():
-                if item.preserve_image_aspect:
+            if item.preserve_image_aspect:
+                # The crop box itself, not its rounding to whole pixels: it
+                # has the proportions of the frame and so fills it.
+                img, (view_x, view_y, view_w, view_h) = crop_qimage_around(
+                    item.image_path,
+                    item.image_crop_px,
+                    item.image_transform,
+                    geometry_transform=item.geometry_transform,
+                )
+                if not img.isNull():
                     placement = aspect_fit_placement(
-                        img.width(), img.height(), rect.width(), rect.height()
+                        view_w, view_h, rect.width(), rect.height()
                     )
-                    painter.drawImage(QRectF(
-                        rect.x() + placement.x,
-                        rect.y() + placement.y,
-                        placement.width,
-                        placement.height,
-                    ), img)
-                else:
+                    painter.drawImage(
+                        QRectF(
+                            rect.x() + placement.x,
+                            rect.y() + placement.y,
+                            placement.width,
+                            placement.height,
+                        ),
+                        img,
+                        QRectF(view_x, view_y, view_w, view_h),
+                    )
+                    return
+            else:
+                img = _crop_qimage(
+                    item.image_path,
+                    item.image_crop_px,
+                    item.image_transform,
+                    geometry_transform=item.geometry_transform,
+                )
+                if not img.isNull():
                     painter.drawImage(QRectF(rect), img)
-                return
+                    return
         # Placeholder — grey rectangle with dashed border
         painter.fillRect(rect, QColor("#D8D8D8"))
         pen = QPen(QColor("#AAAAAA"))
@@ -760,19 +866,27 @@ class PPTXExporter:
         scale: float,
     ) -> None:
         if item.image_path and Path(item.image_path).exists():
-            image = _crop_qimage(
-                item.image_path,
-                item.image_crop_px,
-                item.image_transform,
-                geometry_transform=item.geometry_transform,
-            )
+            view = None
+            if item.preserve_image_aspect:
+                image, view = crop_qimage_around(
+                    item.image_path,
+                    item.image_crop_px,
+                    item.image_transform,
+                    geometry_transform=item.geometry_transform,
+                )
+            else:
+                image = _crop_qimage(
+                    item.image_path,
+                    item.image_crop_px,
+                    item.image_transform,
+                    geometry_transform=item.geometry_transform,
+                )
             png_bytes = _qimage_to_png_bytes(image)
             if png_bytes:
                 buf = io.BytesIO(png_bytes)
-                if item.preserve_image_aspect:
-                    placement = aspect_fit_placement(
-                        image.width(), image.height(), width, height
-                    )
+                if view is not None:
+                    view_x, view_y, view_w, view_h = view
+                    placement = aspect_fit_placement(view_w, view_h, width, height)
                     picture_left = left + int(round(placement.x))
                     picture_top = top + int(round(placement.y))
                     picture_width = int(round(placement.width))
@@ -789,6 +903,14 @@ class PPTXExporter:
                     picture_width,
                     picture_height,
                 )
+                if view is not None:
+                    # The picture holds the whole pixels round the crop box;
+                    # PowerPoint's own crop shows the box itself, so the strip
+                    # fills its frame as it does in the app.
+                    picture.crop_left = view_x / image.width()
+                    picture.crop_top = view_y / image.height()
+                    picture.crop_right = max(0.0, 1.0 - (view_x + view_w) / image.width())
+                    picture.crop_bottom = max(0.0, 1.0 - (view_y + view_h) / image.height())
                 self._apply_blot_border(picture, scale)
                 return picture
         # Placeholder rectangle when no image is available
