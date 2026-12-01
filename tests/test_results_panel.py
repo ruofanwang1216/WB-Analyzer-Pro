@@ -57,6 +57,56 @@ class ResultsPanelTests(unittest.TestCase):
         self.assertEqual([table.item(0, 3).text(), table.item(1, 3).text()], ["1", "1"])
         self.assertTrue(self.panel._empty_label.isHidden())
 
+    def _numbered_session(self) -> QuantSession:
+        """Two rows of nine boxes, numbered #1–#18 like the labels on the image."""
+        session = QuantSession()
+        rows = []
+        for first in (1, 10):
+            row = _row([10.0] * 9, {4: 2, 6: 1, 7: 1} if first == 10 else None)
+            rows.append([dict(m, band=f"#{first + i}") for i, m in enumerate(row)])
+        session.set_image_rows("/data/long_file_name_of_a_blot.tif", "long_file_name_of_a_blot.tif", rows)
+        return session
+
+    def test_each_line_says_which_boxes_on_the_image_are_its_row(self) -> None:
+        self.panel.show_session(self._numbered_session())
+
+        table = self.panel._rows_table
+        self.assertEqual(table.item(0, 1).text(), "Row 1 (#1–#9) · long_file_name_of_a_blot.tif")
+        self.assertEqual(table.item(1, 1).text(), "Row 2 (#10–#18) · long_file_name_of_a_blot.tif")
+        self.assertIn("#10–#18", table.item(1, 1).toolTip())
+        self.assertIn("long_file_name_of_a_blot.tif", table.item(1, 1).toolTip())
+
+        self.panel.set_language(LANG_ZH_CN)
+        self.assertEqual(table.item(1, 1).text(), "第 2 行（#10–#18）· long_file_name_of_a_blot.tif")
+
+    def test_the_box_numbers_stay_readable_in_a_narrow_list(self) -> None:
+        self.panel.show_session(self._numbered_session())
+        table = self.panel._rows_table
+        metrics = table.fontMetrics()
+
+        self.panel.resize(600, 300)
+        self.panel.show()
+        self._app.processEvents()
+
+        # The file name is cut short, never the numbers.
+        self.assertGreaterEqual(
+            table.columnWidth(1), metrics.horizontalAdvance("Row 2 (#10–#18) …")
+        )
+        # No sideways scrolling: the columns share the width that is there.
+        total = sum(table.columnWidth(column) for column in range(table.columnCount()))
+        self.assertLessEqual(total, table.viewport().width())
+        # Check says it shorter; its tooltip has it in full.
+        self.assertEqual(table.item(1, 5).text(), "Sat. lanes 4, 6–7")
+        self.assertEqual(table.item(1, 5).toolTip(), "Saturated: lanes 4, 6–7")
+
+        self.panel.resize(1100, 300)
+        self._app.processEvents()
+
+        self.assertEqual(table.item(1, 5).text(), "Saturated: lanes 4, 6–7")
+        self.assertGreaterEqual(
+            table.columnWidth(1), metrics.horizontalAdvance(table.item(1, 1).text())
+        )
+
     def test_saturated_lanes_are_flagged_on_the_row_and_explained_below(self) -> None:
         self.panel.show_session(self.session)
 

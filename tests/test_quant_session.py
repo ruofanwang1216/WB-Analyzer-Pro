@@ -189,6 +189,21 @@ class QuantSessionTests(unittest.TestCase):
         self.assertFalse(session.remove_row("a.tif", 9))
         self.assertFalse(session.remove_row("missing.tif", 1))
 
+    def test_a_row_knows_the_numbers_of_its_boxes_on_the_image(self) -> None:
+        def numbered(first: int, count: int) -> list[dict]:
+            return [dict(m, band=f"#{first + i}") for i, m in enumerate(_row([1.0] * count))]
+
+        session = QuantSession()
+        session.set_image_rows(
+            "a.tif", "a.tif", [numbered(1, 9), numbered(10, 9), numbered(19, 1), _row([1])]
+        )
+
+        rows = session.rows()
+        self.assertEqual(rows[1].band_numbers, list(range(10, 19)))
+        self.assertEqual(
+            [row.band_span for row in rows], ["#1–#9", "#10–#18", "#19", ""]
+        )
+
     def test_lane_ranges_are_compact(self) -> None:
         self.assertEqual(lane_ranges([1, 2, 3, 5]), "1–3, 5")
         self.assertEqual(lane_ranges([6]), "6")

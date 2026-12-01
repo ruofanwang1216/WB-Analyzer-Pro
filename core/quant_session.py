@@ -91,6 +91,25 @@ class BandRow:
         return len(self.measurements)
 
     @property
+    def band_numbers(self) -> list[int]:
+        """The "#N" numbers shown above the boxes of this row on the image."""
+        numbers: list[int] = []
+        for m in self.measurements:
+            label = str(m.get("band") or "")
+            if label.startswith("#") and label[1:].isdigit():
+                numbers.append(int(label[1:]))
+        return numbers
+
+    @property
+    def band_span(self) -> str:
+        """Those numbers as short text: "#1–#9", "#5", or "" when unknown."""
+        numbers = self.band_numbers
+        if not numbers:
+            return ""
+        first, last = min(numbers), max(numbers)
+        return f"#{first}" if first == last else f"#{first}–#{last}"
+
+    @property
     def saturated_lanes(self) -> list[int]:
         """Lane numbers whose box holds at least one saturated pixel."""
         return [

@@ -464,6 +464,25 @@ class QuantifyFlowTests(FlowCase):
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
         self.assertTrue(window._embedded_column_table.has_generated_figure())
 
+    def test_band_rows_list_names_the_boxes_of_each_row(self) -> None:
+        window = self._open(self._two_row_blot())
+
+        table = window.results_panel._rows_table
+        self.assertEqual([len(row) for row in window.canvas.ordered_auto_band_rows()], [6, 6])
+        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
+        self.assertTrue(table.item(1, 1).text().startswith("Row 2 (#7–#12)"))
+
+        # Once the first row is gone, the row that is left is numbered from #1,
+        # like its labels on the image.
+        window.results_panel._delete_button(0).click()
+        self._pump(0.05)
+
+        self.assertEqual(
+            [label.toPlainText() for label in window.canvas._auto_band_labels],
+            [f"#{n}" for n in range(1, 7)],
+        )
+        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
+
     def test_deleting_a_band_row_removes_its_boxes_and_keeps_the_other_rows(self) -> None:
         window = self._open(self._two_row_blot())
         first, second = self._rows(window)

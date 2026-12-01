@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QStyledItemDelegate,
     QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
@@ -104,7 +104,7 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT};
             }}
             QTableWidget::item {{
-                padding: 3px 10px;
+                padding: 3px 7px;
                 border-bottom: 1px solid {COLOR_BORDER_LIGHT};
             }}
             QHeaderView::section {{
@@ -177,7 +177,10 @@ class ResultsPanel(QWidget):
         self._rows_table.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         header = self._rows_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(_ROW_COLUMN, QHeaderView.ResizeMode.Stretch)
+        # The row and Check columns share what the others leave: _fit_row_columns.
+        self._row_label_widths: list[int] = []
+        self._check_texts: list[tuple[str, str]] = []   # per row: in full, and short
+        self._rows_table.viewport().installEventFilter(self)
         self._rows_table.setWordWrap(False)   # cut a long file name mid-word, not at the row number
         # The delete column is only as wide as its button needs.
         self._rows_table.setItemDelegateForColumn(
@@ -185,7 +188,10 @@ class ResultsPanel(QWidget):
         )
         # Before the widths: a column cannot be set narrower than this minimum.
         header.setMinimumSectionSize(20)
-        for column, width in ((_DELETE_COLUMN, 26), (_ROLE_COLUMN, 112), (_NAME_COLUMN, 92)):
+        for column, width in (
+            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 120), (_ROLE_COLUMN, 106),
+            (_NAME_COLUMN, 86), (_CHECK_COLUMN, 120),
+        ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self._rows_table.setColumnWidth(column, width)
         self._rows_table.itemChanged.connect(self._on_item_changed)
@@ -257,6 +263,10 @@ class ResultsPanel(QWidget):
         try:
             self._rows_table.setRowCount(len(rows))
             delete_icon = _remove_circle_icon()
+            self._rows_table.ensurePolished()
+            metrics = self._rows_table.fontMetrics()
+            self._row_label_widths = []
+            self._check_texts = []
             delete_tip = tr(
                 "Delete this band row: its boxes are removed from the image.", self._language
             )
@@ -278,10 +288,32 @@ class ResultsPanel(QWidget):
                 holder_layout.setContentsMargins(0, 0, 0, 0)
                 holder_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignCenter)
                 self._rows_table.setCellWidget(index, _DELETE_COLUMN, holder)
-                # Row number first, so it stays readable when the file name is cut short.
-                self._set_text(index, _ROW_COLUMN, tr(
-                    "Row {row} · {image}", self._language, row=row.row_number, image=row.image_name,
-                )).setToolTip(row.image_name)
+                # Row number first, so it stays readable when the file name is cut
+                # short; then the "#N" numbers of its boxes, which say where on the
+                # image this row is.
+                bands = row.band_span
+                short = tr("Row {row}", self._language, row=row.row_number)
+                if bands:
+                    label = tr(
+                        "Row {row} ({bands}) · {image}", self._language,
+                        row=row.row_number, bands=bands, image=row.image_name,
+                    )
+                    short = label.split(" · ")[0]
+                    tip = tr(
+                        "{image}: the boxes numbered {bands} on the image", self._language,
+                        image=row.image_name, bands=bands,
+                    )
+                else:
+                    label = tr(
+                        "Row {row} · {image}", self._language,
+                        row=row.row_number, image=row.image_name,
+                    )
+                    tip = row.image_name
+                self._set_text(index, _ROW_COLUMN, label).setToolTip(tip)
+                # With room for the "…" that stands for a file name cut short.
+                self._row_label_widths.append(
+                    metrics.horizontalAdvance(short + ("" if short == label else " …"))
+                )
                 combo = QComboBox()
                 for role, label in _ROLE_LABELS:
                     combo.addItem(tr(label, self._language), role)
@@ -301,13 +333,19 @@ class ResultsPanel(QWidget):
                 ))
                 self._rows_table.setItem(index, _NAME_COLUMN, name_item)
                 saturated = row.saturated_lanes
-                check = ""
+                check = short_check = ""
                 if saturated:
                     check = tr(
                         "Saturated: lanes {lanes}" if len(saturated) > 1 else "Saturated: lane {lanes}",
                         self._language, lanes=lane_ranges(saturated),
                     )
+                    short_check = tr(
+                        "Sat. lanes {lanes}" if len(saturated) > 1 else "Sat. lane {lanes}",
+                        self._language, lanes=lane_ranges(saturated),
+                    )
+                self._check_texts.append((check, short_check))
                 item = self._set_text(index, _CHECK_COLUMN, check)
+                item.setToolTip(check)
                 if saturated:
                     item.setForeground(theming.color(_WARNING_COLOR))
                 self._rows_table.setRowHeight(index, 30)
@@ -320,6 +358,7 @@ class ResultsPanel(QWidget):
         self._details_btn.setEnabled(has_rows)
         self._details_table.setVisible(has_rows and self._details_btn.isChecked())
         self._show_warnings()
+        self._fit_row_columns()
 
     def clear(self) -> None:
         self.show_session(QuantSession())
@@ -333,6 +372,56 @@ class ResultsPanel(QWidget):
         return len(self._row_keys)
 
     # ── Internals ──────────────────────────────────────────────────────────────
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if watched is self._rows_table.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_row_columns()
+        return super().eventFilter(watched, event)
+
+    def _fit_row_columns(self) -> None:
+        """Share the free width between the row column and the Check column.
+
+        "Row 1 (#1–#9)" is always shown in full, because it says which boxes on
+        the image the row is.  The file name after it gets what is left once
+        Check shows its text; when it is tight, Check writes "Sat." for
+        "Saturated:" (the full text is in its tooltip and in the note under the list).
+        """
+        table = self._rows_table
+        header = table.horizontalHeader()
+        table.ensurePolished()
+        metrics = table.fontMetrics()
+        padding = 20   # the item padding of the stylesheet plus the cell margin
+        others = sum(
+            header.sectionSize(column) for column in range(table.columnCount())
+            if column not in (_ROW_COLUMN, _CHECK_COLUMN)
+        )
+        available = table.viewport().width() - others
+        needed = max(self._row_label_widths, default=0) + padding
+        needed = max(needed, header.sectionSizeHint(_ROW_COLUMN))
+        full = max(needed, table.sizeHintForColumn(_ROW_COLUMN))
+        check_wanted = max(
+            max((metrics.horizontalAdvance(text) for text, _short in self._check_texts), default=0)
+            + padding,
+            header.sectionSizeHint(_CHECK_COLUMN),
+        )
+        row_width = min(full, max(needed, available - check_wanted))
+        check_width = max(header.sectionSizeHint(_CHECK_COLUMN), available - row_width)
+        if header.sectionSize(_ROW_COLUMN) != row_width:
+            table.setColumnWidth(_ROW_COLUMN, row_width)
+        if header.sectionSize(_CHECK_COLUMN) != check_width:
+            table.setColumnWidth(_CHECK_COLUMN, check_width)
+        was_updating, self._updating = self._updating, True
+        try:
+            for index, (text, short) in enumerate(self._check_texts):
+                item = table.item(index, _CHECK_COLUMN)
+                if item is None:
+                    continue
+                fits = metrics.horizontalAdvance(text) + padding <= check_width
+                wanted = text if fits else short
+                if item.text() != wanted:
+                    item.setText(wanted)
+        finally:
+            self._updating = was_updating
 
     def _set_text(self, row: int, column: int, text: str, *, centre: bool = False) -> QTableWidgetItem:
         item = QTableWidgetItem(text)
