@@ -70,6 +70,19 @@ def _side_by_side(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> 
     return a[2] <= b[0] + 1e-6 or b[2] <= a[0] + 1e-6
 
 
+def _overlap(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> float:
+    """How much two rows of boxes cover the same place: 0 (apart) to 1 (the same)."""
+    a, b = _span(first), _span(second)
+    if a is None or b is None:
+        return 0.0
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    if width <= 0 or height <= 0 or smaller <= 0:
+        return 0.0
+    return width * height / smaller
+
+
 @dataclass
 class BandRow:
     """One row of bands on one image, with its place in the experiment."""
@@ -162,8 +175,78 @@ class QuantSession:
             self._images[image_key] = entry
         entry.name = image_name
         entry.order = float(order)
-        entry.rows = [list(row) for row in rows if row]
+        new_rows = [list(row) for row in rows if row]
+        self._keep_roles_through_renumbering(image_key, new_rows)
+        entry.rows = new_rows
         self._drop_stale_keys(image_key, len(entry.rows))
+
+    def _keep_roles_through_renumbering(
+        self, image_key: str, new_rows: list[list[dict[str, Any]]]
+    ) -> None:
+        """Roles and names stay with the bands when the rows of an image are renumbered.
+
+        Rows are numbered from the top of the image.  When a row is added above
+        one that is already there, that one moves down the list: it keeps the
+        role and name it showed, and the new row takes the role that is still
+        missing (a loading control for a target, or the other way round)
+        instead of whatever its place in the list would give it.
+        """
+        shown = self.rows()
+        old_rows = [row for row in shown if row.image_key == image_key]
+        if not old_rows or not new_rows:
+            return
+        # Best overlap first; between equals, the row that kept its number.
+        pairs = sorted(
+            (
+                (-_overlap(old.measurements, new), abs(old_index - new_index), old_index, new_index)
+                for old_index, old in enumerate(old_rows)
+                for new_index, new in enumerate(new_rows)
+            ),
+        )
+        old_of: dict[int, int] = {}
+        taken: set[int] = set()
+        for negative_score, _moved, old_index, new_index in pairs:
+            if -negative_score < 0.5:
+                break
+            if new_index not in old_of and old_index not in taken:
+                old_of[new_index] = old_index
+                taken.add(old_index)
+        if not old_of:
+            return   # a fresh detection: nothing of the old rows is left
+        if len(new_rows) == len(old_rows) and all(
+            old_of.get(index) == index for index in range(len(new_rows))
+        ):
+            return   # same rows in the same places
+        kept = [row for row in shown if row.image_key != image_key]
+        kept += [old_rows[old_index] for old_index in old_of.values()]
+        targets = sum(1 for row in kept if row.role == ROLE_TARGET)
+        loadings = sum(1 for row in kept if row.role == ROLE_LOADING)
+        roles: dict[int, str] = {
+            new_index: old_rows[old_index].role for new_index, old_index in old_of.items()
+        }
+        for new_index, measurements in enumerate(new_rows):
+            if new_index in roles:
+                continue
+            beside = next(
+                (
+                    roles[other] for other in sorted(roles)
+                    if roles[other] != ROLE_IGNORE
+                    and _side_by_side(new_rows[other], measurements)
+                ),
+                None,
+            )
+            role = beside or (ROLE_TARGET if targets <= loadings else ROLE_LOADING)
+            roles[new_index] = role
+            targets += role == ROLE_TARGET
+            loadings += role == ROLE_LOADING
+        for store in (self._role_overrides, self._names):
+            for key in [k for k in store if k[0] == image_key]:
+                del store[key]
+        for new_index, role in roles.items():
+            self._role_overrides[(image_key, new_index + 1)] = role
+            old_index = old_of.get(new_index)
+            if old_index is not None and old_rows[old_index].name:
+                self._names[(image_key, new_index + 1)] = old_rows[old_index].name
 
     def remove_image(self, image_key: str) -> None:
         self._images.pop(image_key, None)

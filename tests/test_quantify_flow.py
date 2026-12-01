@@ -284,6 +284,43 @@ class QuantifyFlowTests(FlowCase):
         self.assertIn("3 lane(s)", window._status_bar.currentMessage())
         self.assertEqual([r.lane_count for r in self._rows(window)], [3, 6])
 
+    def test_the_row_boxed_first_stays_the_target_when_one_is_boxed_above_it(self) -> None:
+        # The target protein is the lower row here and is boxed first; its
+        # loading control is the upper row and is boxed second.
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(6)
+
+        canvas.roi_changed.emit(QRectF(20, 50, 180, 26))      # the lower row
+        self._pump(0.05)
+        lower = self._rows(window)
+        self.assertEqual([(r.row_number, r.role) for r in lower], [(1, ROLE_TARGET)])
+        target_values = [m["Net IntDen"] for m in lower[0].measurements]
+        window.results_panel.nameChanged.emit(lower[0].key[0], 1, "pERK")
+
+        canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # the upper row
+        self._pump(0.05)
+
+        rows = self._rows(window)
+        self.assertEqual(
+            [(r.row_number, r.role, r.name) for r in rows],
+            [(1, ROLE_LOADING, ""), (2, ROLE_TARGET, "pERK")],
+        )
+        self.assertEqual([m["Net IntDen"] for m in rows[1].measurements], target_values)
+        table = window.results_panel._rows_table
+        self.assertTrue(table.item(0, 1).text().startswith("Row 1 (#1–#6)"))
+        self.assertEqual(table.cellWidget(0, 2).currentData(), ROLE_LOADING)
+        self.assertEqual(table.cellWidget(1, 2).currentData(), ROLE_TARGET)
+        self.assertTrue(window._embedded_column_table.has_generated_figure())
+
+        # Roles swapped by hand stay when a row is boxed once more.
+        table.cellWidget(0, 2).setCurrentIndex(0)             # upper row: Target
+        window.results_panel._rows_table.cellWidget(1, 2).setCurrentIndex(1)   # lower: Loading
+        canvas.roi_changed.emit(QRectF(20, 17, 180, 28))
+        self._pump(0.05)
+
+        self.assertEqual([r.role for r in self._rows(window)], [ROLE_TARGET, ROLE_LOADING])
+
     def test_blank_region_is_split_evenly_into_the_lanes(self) -> None:
         window = self._open(self._one_row_blot())
         window._clear_quant_boxes()

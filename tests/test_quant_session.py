@@ -189,6 +189,77 @@ class QuantSessionTests(unittest.TestCase):
         self.assertFalse(session.remove_row("a.tif", 9))
         self.assertFalse(session.remove_row("missing.tif", 1))
 
+    @staticmethod
+    def _at(y: float, values: list[float], x: float = 0.0) -> list[dict]:
+        """A row of boxes at height ``y`` on the image (and ``x`` to the right)."""
+        return [dict(m, box_y=y, box_x=m["box_x"] + x) for m in _row(values)]
+
+    def test_a_row_added_above_takes_the_role_that_is_missing(self) -> None:
+        # The target protein sits under the loading control and is boxed first.
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [self._at(200, [10, 20, 30])])
+        session.set_name("a.tif", 1, "pERK")
+        self.assertEqual([row.role for row in session.rows()], [ROLE_TARGET])
+
+        # Then the loading control above it: rows are numbered from the top,
+        # so the target becomes row 2, and it is still the target.
+        session.set_image_rows(
+            "a.tif", "a.tif", [self._at(50, [5, 5, 5]), self._at(200, [10, 20, 30])]
+        )
+
+        rows = session.rows()
+        self.assertEqual(
+            [(row.row_number, row.role, row.name) for row in rows],
+            [(1, ROLE_LOADING, ""), (2, ROLE_TARGET, "pERK")],
+        )
+        self.assertEqual(session.table()["target"], [[10.0, 20.0, 30.0]])
+        self.assertEqual(session.table()["loading"], [[5.0, 5.0, 5.0]])
+
+    def test_roles_picked_by_hand_stay_when_rows_are_boxed_again(self) -> None:
+        session = QuantSession()
+        top, bottom = self._at(50, [5, 5, 5]), self._at(200, [10, 20, 30])
+        session.set_image_rows("a.tif", "a.tif", [top, bottom])
+        session.set_role("a.tif", 1, ROLE_LOADING)
+        session.set_role("a.tif", 2, ROLE_TARGET)
+
+        # Boxing the top row again, a little differently, or a third row in
+        # between, leaves both choices as they are.
+        session.set_image_rows("a.tif", "a.tif", [self._at(52, [6, 6, 6]), bottom])
+        self.assertEqual([row.role for row in session.rows()], [ROLE_LOADING, ROLE_TARGET])
+
+        session.set_image_rows(
+            "a.tif", "a.tif", [self._at(52, [6, 6, 6]), self._at(120, [1, 1, 1]), bottom]
+        )
+        self.assertEqual(
+            [row.role for row in session.rows()], [ROLE_LOADING, ROLE_TARGET, ROLE_TARGET]
+        )
+        self.assertEqual(session.rows()[2].measurements[0]["Net IntDen"], 10)
+
+    def test_a_group_added_beside_a_row_takes_that_rows_role(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [self._at(200, [1, 2, 3], x=100)])
+        session.set_role("a.tif", 1, ROLE_LOADING)
+
+        session.set_image_rows(
+            "a.tif", "a.tif", [self._at(200, [4, 5, 6]), self._at(200, [1, 2, 3], x=100)]
+        )
+
+        self.assertEqual(
+            [(row.role, row.replicate) for row in session.rows()],
+            [(ROLE_LOADING, 1), (ROLE_LOADING, 2)],
+        )
+
+    def test_a_fresh_detection_starts_the_roles_again(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [self._at(200, [1, 2, 3])])
+        session.set_image_rows("a.tif", "a.tif", [])
+
+        session.set_image_rows(
+            "a.tif", "a.tif", [self._at(50, [5, 5, 5]), self._at(200, [1, 2, 3])]
+        )
+
+        self.assertEqual([row.role for row in session.rows()], [ROLE_TARGET, ROLE_LOADING])
+
     def test_a_row_knows_the_numbers_of_its_boxes_on_the_image(self) -> None:
         def numbered(first: int, count: int) -> list[dict]:
             return [dict(m, band=f"#{first + i}") for i, m in enumerate(_row([1.0] * count))]
