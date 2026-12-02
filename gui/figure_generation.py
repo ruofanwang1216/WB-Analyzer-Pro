@@ -1808,6 +1808,23 @@ _SIZE_SPIN_STYLE = (
     "QSpinBox::up-button { subcontrol-origin: border; width: 0px; }"
     "QSpinBox::down-button { subcontrol-origin: border; width: 0px; }"
 )
+# The Values chooser stands in one line with the two number pills above and
+# is drawn like them: same surface, border, corners, height and type.
+_VALUES_COMBO_STYLE = (
+    "QComboBox {"
+    f"background-color: {COLOR_SURFACE};"
+    f"border: 1px solid {COLOR_BORDER};"
+    "border-radius: 6px;"
+    "padding: 3px 4px 3px 8px;"
+    "font-size: 13px;"
+    "font-weight: 600;"
+    f"color: {COLOR_TEXT};"
+    "}"
+    "QComboBox::drop-down { border: none; width: 22px; }"
+    "QComboBox::down-arrow {"
+    "image: url(theme:chevron-down); width: 10px; height: 10px; margin-right: 8px;"
+    "}"
+)
 
 
 def _format_value(value: float) -> str:
@@ -1941,6 +1958,8 @@ class ColumnTableWindow(QMainWindow):
         metric_combo.addItem("Net volume", METRIC_NET)
         metric_combo.addItem("Raw volume", METRIC_RAW)
         metric_combo.setCurrentIndex(0 if self._metric == METRIC_NET else 1)
+        metric_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        metric_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         metric_combo.setToolTip(
             "Net volume: the band's summed intensity minus its local background "
             "(recommended). Raw volume: the summed intensity as measured."
@@ -1974,6 +1993,8 @@ class ColumnTableWindow(QMainWindow):
         replicates_spin.valueChanged.connect(self._on_size_spin_changed)
         top_row.addWidget(replicates_spin)
         self._replicates_spin = replicates_spin
+        # One height for the three fields of this line.
+        metric_combo.setFixedHeight(samples_spin.sizeHint().height())
 
         self._negative_btn = QPushButton("Choose baseline group")
         self._negative_btn.setObjectName("selectNegativeControlButton")

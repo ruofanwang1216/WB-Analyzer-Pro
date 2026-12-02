@@ -238,6 +238,19 @@ class DataTableTests(unittest.TestCase):
         self.assertEqual(seen, ["raw"])
         self.assertEqual(table.value_metric(), "raw")
 
+    def test_the_value_chooser_is_drawn_like_the_two_number_fields_beside_it(self) -> None:
+        table = self._table()
+        chooser, groups = table._metric_combo, table._samples_spin
+        table.show()
+        self._app.processEvents()
+
+        self.assertEqual(chooser.height(), groups.height())
+        self.assertEqual(chooser.height(), table._replicates_spin.height())
+        for rule in ("background-color", "border: 1px solid", "border-radius", "font-size: 13px", "font-weight: 600"):
+            self.assertIn(rule, chooser.styleSheet())
+            self.assertIn(rule, groups.styleSheet())
+        self.assertIn("chevron-down", chooser.styleSheet())
+
     def test_following_the_images_locks_size_and_hides_clear(self) -> None:
         table = self._table()
 
