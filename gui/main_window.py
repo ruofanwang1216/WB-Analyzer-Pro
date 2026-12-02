@@ -1904,7 +1904,10 @@ class MainWindow(
                 self._return_shortcuts.append(shortcut)
 
     def keyPressEvent(self, event) -> None:  # type: ignore[override]
-        """Command+Z anywhere in the window undoes the last Figure Layout step.
+        """Command+Z anywhere in the window undoes the last step.
+
+        In Figure Layout that is the last change to the figure, in Quantify
+        & Plot the last change to the band boxes.
 
         Key presses that the focused widget does not use travel up to the
         window, so this catches Undo pressed while, say, the source image has
@@ -1918,6 +1921,10 @@ class MainWindow(
             and event.matches(QKeySequence.StandardKey.Undo)
         ):
             figure._queue_canvas_undo()
+            event.accept()
+            return
+        if self._quantify_on_screen() and event.matches(QKeySequence.StandardKey.Undo):
+            self._quant_undo()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -1995,6 +2002,7 @@ class MainWindow(
         self.param_panel.params_changed.connect(self._on_params_changed)
         self.param_panel.auto_lane_detect_requested.connect(self._run_quant_auto_lane_detect)
         self.param_panel.clear_boxes_requested.connect(self._clear_quant_boxes)
+        self.param_panel.undo_requested.connect(self._quant_undo)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
         self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
         self.results_panel.referenceChanged.connect(self._on_quant_reference_changed)

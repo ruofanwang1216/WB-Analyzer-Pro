@@ -16,7 +16,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QRectF, QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QApplication
 
 from core.quant_session import ROLE_TARGET, QuantSession
 from utils.i18n import tr
@@ -72,6 +74,11 @@ class QuantifyMixin:
         self._quant_measure_timer.setInterval(120)
         self._quant_measure_timer.timeout.connect(self._quant_measure_dirty_slots)
         self._quant_dirty_slots: set[int] = set()
+        self._quant_pixel_cache: dict[int, tuple[tuple, np.ndarray]] = {}
+        self._quant_noise_cache: dict[int, tuple[np.ndarray, float]] = {}
+        # What the boxes were before each change, newest last (see _quant_remember).
+        self._quant_undo_stack: list[dict] = []
+        self._quant_gesture_slot: int | None = None
 
     @staticmethod
     def _new_quant_state() -> dict:
@@ -98,6 +105,9 @@ class QuantifyMixin:
         """Forget the boxes of one image (it was removed, replaced or transformed)."""
         self._slot_states[slot_index]["quant"] = self._new_quant_state()
         self._quant_dirty_slots.discard(slot_index)
+        self._quant_pixel_cache.pop(slot_index, None)
+        self._quant_noise_cache.pop(slot_index, None)
+        self._quant_forget_undo(slot_index)
         if forget_image:
             self._quant_session.remove_image(forget_image)
             self._refresh_quant_results()
@@ -109,12 +119,114 @@ class QuantifyMixin:
         lane_count = previous["lane_count"] if previous["detected"] else None
         self._slot_states[slot_index]["quant"] = self._new_quant_state()
         self._quant_dirty_slots.discard(slot_index)
+        # Boxes of the image as it was turned before would not fit it now.
+        self._quant_forget_undo(slot_index)
         if had_boxes and self._quantify_on_screen():
             # The user had asked for this image's bands: find them again.
             self._quant_detect_slot(slot_index, lane_count=lane_count)
         else:
             self._image_panels[slot_index].canvas.clear_auto_overlays()
             self._quant_measure_slot(slot_index)
+
+    # ── Undo ──────────────────────────────────────────────────────────────────
+
+    _QUANT_UNDO_STEPS = 30
+
+    @staticmethod
+    def _quant_boxes_signature(state: dict) -> list[tuple]:
+        return [
+            (
+                band.get("row_index"),
+                round(band["band_rect"].x(), 2), round(band["band_rect"].y(), 2),
+                round(band["band_rect"].width(), 2), round(band["band_rect"].height(), 2),
+            )
+            for frame in state["detections"]
+            for band in frame["bands"]
+        ]
+
+    def _quant_remember(self, slot_index: int, *, gesture: bool = False) -> None:
+        """Keep the boxes of one image as they are now, so Undo can bring them back.
+
+        Called before anything that changes them.  A box that is dragged
+        changes many times on its way: with ``gesture`` only the state before
+        the first of those changes is kept.
+        """
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        if gesture and self._quant_gesture_slot == slot_index:
+            return
+        state = self._quant_state(slot_index)
+        snapshot = dict(state)
+        snapshot["detections"] = self._clone_auto_detections(state["detections"])
+        snapshot["regions"] = [QRectF(region) for region in state["regions"]]
+        self._quant_undo_stack.append({
+            "slot": slot_index,
+            "path": path,
+            "quant": snapshot,
+            "choices": self._quant_session.choices(path),
+        })
+        del self._quant_undo_stack[:-self._QUANT_UNDO_STEPS]
+        self._quant_gesture_slot = slot_index if gesture else None
+        self._sync_quant_undo()
+
+    def _quant_same_boxes(self, slot_index: int, kept: dict) -> bool:
+        current = self._quant_state(slot_index)
+        return (
+            self._quant_boxes_signature(current) == self._quant_boxes_signature(kept)
+            and current["lane_count"] == kept["lane_count"]
+        )
+
+    def _quant_drop_empty_step(self, slot_index: int) -> None:
+        """Forget the state kept last when the change left the boxes as they were."""
+        stack = self._quant_undo_stack
+        if stack and stack[-1]["slot"] == slot_index and self._quant_same_boxes(
+            slot_index, stack[-1]["quant"]
+        ):
+            stack.pop()
+            self._sync_quant_undo()
+
+    def _quant_forget_undo(self, slot_index: int | None = None) -> None:
+        """Drop the kept states of one image, or of all (the image is no longer the same)."""
+        self._quant_undo_stack = [
+            entry for entry in self._quant_undo_stack
+            if slot_index is not None and entry["slot"] != slot_index
+        ]
+        self._quant_gesture_slot = None
+        self._sync_quant_undo()
+
+    def _sync_quant_undo(self) -> None:
+        self.param_panel.set_undo_available(bool(self._quant_undo_stack))
+
+    def _quant_undo(self) -> bool:
+        """Put the boxes back as they were before the last change.  True when something was undone."""
+        if self._quant_dirty_slots:
+            # A box is still on its way: settle it first.
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        self._quant_gesture_slot = None
+        while self._quant_undo_stack:
+            entry = self._quant_undo_stack.pop()
+            slot_index = entry["slot"]
+            if self._slot_states[slot_index].get("path") != entry["path"]:
+                continue   # that image was closed
+            if self._quant_same_boxes(slot_index, entry["quant"]):
+                continue   # that step changed nothing
+            self._slot_states[slot_index]["quant"] = entry["quant"]
+            self._quant_show_slot(slot_index)
+            self._quant_measure_slot(slot_index, refresh=False)
+            # Roles and names as they were with those boxes.
+            self._quant_session.restore_choices(entry["path"], entry["choices"])
+            self._refresh_quant_results()
+            self._sync_quant_undo()
+            self._status_bar.showMessage(tr(
+                "Undone: the boxes of {name} are as they were before the last change.",
+                self._language, name=self._source_file_for(entry["path"]).name,
+            ), 6000)
+            return True
+        self._sync_quant_undo()
+        self._status_bar.showMessage(tr("Nothing to undo.", self._language), 4000)
+        return False
 
     def _quantify_on_screen(self) -> bool:
         return (
@@ -126,11 +238,26 @@ class QuantifyMixin:
     # ── Detection ─────────────────────────────────────────────────────────────
 
     def _quant_pixels(self, slot_index: int) -> np.ndarray | None:
+        """The image as shown (after rotation and flips), at native depth.
+
+        Kept until the image or its geometry changes: every edit of a box
+        looks at these pixels again.
+        """
         canvas = self._image_panels[slot_index].canvas
         raw = canvas.raw_pixels_for_estimation()
         if raw is None:
             return None
-        return _presentation_pixels(raw, canvas.get_geometry_transform())
+        geometry = canvas.get_geometry_transform().sanitized()
+        key = (
+            self._slot_states[slot_index].get("path"), id(raw),
+            geometry.rotation, geometry.flip_x, geometry.flip_y,
+        )
+        cached = self._quant_pixel_cache.get(slot_index)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        pixels = _presentation_pixels(raw, geometry)
+        self._quant_pixel_cache[slot_index] = (key, pixels)
+        return pixels
 
     @staticmethod
     def _lane_frames(lanes: list[dict], row_base: int = 0) -> list[dict]:
@@ -228,7 +355,8 @@ class QuantifyMixin:
             result = detect_blot(pixels, lane_count, include_adjacent=include_adjacent)
         except Exception:  # detection must never take the window down
             log.exception("Whole-image band detection failed")
-            result = {"rows": [], "lane_count": 0, "light_on_dark": True, "adjacent_rows": []}
+            result = {"rows": [], "lane_count": 0, "light_on_dark": True, "adjacent_rows": [],
+                      "declined": None, "rows_left_out": 0}
         state["detected"] = True
         state["whole_image"] = True
         state["regions"] = []
@@ -245,11 +373,25 @@ class QuantifyMixin:
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
         name = self._source_file_for(slot["path"]).name
-        if result["rows"]:
+        if result["rows"] and result.get("rows_left_out"):
+            self._status_bar.showMessage(tr(
+                "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
+                "{left_out} more row(s) held no clear band and were left out: "
+                "drag a box round them if they are bands.",
+                self._language, name=name, rows=len(result["rows"]),
+                lanes=result["lane_count"], left_out=result["rows_left_out"],
+            ))
+        elif result["rows"]:
             self._status_bar.showMessage(tr(
                 "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
                 "Wrong count? Change Lanes. Wrong place? Drag a box round the bands.",
                 self._language, name=name, rows=len(result["rows"]), lanes=result["lane_count"],
+            ))
+        elif result.get("declined") == "single_spot":
+            self._status_bar.showMessage(tr(
+                "{name}: only one spot was found, which may not be a band, so nothing was "
+                "boxed. Set Lanes, then drag a box round a row of bands.",
+                self._language, name=name,
             ))
         else:
             self._status_bar.showMessage(tr(
@@ -318,10 +460,12 @@ class QuantifyMixin:
         if index is None:
             return
         state = self._quant_state(index)
+        self._quant_remember(index)
         known = state["detected"] or state["lanes_chosen"] or bool(state["detections"])
         self._quant_detect_slot(
             index, lane_count=self.param_panel.get_lane_count() if known else None
         )
+        self._quant_drop_empty_step(index)
 
     def _quant_require_active_slot(self) -> int | None:
         loaded = self._loaded_slot_indices()
@@ -343,15 +487,25 @@ class QuantifyMixin:
         if index is None:
             return
         state = self._quant_state(index)
+        had_boxes = bool(state["detections"])
+        if had_boxes:
+            self._quant_remember(index)
         state["detections"] = []
         state["regions"] = []
         state["whole_image"] = False
         state["adjacent"] = False
         self._quant_show_slot(index)
         self._quant_measure_slot(index)
-        self._status_bar.showMessage(tr(
-            "Boxes cleared. Drag a box round a row of bands to measure it.", self._language,
-        ))
+        if had_boxes:
+            self._status_bar.showMessage(tr(
+                "Boxes cleared. Undo ({key}) brings them back; or drag a box round a row of "
+                "bands to measure it.",
+                self._language, key=self._quant_undo_key(),
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "Boxes cleared. Drag a box round a row of bands to measure it.", self._language,
+            ))
 
     def _on_quant_lane_count_changed(self) -> None:
         """Another lane count for the active image: place the boxes again."""
@@ -369,8 +523,10 @@ class QuantifyMixin:
             state["lane_count"] = lane_count
             state["lanes_chosen"] = True
             return
+        self._quant_remember(index)
         if state["whole_image"] or not state["regions"]:
             self._quant_detect_slot(index, lane_count=lane_count)
+            self._quant_drop_empty_step(index)
             return
         state["lane_count"] = lane_count
         regions = [QRectF(region) for region in state["regions"]]
@@ -385,6 +541,7 @@ class QuantifyMixin:
         """The user dragged a box round some bands: detect the lanes inside it."""
         if not self._slot_states[slot_index].get("path"):
             return
+        self._quant_remember(slot_index)
         state = self._quant_state(slot_index)
         state["lane_count"] = self.param_panel.get_lane_count()
         self._quant_detect_region(slot_index, roi, announce=True)
@@ -520,6 +677,7 @@ class QuantifyMixin:
 
     def _on_quant_boxes_edited(self, slot_index: int, detections: list[dict]) -> None:
         """Boxes were moved / resized / added / deleted on the image."""
+        self._quant_remember(slot_index, gesture=True)
         state = self._quant_state(slot_index)
         state["detections"] = self._clone_auto_detections(detections)
         state["whole_image"] = False
@@ -566,11 +724,37 @@ class QuantifyMixin:
                 })
         return rois
 
+    def _quant_bands_seen(self, slot_index: int, band_rois: list[dict]) -> list[bool]:
+        """For each box, whether a band stands out of the background inside it."""
+        from core import band_clarity
+
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None or not band_rois:
+            return [True] * len(band_rois)
+        try:
+            # The noise of an image does not change with its boxes: work it out once.
+            cached = self._quant_noise_cache.get(slot_index)
+            if cached is None or cached[0] is not pixels:
+                cached = (pixels, band_clarity.pixel_noise(pixels))
+                self._quant_noise_cache[slot_index] = cached
+            return band_clarity.boxes_seen(
+                pixels,
+                [(roi["x"], roi["y"], roi["width"], roi["height"]) for roi in band_rois],
+                light_on_dark=bool(self._quant_state(slot_index)["light_on_dark"]),
+                noise=cached[1],
+            )
+        except Exception:  # a check must never stop the measurement
+            log.exception("Checking the boxes for bands failed")
+            return [True] * len(band_rois)
+
     def _quant_measure_dirty_slots(self) -> None:
         for slot_index in sorted(self._quant_dirty_slots):
             self._quant_measure_slot(slot_index, refresh=False)
         self._quant_dirty_slots.clear()
         self._refresh_quant_results()
+        if QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            # The box was let go: the next change is a step of its own for Undo.
+            self._quant_gesture_slot = None
 
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
@@ -592,11 +776,14 @@ class QuantifyMixin:
             except Exception:
                 log.exception("Band measurement failed")
                 results = []
+            seen = self._quant_bands_seen(slot_index, band_rois)
+            canvas.set_auto_bands_seen(seen)
             by_row: dict[int, list[dict]] = {}
-            for roi, measured in zip(band_rois, results):
+            for roi, measured, band_seen in zip(band_rois, results, seen):
                 measured.update(
                     box_x=roi["x"], box_y=roi["y"],
                     box_width=roi["width"], box_height=roi["height"],
+                    band_seen=band_seen,
                 )
                 by_row.setdefault(int(roi["band"]), []).append(measured)
             rows = [by_row[key] for key in sorted(by_row)]
@@ -659,6 +846,8 @@ class QuantifyMixin:
                            "rotation and flips do not change the pixel values"),
             ("Saturated pixels", "Pixels at the top of the image's intensity range inside the box; "
                                  "a band with saturated pixels is under-estimated"),
+            ("Band seen", "no: the strongest third of the box's lines stands less than 2 pixel-noise "
+                          "levels above the background strips, so the box holds no visible band"),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]
@@ -707,6 +896,7 @@ class QuantifyMixin:
                 for other in doomed
             )
 
+        self._quant_remember(slot_index)
         state = self._quant_state(slot_index)
         kept: list[dict] = []
         for frame in state["detections"]:
@@ -727,9 +917,16 @@ class QuantifyMixin:
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
         self._status_bar.showMessage(tr(
-            "Band row {row} deleted. Click Detect Band to find the bands again.",
-            self._language, row=row_number,
+            "Band row {row} deleted. Undo ({key}) brings it back.",
+            self._language, row=row_number, key=self._quant_undo_key(),
         ), 6000)
+
+    @staticmethod
+    def _quant_undo_key() -> str:
+        """The Undo key as this computer writes it ("Ctrl+Z", "⌘Z")."""
+        keys = QKeySequence.keyBindings(QKeySequence.StandardKey.Undo)
+        sequence = keys[0] if keys else QKeySequence("Ctrl+Z")
+        return sequence.toString(QKeySequence.SequenceFormat.NativeText)
 
     def _on_quant_metric_changed(self, metric: str) -> None:
         self._quant_session.metric = metric

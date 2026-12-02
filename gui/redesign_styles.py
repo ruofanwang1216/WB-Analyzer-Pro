@@ -166,6 +166,11 @@ PARAM_PANEL_STYLESHEET = f"""
     QPushButton#manual_roi_btn:hover {{
         background-color: {COLOR_ACCENT_LIGHT};
     }}
+    QPushButton#manual_roi_btn:disabled {{
+        background-color: transparent;
+        border-color: {COLOR_BORDER};
+        color: {COLOR_TEXT_HINT};
+    }}
 """
 
 

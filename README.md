@@ -24,6 +24,13 @@ The app has two workspaces and one Export button.
    change updates the numbers. Nothing is detected until you ask for it.
    Separate groups of bands in one row (two sets of samples, replicates, an IP
    beside its input) are boxed on their own and listed as their own rows.
+   Every box is then checked for a band that stands out of its background. An
+   image that shows only noise, or a single spot, is not boxed at all, and a
+   row in which no box holds a band is left out; the status line says so. A
+   box without a band among good ones (an empty lane, or a box that sits
+   beside its band) is drawn dashed on the image and named under the
+   **Band rows** list, for you to move the box onto its band or leave it as
+   an empty lane.
 3. **Check and adjust** only what needs it:
    - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
      give the total to keep side-by-side groups in one row);
@@ -31,6 +38,10 @@ The app has two workspaces and one Export button.
      row share one width, wide enough for the widest band from end to end);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
+   - changed your mind: **Undo** (or Ctrl+Z / ⌘Z) puts the boxes back as they
+     were before the last change (Detect Band, another lane count, a box
+     drawn or moved, Clear boxes, a deleted row), with the roles and
+     protein names the rows had, up to 30 steps back;
    - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
      and the export use these names, and rows with the same name count as
      replicates of that protein. With more than one target, each target has
@@ -57,7 +68,10 @@ which one was drawn.
 The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips
 directly above and below the box, times the box area). **Raw volume** can be
-chosen instead. Bands that contain saturated pixels are flagged.
+chosen instead. Bands that contain saturated pixels are flagged, and so are
+boxes in which no band is seen (the strongest third of the box's lines stands
+less than 2 pixel-noise levels above the background strips); the exported
+workbook has a **Band seen** column.
 
 Measurements are always taken from the unmodified image file. Contrast,
 rotation and flips change the display only.

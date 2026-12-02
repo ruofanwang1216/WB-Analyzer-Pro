@@ -493,7 +493,17 @@ class ResultsPanel(QWidget):
             tr("{image} row {row}", self._language, image=d["image"], row=d["row"])
             for code, d in self._warnings if code == "no_partner"
         ]
+        empty = [
+            tr("{image} row {row} ({bands})", self._language, **d)
+            for code, d in self._warnings if code == "no_band"
+        ]
         lines: list[str] = []
+        if empty:
+            lines.append(tr(
+                "No band is seen in {where}. If a lane is empty that is as it should be; "
+                "otherwise move the box onto its band, or delete the row.",
+                self._language, where="; ".join(empty),
+            ))
         if saturated:
             lines.append(tr(
                 "Saturated pixels in {where}. A saturated band is underestimated: "

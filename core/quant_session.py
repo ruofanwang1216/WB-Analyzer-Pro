@@ -152,6 +152,15 @@ class BandRow:
             if int(m.get("Saturated") or 0) > 0
         ]
 
+    @property
+    def empty_bands(self) -> list[str]:
+        """The boxes ("#7") in which no band stands out of the background."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("band_seen") is False
+        ]
+
     def values(self, metric: str = METRIC_NET) -> dict[int, float | None]:
         """Lane number → value of the chosen metric (None when unavailable)."""
         column = _METRIC_COLUMN.get(metric, _METRIC_COLUMN[METRIC_NET])
@@ -349,6 +358,32 @@ class QuantSession:
             str(target): str(reference)
             for target, reference in (state.get("references") or {}).items()
         }
+
+    def choices(self, image_key: str) -> dict[str, Any]:
+        """Roles and names chosen for one image, and every "Divide by": for Undo."""
+        return {
+            "roles": {key[1]: value for key, value in self._role_overrides.items()
+                      if key[0] == image_key},
+            "names": {key[1]: value for key, value in self._names.items()
+                      if key[0] == image_key},
+            "references": dict(self._references),
+        }
+
+    def restore_choices(self, image_key: str, choices: dict[str, Any]) -> None:
+        """Take back what ``choices`` gave, once the image is measured again.
+
+        A "Divide by" picked since then stays as it is; one that went with a
+        row that was deleted comes back.
+        """
+        entry = self._images.get(image_key)
+        row_count = len(entry.rows) if entry is not None else 0
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+            for key in [k for k in store if k[0] == image_key]:
+                del store[key]
+            for row_number, value in (choices.get(label) or {}).items():
+                if 1 <= int(row_number) <= row_count:
+                    store[(image_key, int(row_number))] = value
+        self._references = {**(choices.get("references") or {}), **self._references}
 
     # ── Roles and names ───────────────────────────────────────────────────────
 
@@ -634,7 +669,9 @@ class QuantSession:
     def warnings(self) -> list[tuple[str, dict[str, Any]]]:
         """Cautions about the current rows as ``(code, details)`` pairs.
 
-        Codes: ``"saturated"`` (image, row, lanes); ``"lane_mismatch"``
+        Codes: ``"saturated"`` (image, row, lanes); ``"no_band"`` (image, row,
+        bands): boxes in which no band stands out of the background;
+        ``"lane_mismatch"``
         (replicate, and protein when it has a name): a target row and the row
         it is divided by have different numbers of lanes; ``"separate_images"``
         (the same details): the two were measured on different image files;
@@ -653,6 +690,13 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "lanes": lane_ranges(lanes),
+                }))
+            empty = row.empty_bands
+            if empty:
+                notes.append(("no_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(empty),
                 }))
         proteins = self._proteins_of(rows)
         for target in proteins.values():
@@ -715,5 +759,8 @@ class QuantSession:
                     "Background (per px)": m.get("Background"),
                     "Net volume (Net IntDen)": m.get("Net IntDen"),
                     "Saturated pixels": m.get("Saturated"),
+                    "Band seen": "" if m.get("band_seen") is None else (
+                        "yes" if m.get("band_seen") else "no"
+                    ),
                 })
         return out

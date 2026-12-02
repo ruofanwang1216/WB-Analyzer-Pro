@@ -471,6 +471,8 @@ class ExperimentMixin:
             self._set_active_slot_from_interaction(selected)
         self._sync_image_transform_dialog()
         self._sync_quant_controls()
+        # The experiment opens as it was saved; there is no step before that.
+        self._quant_forget_undo()
         self._experiment_mark_saved(pending["path"])
         self._persistence.remember_experiment(pending["path"])
         self._status_bar.showMessage(tr(

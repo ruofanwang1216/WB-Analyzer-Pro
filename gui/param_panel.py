@@ -39,6 +39,7 @@ class ParamPanel(QWidget):
     params_changed = Signal()               # the lane count changed
     auto_lane_detect_requested = Signal()   # detect the bands of this image again
     clear_boxes_requested = Signal()        # remove every box from this image
+    undo_requested = Signal()               # put the boxes back as they were
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -209,7 +210,20 @@ class ParamPanel(QWidget):
         self._clear_boxes_btn.setFixedHeight(26)
         self._clear_boxes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._clear_boxes_btn.clicked.connect(self.clear_boxes_requested)
-        layout.addWidget(self._clear_boxes_btn)
+
+        self._undo_btn = QPushButton("Undo")
+        self._undo_btn.setObjectName("manual_roi_btn")
+        self._undo_btn.setFixedHeight(26)
+        self._undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._undo_btn.setEnabled(False)
+        self._undo_btn.clicked.connect(self.undo_requested)
+
+        boxes_row = QHBoxLayout()
+        boxes_row.setContentsMargins(0, 0, 0, 0)
+        boxes_row.setSpacing(6)
+        boxes_row.addWidget(self._undo_btn, 1)
+        boxes_row.addWidget(self._clear_boxes_btn, 2)
+        layout.addLayout(boxes_row)
 
         # Shown only when detection finds a faint band right next to a main
         # band.  Off: boxes wrap the main band only.  On: both bands together.
@@ -251,6 +265,12 @@ class ParamPanel(QWidget):
             "Remove every box from the selected image. Drag a box round a row of bands to add it back.",
             language,
         ))
+        self._undo_btn.setText(tr("Undo", language))
+        self._undo_btn.setToolTip(tr(
+            "Put the boxes back as they were before the last change "
+            "(Detect Band, Clear boxes, a deleted row, a moved box).",
+            language,
+        ))
         self._adjacent_band_check.setText(tr("Include adjacent band", language))
         self._adjacent_band_check.setToolTip(tr(
             "A faint second band was found right next to the main band. "
@@ -260,6 +280,9 @@ class ParamPanel(QWidget):
         self._help_btn.setToolTip(tr(_HELP_TEXT, language))
 
     # ── Public API ─────────────────────────────────────────────────────────────
+
+    def set_undo_available(self, available: bool) -> None:
+        self._undo_btn.setEnabled(bool(available))
 
     def set_layout_simplified(self, enabled: bool) -> None:
         """Hide the band box controls while Figure Layout is on screen."""

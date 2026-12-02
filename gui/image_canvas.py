@@ -275,6 +275,16 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._start_scene_rect = QRectF()
         self._start_pos = QPointF()
         self._hover_cursor_shape: Qt.CursorShape | None = None
+        self._band_seen = True
+
+    def set_band_seen(self, seen: bool) -> None:
+        """False draws the box dashed: no band stands out of the background in it."""
+        if self._band_seen != bool(seen):
+            self._band_seen = bool(seen)
+            self.update()
+
+    def band_seen(self) -> bool:
+        return self._band_seen
 
     def set_editing_enabled(self, enabled: bool) -> None:
         self._editing_enabled = enabled
@@ -440,11 +450,15 @@ class EditableBandRectItem(QGraphicsRectItem):
         # Cosmetic pen: a constant thin outline on screen, so the frame does
         # not hide the band edges on small (low-resolution) blots.
         selected = self._editing_enabled and self.isSelected()
-        pen = QPen(QColor("#D9773C" if selected else "#E8A87C"), 2.0 if selected else 1.5, Qt.PenStyle.SolidLine)
+        # A box in which no band is seen is drawn dashed and left unfilled.
+        style = Qt.PenStyle.SolidLine if self._band_seen else Qt.PenStyle.DashLine
+        pen = QPen(QColor("#D9773C" if selected else "#E8A87C"), 2.0 if selected else 1.5, style)
         pen.setCosmetic(True)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         painter.setPen(pen)
-        painter.setBrush(QBrush(QColor(232, 168, 124, 30)))
+        painter.setBrush(
+            QBrush(QColor(232, 168, 124, 30)) if self._band_seen else Qt.BrushStyle.NoBrush
+        )
         painter.drawRect(rect)
 
         center_pen = QPen(QColor(140, 79, 33, 160), 1, Qt.PenStyle.SolidLine)
@@ -1554,6 +1568,11 @@ class ImageCanvas(QGraphicsView):
 
     def _ordered_auto_band_items_row_major(self) -> list[EditableBandRectItem]:
         return [item for row in self._auto_band_item_rows() for item in row]
+
+    def set_auto_bands_seen(self, seen: list[bool]) -> None:
+        """Which boxes hold a band, in "#N" order; the others are drawn dashed."""
+        for item, flag in zip(self._ordered_auto_band_items_row_major(), seen):
+            item.set_band_seen(flag)
 
     def ordered_auto_band_rows(self) -> list[list[tuple[QRectF, int]]]:
         """Band boxes row by row (top row first, left to right), as on the #N labels.

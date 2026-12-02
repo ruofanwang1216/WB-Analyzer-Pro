@@ -30,6 +30,7 @@ from typing import Any
 
 import numpy as np
 
+from core import band_clarity
 from core import lane_auto_detect as lad
 from utils.logger import get_logger
 
@@ -342,15 +343,23 @@ def detect_blot(
     """Box the strong band rows of a whole image.
 
     Returns ``{"rows": [...], "lane_count": int, "estimated": bool,
-    "light_on_dark": bool, "adjacent_rows": [...]}``.  Each row is
-    ``{"row_index", "roi", "lanes"}`` where ``lanes`` has the shape
+    "light_on_dark": bool, "adjacent_rows": [...], "declined", "rows_left_out"}``.
+    Each row is ``{"row_index", "roi", "lanes"}`` where ``lanes`` has the shape
     ``detect_lanes_in_roi`` returns, holding exactly one band per lane.
     ``rows`` is empty when nothing reliable was found.
+
+    The boxes are checked before they are returned (core.band_clarity): a row
+    in which no box holds a band is left out (``rows_left_out`` counts them),
+    and when most boxes sit on empty membrane, or the only thing found is a
+    single spot, nothing is boxed and ``declined`` says why ("noise" or
+    "single_spot").  Boxing noise would put numbers on the screen that mean
+    nothing.
     """
     estimated = lane_count is None
     result: dict[str, Any] = {
         "rows": [], "lane_count": 0, "estimated": estimated,
         "light_on_dark": True, "adjacent_rows": [],
+        "declined": None, "rows_left_out": 0,
     }
     prepared = _prepare(pixels)
     if prepared is None:
@@ -387,6 +396,9 @@ def detect_blot(
         lane_count -= 1
         found, adjacent = fewer, fewer_adjacent
 
+    found, adjacent, review = _reviewed(pixels, found, adjacent, light_on_dark, estimated)
+    result.update(review)
+
     counts = [len(row["lanes"]) for row in found]
     if counts:
         # The count most rows of boxes have (the larger one on a tie).
@@ -400,6 +412,49 @@ def detect_blot(
         " (estimated)" if estimated else "",
     )
     return result
+
+
+def _reviewed(
+    pixels: np.ndarray,
+    found: list[dict],
+    adjacent: list[dict],
+    light_on_dark: bool,
+    estimated: bool,
+) -> tuple[list[dict], list[dict], dict[str, Any]]:
+    """Leave out what is not a band row: rows of empty boxes, noise, a lone spot."""
+    review: dict[str, Any] = {"declined": None, "rows_left_out": 0}
+    if not found:
+        return found, adjacent, review
+    boxes = [
+        tuple(lane["bands"][0]["band_rect"]) for row in found for lane in row["lanes"]
+    ]
+    seen = band_clarity.boxes_seen(pixels, boxes, light_on_dark=light_on_dark)
+    if estimated and len(boxes) == 1:
+        # One box on a guessed lane count: a blob or a speck as likely as a band.
+        review["declined"] = "single_spot"
+        return [], [], review
+    if sum(seen) < band_clarity.MIN_SEEN_SHARE * len(boxes):
+        review["declined"] = "noise"
+        return [], [], review
+    kept: list[dict] = []
+    position = 0
+    old_numbers: dict[int, int] = {}
+    for row in found:
+        count = len(row["lanes"])
+        if any(seen[position:position + count]):
+            old_numbers[row["row_index"]] = len(kept) + 1
+            kept.append(row)
+        position += count
+    review["rows_left_out"] = len(found) - len(kept)
+    for row in kept:
+        row["row_index"] = old_numbers[row["row_index"]]
+        for lane in row["lanes"]:
+            lane["bands"][0]["row_index"] = row["row_index"]
+    adjacent = [
+        {"row_index": old_numbers[entry["row_index"]]}
+        for entry in adjacent if entry["row_index"] in old_numbers
+    ]
+    return kept, adjacent, review
 
 
 def _edge_lane_empty(found: list[dict], signal: np.ndarray, margin: int) -> bool:

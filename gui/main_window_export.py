@@ -189,6 +189,7 @@ class ExportMixin:
                         "background_per_px": m.get("Background"),
                         "net_volume": m.get("Net IntDen"),
                         "saturated_px": m.get("Saturated"),
+                        "band_seen": m.get("band_seen"),
                     }
                     for position, m in enumerate(row.measurements, start=1)
                 ],
