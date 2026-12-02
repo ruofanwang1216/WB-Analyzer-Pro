@@ -30,7 +30,7 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from core.quant_session import (
-    QuantSession, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET,
+    QuantSession, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, clean_size,
 )
 from gui import theming
 from gui.icons import _remove_circle_icon
@@ -44,10 +44,11 @@ _ROLE_LABELS = (
 _DELETE_COLUMN = 0
 _ROW_COLUMN = 1
 _PROTEIN_COLUMN = 2
-_ROLE_COLUMN = 3
-_REFERENCE_COLUMN = 4
-_REPLICATE_COLUMN = 5
-_BAND_COLUMN = 6
+_SIZE_COLUMN = 3
+_ROLE_COLUMN = 4
+_REFERENCE_COLUMN = 5
+_REPLICATE_COLUMN = 6
+_BAND_COLUMN = 7
 # What was measured in each box: column title, and its key in a measurement.
 _VALUE_COLUMNS = (
     ("Area (px)", "Area"),
@@ -61,7 +62,7 @@ _VALUE_COLUMNS = (
 )
 _FIRST_VALUE_COLUMN = _BAND_COLUMN + 1
 _HEADERS = (
-    ["", "Band row", "Protein", "Role", "Divide by", "Replicate", "Band"]
+    ["", "Band row", "Protein", "kDa", "Role", "Divide by", "Replicate", "Band"]
     + [title for title, _key in _VALUE_COLUMNS]
 )
 _LINE_HEIGHT = 24
@@ -80,6 +81,7 @@ class ResultsPanel(QWidget):
 
     roleChanged = Signal(str, int, str)   # image key, row number, role
     nameChanged = Signal(str, int, str)   # image key, row number, protein name
+    sizeChanged = Signal(str, int, str)   # image key, row number, size in kDa as typed
     referenceChanged = Signal(str, str)   # target protein id, protein id or REFERENCE_NONE
     rowDeleteRequested = Signal(str, int)  # image key, row number
 
@@ -192,6 +194,7 @@ class ResultsPanel(QWidget):
         header.setMinimumSectionSize(20)
         for column, width in (
             (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
+            (_SIZE_COLUMN, 58),
             (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
         ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
@@ -255,6 +258,11 @@ class ResultsPanel(QWidget):
             "The protein in this row. Rows with the same name are replicates of one protein.",
             self._language,
         )
+        size_tip = tr(
+            "The size of this band in kDa (for example 42). "
+            "It is printed beside the strip in the figure and on the uncropped blot.",
+            self._language,
+        )
         table = self._rows_table
         self._updating = True
         try:
@@ -312,6 +320,17 @@ class ResultsPanel(QWidget):
                     first, _PROTEIN_COLUMN, self._at_the_top(edit, margin=2, fill=True)
                 )
                 self._holders.append(table.cellWidget(first, _PROTEIN_COLUMN))
+
+                size = QLineEdit(row.size)
+                size.setObjectName("row_protein_edit")
+                size.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+                size.setToolTip(size_tip)
+                size.setAccessibleName(tr("Size in kDa", self._language))
+                size.editingFinished.connect(self._on_size_typed)
+                table.setCellWidget(
+                    first, _SIZE_COLUMN, self._at_the_top(size, margin=2, fill=True)
+                )
+                self._holders.append(table.cellWidget(first, _SIZE_COLUMN))
 
                 combo = QComboBox()
                 for role, role_label in _ROLE_LABELS:
@@ -409,6 +428,13 @@ class ResultsPanel(QWidget):
         if not 0 <= row_index < len(self._first_lines):
             return None
         holder = self._rows_table.cellWidget(self._first_lines[row_index], _PROTEIN_COLUMN)
+        return holder.findChild(QLineEdit) if holder is not None else None
+
+    def size_edit(self, row_index: int) -> QLineEdit | None:
+        """The kDa field of the band row at ``row_index`` in the list."""
+        if not 0 <= row_index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _SIZE_COLUMN)
         return holder.findChild(QLineEdit) if holder is not None else None
 
     def reference_combo(self, row_index: int) -> QComboBox | None:
@@ -558,6 +584,20 @@ class ResultsPanel(QWidget):
                 shown = self._session.rows()[index].name if self._session is not None else ""
                 if name != shown:
                     self.nameChanged.emit(key[0], key[1], name)
+                return
+
+    def _on_size_typed(self) -> None:
+        if self._updating:
+            return
+        edit = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self.size_edit(index) is edit:
+                size = clean_size(edit.text())
+                shown = self._session.rows()[index].size if self._session is not None else ""
+                if size != shown:
+                    self.sizeChanged.emit(key[0], key[1], size)
+                elif edit.text() != size:
+                    edit.setText(size)   # "42 kDa" was typed: the unit is in the header
                 return
 
     def _on_reference_picked(self, picked: int) -> None:

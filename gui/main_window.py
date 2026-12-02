@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QEvent
+from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QEvent, QTimer
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -1768,12 +1768,8 @@ class MainWindow(
 
     # ── Figure Layout ──────────────────────────────────────────────────────────
 
-    def _open_layout_workspace(self) -> None:
-        """Show Figure Layout beside the active image."""
-        self._home_mode_active = False
-        self._set_import_toolbar_visible(True)
-        self._workspace_toolbar_action.setVisible(True)
-        self._mode_container.setCurrentWidget(self._main_splitter)
+    def _ensure_figure_window(self):
+        """The Figure Layout workspace, made the first time it is needed."""
         if self._figure_mode_window is None:
             from gui.figure_mode_window import FigureModeWindow
 
@@ -1793,6 +1789,15 @@ class MainWindow(
             self._figure_mode_window.set_measured_rows_provider(self._measured_rows_for_figure)
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
             self._layout_workspace_layout.addWidget(self._figure_mode_window, 1)
+        return self._figure_mode_window
+
+    def _open_layout_workspace(self) -> None:
+        """Show Figure Layout beside the active image."""
+        self._home_mode_active = False
+        self._set_import_toolbar_visible(True)
+        self._workspace_toolbar_action.setVisible(True)
+        self._mode_container.setCurrentWidget(self._main_splitter)
+        self._ensure_figure_window()
         # Always resynchronise on entry. This covers both a workspace created
         # after the language changed and an existing workspace shown again.
         self._figure_mode_window.set_language(self._language)
@@ -1801,10 +1806,21 @@ class MainWindow(
         self._apply_layout_sizes()
         self._set_workspace_focus_target("figure")
         self._sync_workspace_tabs()
-        self._status_bar.showMessage(
-            tr("Opened Figure Layout.", self._language),
-            3000,
-        )
+        # The bands are boxed already: the figure is there on entry, to be edited.
+        if self._figure_mode_window.build_from_measured_rows_once():
+            # Once the panels have their sizes, so the figure fills its preview.
+            QTimer.singleShot(0, self._figure_mode_window.fit_figure_to_view)
+            self._status_bar.showMessage(tr(
+                "The figure was built from the measured bands. After changes in "
+                "Quantify & Plot, Use Measured Bands builds it again.",
+                self._language,
+            ), 9000)
+        else:
+            QTimer.singleShot(0, self._figure_mode_window.fit_figure_if_waiting)
+            self._status_bar.showMessage(
+                tr("Opened Figure Layout.", self._language),
+                3000,
+            )
 
     def _active_layout_source(self) -> dict[str, object]:
         if self._image_path is None:
@@ -2005,6 +2021,7 @@ class MainWindow(
         self.param_panel.undo_requested.connect(self._quant_undo)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
         self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
+        self.results_panel.sizeChanged.connect(self._on_quant_row_size_changed)
         self.results_panel.referenceChanged.connect(self._on_quant_reference_changed)
         self.results_panel.rowDeleteRequested.connect(self._on_quant_row_delete_requested)
 
@@ -2104,6 +2121,7 @@ class MainWindow(
                 "role": row.role,
                 "replicate": row.replicate,
                 "name": row.name,
+                "size": row.size_label,
                 "boxes": boxes,
                 "band_spans": self._band_spans(pixels[slot_index], boxes, slot_index),
                 "image_size": canvas.image_scene_size(),

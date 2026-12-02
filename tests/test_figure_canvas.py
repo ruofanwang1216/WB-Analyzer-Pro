@@ -1540,7 +1540,7 @@ class FigureModeStructureTests(unittest.TestCase):
             button_texts,
             [
                 "Use Measured Bands", "New Blot Frames", "Add Conditions",
-                "Saved Templates", "+ Frame", "Saved Blots",
+                "Saved Templates", "+ Frame", "kDa Marks", "Saved Blots",
             ],
         )
         self.assertNotIn("Apply Template", button_texts)
@@ -1619,7 +1619,11 @@ class FigureModeStructureTests(unittest.TestCase):
             ],
             [(3, 0), (3, 1)],
         )
-        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (4, 0, 1, 2))
+        # "+ Frame" shares its line with the switch for the size marks.
+        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (4, 0, 1, 1))
+        self.assertEqual(
+            grid.getItemPosition(grid.indexOf(window._size_marks_btn)), (4, 1, 1, 1)
+        )
         self.assertEqual(create_frame.objectName(), "step1PrimaryButton")
         self.assertEqual(add_extra.objectName(), "step1TextButton")
         create_condition = next(

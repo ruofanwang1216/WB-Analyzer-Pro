@@ -146,10 +146,21 @@ class ExportMixin:
                 "divided": described["reference"] is not None,
                 "replicates": len(protein.rows),
             })
+        # The size typed for each protein, and the proteins still without one.
+        sizes: list[tuple[str, str]] = []
+        sizes_missing: list[str] = []
+        for row in rows:
+            label = row.name or tr("Row {row}", self._language, row=row.row_number)
+            if row.size and (row.name, row.size_label) not in sizes:
+                sizes.append((row.name, row.size_label))
+            elif not row.size and label not in sizes_missing:
+                sizes_missing.append(label)
         return {
             "software": f"{APP_NAME} {VERSION}",
             "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "metric": session.metric,
+            "sizes": sizes,
+            "sizes_missing": sizes_missing,
             "targets": names(ROLE_TARGET),
             "loadings": names(ROLE_LOADING),
             "proteins": proteins,
@@ -174,6 +185,7 @@ class ExportMixin:
                 "role": row.role,
                 "replicate": row.replicate,
                 "protein": row.name,
+                "size_kda": row.size,
                 "divided_by": (
                     {"file": name_of.get(row.divided_by[0], row.divided_by[0]),
                      "row": row.divided_by[1]}
@@ -246,6 +258,7 @@ class ExportMixin:
                 {
                     "file": name_of.get(crop["image_path"], Path(crop["image_path"]).name),
                     "label": crop["label"],
+                    "size": crop.get("size", ""),
                     "x": crop["box"][0], "y": crop["box"][1],
                     "width": crop["box"][2], "height": crop["box"][3],
                 }
@@ -264,8 +277,9 @@ class ExportMixin:
         figure = self._export_figure_window()
         if figure is not None:
             for crop in figure.figure_crops():
+                label = ", ".join(part for part in (crop["label"], crop.get("size")) if part)
                 outlines.setdefault(crop["image_path"], []).append(
-                    (crop["label"], QRectF(*crop["box"]))
+                    (label, QRectF(*crop["box"]))
                 )
             return outlines
         for row in self._measured_rows_for_figure()["rows"]:
@@ -273,6 +287,8 @@ class ExportMixin:
             for other in row["boxes"][1:]:
                 box = box.united(other)
             label = row["name"] or tr("Row {row}", self._language, row=row["row_number"])
+            if row.get("size"):
+                label = f"{label}, {row['size']}"
             outlines.setdefault(row["image_path"], []).append((label, box))
         return outlines
 

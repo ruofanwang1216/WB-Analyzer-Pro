@@ -133,6 +133,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._active_blot_file_id: str | None = None
         self._active_table_style: str = "none"
         self._canvas_undo_stack: list[dict] = []
+        self._measured_figure_offered = False
+        self._fit_when_shown = False
         self._restoring_canvas_undo = False
         self._canvas_undo_queued = False
         self._roi_fill_mode = "auto"
@@ -173,8 +175,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def set_measured_rows_provider(self, provider: Callable[[], dict]) -> None:
         """``provider()`` → ``{"rows": [...], "lane_names": [...]}`` from Quantify & Plot.
 
-        Each row: ``image_path``, ``name``, ``boxes`` (QRectF per lane, in the
-        image as shown), ``image_size``, ``image_transform``, ``geometry_transform``.
+        Each row: ``image_path``, ``name``, ``size`` ("42 kDa" or ""), ``boxes``
+        (QRectF per lane, in the image as shown), ``image_size``,
+        ``image_transform``, ``geometry_transform``.
         """
         self._measured_rows_provider = provider
 
@@ -259,6 +262,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 )
             if row.get("name"):
                 slot.label = str(row["name"])
+            # The size typed for the row ("42 kDa") stands to the left of its strip.
+            slot.mw_marker = str(row.get("size") or "")
             frame = self._canvas._blot_frames.get(
                 SourceRef(panel_idx=0, slot_idx=slot_index, field="blot").key()
             )
@@ -267,6 +272,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 slot.display_height_pt = frame_width_pt / (crop.w / crop.h)
         if frame_width_pt > 0:
             self._level_strip_heights(frame_width_pt)
+        self._project.global_layout.show_mw_labels = any(
+            slot.mw_marker for slot in panel.blot_slots
+        )
+        self._sync_size_marks_button()
 
         if lane_names:
             # One row of lane names above the strips, the same names as the chart.
@@ -289,6 +298,67 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._canvas.fit_frame_content_to_view()
         self.go_to_step(2)
         return True
+
+    def build_from_measured_rows_once(self) -> bool:
+        """Build the figure from the measured rows the first time the workspace opens.
+
+        Only when nothing is on the page yet, and only once: after Reset the
+        page stays empty for a figure made from scratch.
+        """
+        if self._measured_figure_offered or self._project is not None:
+            return False
+        measured = self._measured_rows_provider() if self._measured_rows_provider else {}
+        rows = list(measured.get("rows") or [])
+        if not rows:
+            return False
+        self._measured_figure_offered = True
+        return self.build_from_measured_rows(rows, list(measured.get("lane_names") or []))
+
+    def fit_figure_to_view(self) -> None:
+        if self._project is not None:
+            self._canvas.fit_frame_content_to_view()
+
+    def fit_figure_if_waiting(self) -> None:
+        """Fit a figure that was put on the page while the workspace was not shown."""
+        if self._fit_when_shown:
+            self._fit_when_shown = False
+            self.fit_figure_to_view()
+
+    def forget_measured_figure_offer(self) -> None:
+        """Another experiment is open: its figure may be built on entry again."""
+        self._measured_figure_offered = False
+
+    # ── Size marks ────────────────────────────────────────────────────────
+
+    def _sync_size_marks_button(self) -> None:
+        shown = self._project is not None and bool(self._project.global_layout.show_mw_labels)
+        self._size_marks_btn.blockSignals(True)
+        self._size_marks_btn.setChecked(shown)
+        self._size_marks_btn.blockSignals(False)
+
+    def _on_size_marks_toggled(self, shown: bool) -> None:
+        """"kDa Marks": a size mark to the left of every strip, or none."""
+        if self._project is None or not self._project.panels:
+            self._sync_size_marks_button()
+            MessageBox.information(
+                self,
+                tr("kDa Marks", self._language),
+                tr(
+                    "Build the figure first: choose Use Measured Bands or New Blot Frames.",
+                    self._language,
+                ),
+            )
+            return
+        self._remember_canvas_undo_state()
+        self._project.global_layout.show_mw_labels = bool(shown)
+        if shown:
+            for panel in self._project.panels:
+                for slot in panel.blot_slots:
+                    if not slot.mw_marker.strip():
+                        # Something to double-click: the size is typed in its place.
+                        slot.mw_marker = "kDa"
+        self._recompute_and_refresh(fit_view=False)
+        self._canvas.fit_frame_content_to_view()
 
     @staticmethod
     def _lane_name_font_size_pt(names: list[str], slot, frame_width_pt: float, family: str) -> float:
@@ -1250,6 +1320,55 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._rebuild_fill_step()
         self._recompute_and_refresh()
         self._select_blot_file_id(blot_file_id)
+
+    # ── The figure inside an experiment file ──────────────────────────────
+
+    def saved_state(self) -> dict | None:
+        """The figure as plain data, for an experiment file; None when the page is empty."""
+        if self._project is None:
+            return None
+        return {
+            "active_template_id": self._active_template_id,
+            "active_table_style": self._active_table_style,
+            "project": asdict(self._project),
+            "canvas_state": self._canvas.state_snapshot(),
+            "text_style_overrides": TemplateEngine._encode_text_style_overrides(
+                self._text_style_overrides
+            ),
+        }
+
+    def restore_saved_state(self, state: dict | None) -> None:
+        """Show the figure ``saved_state`` gave (None: an empty page)."""
+        self._on_reset_figure()
+        if not isinstance(state, dict) or not isinstance(state.get("project"), dict):
+            return
+        self._project = self._project_from_blot_file_data(state["project"])
+        self._active_template_id = str(
+            state.get("active_template_id") or self._project.template_type or "normal_wb"
+        )
+        self._active_table_style = str(state.get("active_table_style") or "none")
+        self._text_style_overrides = TemplateEngine._decode_text_style_overrides(
+            state.get("text_style_overrides", [])
+        )
+        self._canvas.restore_state_snapshot(state.get("canvas_state", {}), repopulate_scene=False)
+        if self._project.panels:
+            slots = self._project.panels[0].blot_slots
+            for spin, value in (
+                (self._panels_spin, len(self._project.panels)),
+                (self._blots_spin, len(slots)),
+                (self._lanes_spin, slots[0].lane_count if slots else 4),
+            ):
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
+        # The figure of the experiment is there: nothing is built in its place.
+        self._measured_figure_offered = True
+        # Drawn while the workspace may be hidden: fitted when it is next shown.
+        self._fit_when_shown = True
+        self._rebuild_fill_step()
+        self._recompute_and_refresh()
+        if self._project.panels:
+            self.go_to_step(2)
 
     @staticmethod
     def _show_exact_crops_of_older_blot_file(project: FigureProject) -> None:
@@ -2362,6 +2481,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._template_list.setCurrentRow(0)
 
         self._rebuild_fill_step()
+        self._sync_size_marks_button()
         self._annot_undo_btn.setEnabled(False)
         self._on_canvas_selection_changed()
 
@@ -2370,6 +2490,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     # ── Live re-render ────────────────────────────────────────────────────
 
     def _recompute_and_refresh(self, *, fit_view: bool = True) -> None:
+        self._sync_size_marks_button()
         if self._project is None:
             return
         self._layout_result = self._layout_engine.compute(self._project)

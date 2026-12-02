@@ -40,6 +40,9 @@ from utils.logger import get_logger
 log = get_logger(__name__)
 
 _FILE_FILTER = f"WB Analyzer Pro experiment (*{experiment_file.EXTENSION})"
+# How a strip of the saved figure names the image it was cut from: by its place
+# among the open images (their paths differ on every computer).
+_IMAGE_PLACE = "image:"
 
 
 def _rect_list(rect) -> list[float]:
@@ -170,7 +173,9 @@ class ExperimentMixin:
                     if isinstance(step, dict)
                 ],
                 "quant": self._saved_quant_state(self._quant_state(slot_index)),
-                "rows": session_state["images"].get(slot["path"], {"roles": {}, "names": {}}),
+                "rows": session_state["images"].get(
+                    slot["path"], {"roles": {}, "names": {}, "sizes": {}}
+                ),
             })
         for entry in sorted(
             self._converted_documents.values(), key=lambda item: item["source"].name.lower()
@@ -187,7 +192,25 @@ class ExperimentMixin:
                 "references": session_state["references"],
             },
             "table": table.state() if table is not None else None,
+            "figure": self._experiment_figure_state(),
         }
+
+    def _experiment_figure_state(self) -> dict | None:
+        """The Figure Layout figure; each strip names its image by its place in the list."""
+        figure = self._figure_mode_window
+        state = figure.saved_state() if figure is not None else None
+        if state is None:
+            return None
+        place_of = {
+            self._slot_states[slot_index]["path"]: place
+            for place, slot_index in enumerate(self._loaded_slot_indices())
+        }
+        for panel in state["project"].get("panels", []):
+            for slot in panel.get("blot_slots", []):
+                place = place_of.get(slot.get("source_image_path") or "")
+                # A strip cut from an image that is no longer open keeps its frame only.
+                slot["source_image_path"] = "" if place is None else f"{_IMAGE_PLACE}{place}"
+        return state
 
     def _experiment_signature(self) -> str:
         """The state as text: two equal signatures mean nothing was changed."""
@@ -375,6 +398,10 @@ class ExperimentMixin:
         self._converted_documents.clear()
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
+        if self._figure_mode_window is not None:
+            # The figure belonged to those blots.
+            self._figure_mode_window.restore_saved_state(None)
+            self._figure_mode_window.forget_measured_figure_offer()
         self._experiment_origins.clear()
         self._refresh_quant_results()
         self._experiment_mark_saved(None)
@@ -464,6 +491,7 @@ class ExperimentMixin:
         if table is not None and isinstance(manifest.get("table"), dict):
             table.restore_state(manifest["table"])
         self._refresh_quant_results()
+        self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:
             selected = loaded[0]
@@ -480,6 +508,32 @@ class ExperimentMixin:
             self._language, name=pending["path"].name, count=len(key_of),
         ), 8000)
         log.info("Experiment opened: %s (%d image(s))", pending["path"], len(key_of))
+
+    def _experiment_restore_figure(self, manifest: dict, key_of: dict[str, str]) -> None:
+        """Put the saved Figure Layout figure back, its strips cut from the opened images."""
+        state = manifest.get("figure")
+        if not isinstance(state, dict) or not isinstance(state.get("project"), dict):
+            if self._figure_mode_window is not None:
+                self._figure_mode_window.restore_saved_state(None)
+                self._figure_mode_window.forget_measured_figure_offer()
+            return
+        images = [image for image in manifest.get("images") or [] if image.get("open", True)]
+        for panel in state["project"].get("panels", []):
+            for slot in panel.get("blot_slots", []):
+                named = str(slot.get("source_image_path") or "")
+                path = ""
+                if named.startswith(_IMAGE_PLACE):
+                    try:
+                        image = images[int(named[len(_IMAGE_PLACE):])]
+                    except (ValueError, IndexError):
+                        image = None
+                    path = key_of.get(image["file"], "") if image else ""
+                slot["source_image_path"] = path
+        try:
+            self._ensure_figure_window().restore_saved_state(state)
+        except Exception:  # a figure that cannot be read must not keep the blots from opening
+            log.exception("The figure of the experiment could not be restored")
+            self._figure_mode_window.restore_saved_state(None)
 
     # ── Unsaved work ──────────────────────────────────────────────────────────
 

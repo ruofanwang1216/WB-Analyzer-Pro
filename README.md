@@ -42,8 +42,8 @@ The app has two workspaces and one Export button.
      were before the last change (Detect Band, another lane count, a box
      drawn or moved, Clear boxes, a deleted row), with the roles and
      protein names the rows had, up to 30 steps back;
-   - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
-     and the export use these names, and rows with the same name count as
+   - type each row's **protein** (pERK, ERK, Vinculin) and, if you like, its
+     size in **kDa**: the table, the chart and the export use these names, and rows with the same name count as
      replicates of that protein. With more than one target, each target has
      a **Divide by** chooser (the loading control, another target such as the
      total protein, or nothing), and the data table and the chart switch
@@ -78,13 +78,21 @@ rotation and flips change the display only.
 
 ### ② Figure Layout
 
-Click **Use Measured Bands**: the figure is built from the rows measured in
-Quantify & Plot, one strip per target and loading row, cropped round its boxes
-and labelled with the lane names (lane names too wide for their lanes are set
-smaller, so they do not run into each other). Type each protein on its label.
-Everything stays editable: frames, labels, conditions table, text and lines.
-**New Blot Frames** starts from an empty layout instead, and **Saved
-Templates** / **Saved Blots** reuse earlier work.
+The figure is there when the workspace opens: it is built from the rows
+measured in Quantify & Plot, one strip per target and loading row, cropped
+round its boxes and labelled with the protein names and the lane names (lane
+names too wide for their lanes are set smaller, so they do not run into each
+other). **Use Measured Bands** builds it again after changes in Quantify &
+Plot. Everything stays editable: frames, labels, conditions table, text and
+lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
+and **Saved Templates** / **Saved Blots** reuse earlier work.
+
+**Size marks.** Type the size of each band in the **kDa** field of its row in
+the Band rows list (42, or 42/44 for a doublet): the figure prints "42 kDa" to
+the left of that strip, and the uncropped blots, the legend draft, the
+workbook and the record carry it too. In a figure made from scratch, **kDa
+Marks** shows a mark beside every strip; double-click it to type the size.
+The sizes are the ones you type: they are not read from a ladder.
 
 The blot frames of a figure have one size, in every panel: the tallest strip
 sets the height, and frames that are still empty take it too. A frame filled
@@ -100,8 +108,8 @@ by, lane names, the baseline and the look of the chart. **Open Experiment**
 brings all of it back, on this or another computer; the numbers are measured
 again from the stored blots. **Recent Experiments** lists the files saved or
 opened lately; moving one to the Trash there removes the file itself. The app
-asks before closing work that is not saved. The Figure Layout figure is kept
-separately, with **Saved Blots**.
+asks before closing work that is not saved. The Figure Layout figure is saved
+in the same file, with its labels, size marks, texts and lines.
 
 ### Export
 
@@ -112,7 +120,7 @@ separately, with **Saved Blots**.
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
-| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined |
+| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named, with their size in kDa when it was typed |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis |
 

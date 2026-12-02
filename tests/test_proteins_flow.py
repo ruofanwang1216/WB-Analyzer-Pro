@@ -77,7 +77,11 @@ class ProteinFlowTests(FlowCase):
         window = self._open(self._two_row_blot())
 
         self.assertTrue(window._embedded_column_table._protein_combo.isHidden())
-        self.assertTrue(window.results_panel._rows_table.isColumnHidden(4))
+        table = window.results_panel._rows_table
+        divide_by = [
+            table.horizontalHeaderItem(column).text() for column in range(table.columnCount())
+        ].index("Divide by")
+        self.assertTrue(table.isColumnHidden(divide_by))
 
     def test_divide_by_another_target_changes_that_proteins_table_only(self) -> None:
         window = self._three_row_window()

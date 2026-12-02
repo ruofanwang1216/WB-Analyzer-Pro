@@ -52,14 +52,18 @@ class FigureExportMixin:
         crops: list[dict] = []
         if self._project is None:
             return crops
+        marks_shown = bool(self._project.global_layout.show_mw_labels)
         for panel in self._project.panels:
             for slot in panel.blot_slots:
                 box = slot.bounding_box
                 if not slot.source_image_path or box is None:
                     continue
+                size = slot.mw_marker.strip() if marks_shown else ""
                 crops.append({
                     "image_path": slot.source_image_path,
                     "label": slot.label,
+                    # The size mark printed beside the strip ("42 kDa"), when it is one.
+                    "size": "" if size == "kDa" else size,
                     "box": (float(box.x), float(box.y), float(box.w), float(box.h)),
                 })
         return crops

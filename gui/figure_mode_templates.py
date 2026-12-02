@@ -147,7 +147,22 @@ class TemplateLibraryMixin:
             30,
         )
         add_blot_btn.clicked.connect(self._on_add_blot_frame)
-        actions_layout.addWidget(add_blot_btn, 4, 0, 1, 2)
+        actions_layout.addWidget(add_blot_btn, 4, 0)
+
+        # Size marks ("42 kDa") to the left of every strip, on or off.
+        self._size_marks_btn = styled(
+            QPushButton("kDa Marks"), "step1SizeMarksButton", "plain",
+            "Show a size mark (for example 42 kDa) to the left of every strip. "
+            "Double-click a mark to type its size.", 30,
+        )
+        self._size_marks_btn.setCheckable(True)
+        self._size_marks_btn.setStyleSheet(
+            self._size_marks_btn.styleSheet()
+            + "QPushButton#step1SizeMarksButton:checked { background:#E3EFE8; "
+              "border-color:#1F6B4A; color:#134A32; font-weight:600; }"
+        )
+        self._size_marks_btn.clicked.connect(self._on_size_marks_toggled)
+        actions_layout.addWidget(self._size_marks_btn, 4, 1)
 
         self._saved_blot_files_btn = styled(
             QPushButton("Saved Blots"), "step1SavedBlotFilesButton", "plain",

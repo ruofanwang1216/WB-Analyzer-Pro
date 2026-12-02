@@ -439,6 +439,7 @@ class CanvasToolbarMixin:
                 else:
                     self._recompute_and_refresh(fit_view=False)
             self._on_canvas_selection_changed()
+            self._sync_size_marks_button()
         finally:
             self._restoring_canvas_undo = False
             self._annot_undo_btn.setEnabled(bool(self._canvas_undo_stack))
