@@ -29,6 +29,19 @@ def _settle_app_after_each_test():
     set_dialog_language("en")
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _no_question_on_closing_windows():
+    """Closing a window with measured bands asks whether to save; tests close many."""
+    try:
+        from gui.main_window import MainWindow
+    except ImportError:
+        yield
+        return
+    # Not put back: the windows still open are closed after the last test.
+    MainWindow.ask_before_discarding = False
+    yield
+
+
 def pytest_sessionfinish(session, exitstatus) -> None:
     """Tear Qt down in a defined order before the interpreter exits.
 

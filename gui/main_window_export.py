@@ -196,7 +196,9 @@ class ExportMixin:
         images = [
             {
                 "file": image["name"],
-                "path": image["source"],
+                # Where the user keeps the file (for a blot opened from an
+                # experiment file, where it was when the experiment was saved).
+                "path": self._experiment_origin_of(image["source"]),
                 "sha256": _file_sha256(image["source"]),
                 # The values that were measured: the same for the same data,
                 # whichever file or folder they are read from.
@@ -221,6 +223,7 @@ class ExportMixin:
         return {
             "software": {"name": APP_NAME, "version": VERSION},
             "exported": info["exported"],
+            "experiment_file": str(self._experiment_path) if self._experiment_path else None,
             "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",
             "background": BACKGROUND_METHOD,
             "box_coordinates": "pixels of the image as shown (after rotation or flip)",

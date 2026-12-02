@@ -157,6 +157,38 @@ class AppPersistence:
         if ui_payload:
             self.update_config(ui=ui_payload)
 
+    # ── Recent experiment files ───────────────────────────────────────────────
+
+    _RECENT_EXPERIMENTS = 12
+
+    def recent_experiments(self) -> list[Path]:
+        """Experiment files saved or opened lately, newest first (those still there)."""
+        raw = self.read_config().get("recent_experiments")
+        out: list[Path] = []
+        for value in raw if isinstance(raw, list) else []:
+            if isinstance(value, str) and value.strip():
+                path = Path(value).expanduser()
+                if path.is_file() and path not in out:
+                    out.append(path)
+        return out
+
+    def remember_experiment(self, path: Path) -> None:
+        self._write_recent_experiments([path, *self.recent_experiments()])
+
+    def forget_experiment(self, path: Path) -> None:
+        gone = Path(path).expanduser()
+        self._write_recent_experiments([p for p in self.recent_experiments() if p != gone])
+
+    def _write_recent_experiments(self, paths: list[Path]) -> None:
+        kept: list[str] = []
+        for path in paths:
+            text = str(Path(path).expanduser())
+            if text not in kept:
+                kept.append(text)
+        data = self.read_config()
+        data["recent_experiments"] = kept[: self._RECENT_EXPERIMENTS]
+        self.write_config(data)
+
     def _path_from_config(self, key: str) -> Path:
         payload = self.read_config()
         raw = payload.get("paths", {}).get(key)

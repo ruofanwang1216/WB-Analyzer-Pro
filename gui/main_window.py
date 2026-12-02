@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QSplitter, QVBoxLayout, QStackedWidget,
     QToolBar,
     QHBoxLayout, QToolButton, QPushButton, QFrame, QSizePolicy, QLabel, QListWidget, QGridLayout, QComboBox,
+    QMenu,
     QSpacerItem,
 )
 
@@ -66,6 +67,8 @@ from gui.main_window_upload import UploadMixin
 from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
+from gui.main_window_experiment import ExperimentMixin
+from core import experiment_file
 from gui.localization import MessageBox, set_dialog_language
 
 log = get_logger(__name__)
@@ -73,7 +76,9 @@ log = get_logger(__name__)
 _MAX_IMAGE_PANELS = 4
 
 
-class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, QMainWindow):
+class MainWindow(
+    QuantifyMixin, ExportMixin, ExperimentMixin, ImageOperationsMixin, UploadMixin, QMainWindow
+):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle(APP_NAME)
@@ -129,6 +134,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._return_shortcuts: list[QShortcut] = []
         self._same_size_crops = False
         self._init_quantify_state()
+        self._init_experiment_state()
         self._image_transform_dialog: ImageTransformDialog | None = None
 
         self._persist_layout_on_close = False
@@ -241,6 +247,21 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
+            QToolBar QToolButton#experiment_btn {{
+                background-color: {COLOR_SURFACE};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 17px; /* exact */
+                color: #3B4A43;
+                padding: 0px 16px;
+                font-size: 13px;
+            }}
+            QToolBar QToolButton#experiment_btn:hover {{
+                background-color: {COLOR_ACCENT_LIGHT};
+                border-color: {COLOR_ACCENT};
+            }}
+            QToolBar QToolButton#experiment_btn::menu-indicator {{
+                image: none;
+            }}
             QToolBar QToolButton#theme_toggle_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
@@ -273,6 +294,31 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         open_btn.setFixedHeight(34)
         self._open_toolbar_action = tb.addWidget(open_btn)
+
+        # An experiment as one file: the blots, their boxes, the names and the chart.
+        self._act_open_experiment = QAction("Open Experiment…", self)
+        self._act_save_experiment = QAction("Save Experiment", self)
+        self._act_save_experiment.setShortcut(QKeySequence.StandardKey.Save)
+        self._act_save_experiment_as = QAction("Save Experiment As…", self)
+        self._act_save_experiment_as.setShortcut(QKeySequence.StandardKey.SaveAs)
+        self._act_recent_experiments = QAction("Recent Experiments…", self)
+        self._experiment_menu = QMenu(self)
+        self._experiment_menu.addAction(self._act_open_experiment)
+        self._experiment_menu.addAction(self._act_recent_experiments)
+        self._experiment_menu.addSeparator()
+        self._experiment_menu.addAction(self._act_save_experiment)
+        self._experiment_menu.addAction(self._act_save_experiment_as)
+        self._experiment_btn = QToolButton()
+        self._experiment_btn.setObjectName("experiment_btn")
+        self._experiment_btn.setText("Experiment")
+        self._experiment_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self._experiment_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._experiment_btn.setMenu(self._experiment_menu)
+        self._experiment_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._experiment_btn.setFixedHeight(34)
+        self._experiment_toolbar_action = tb.addWidget(self._experiment_btn)
+        # On the window too, so the shortcuts work while the menu is closed.
+        self.addActions([self._act_save_experiment, self._act_save_experiment_as])
 
         # The two workspaces as a segmented control.  The attribute names are
         # kept from the earlier toolbar so the tutorial keeps finding them.
@@ -853,6 +899,16 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self._refresh_theme_toggle()
         self._act_open.setText(tr("Import Images", language))
         self._act_image_transform.setText(tr("Image Transform", language))
+        self._experiment_btn.setText(tr("Experiment", language) + " ▾")
+        self._experiment_btn.setToolTip(tr(
+            "Keep the open blots, their boxes, the protein names and the chart in one file, "
+            "and open it again later.",
+            language,
+        ))
+        self._act_open_experiment.setText(tr("Open Experiment…", language))
+        self._act_recent_experiments.setText(tr("Recent Experiments…", language))
+        self._act_save_experiment.setText(tr("Save Experiment", language))
+        self._act_save_experiment_as.setText(tr("Save Experiment As…", language))
         # "&&" shows a literal ampersand instead of a keyboard mnemonic.
         self._quantify_tab_btn.setText(
             tr("① Quantify & Plot", language).replace("&", "&&")
@@ -1879,6 +1935,10 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
     def _connect_signals(self) -> None:
         self._act_open.triggered.connect(self._upload_files)
         self._act_image_transform.triggered.connect(self._show_image_transform_dialog)
+        self._act_open_experiment.triggered.connect(self._on_open_experiment)
+        self._act_recent_experiments.triggered.connect(self._show_recent_experiments)
+        self._act_save_experiment.triggered.connect(self._on_save_experiment)
+        self._act_save_experiment_as.triggered.connect(self._on_save_experiment_as)
         self._tutorial_btn.clicked.connect(self._show_video_tutorial)
         self._language_combo.currentIndexChanged.connect(self._on_language_changed)
 
@@ -2073,6 +2133,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         if mime is None or not mime.hasUrls():
             return []
         allowed = set(self._supported_upload_exts) | set(self._direct_tiff_exts)
+        allowed.add(experiment_file.EXTENSION)
         return [
             url.toLocalFile()
             for url in mime.urls()
@@ -2097,6 +2158,11 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             event.ignore()
             return
         event.acceptProposedAction()
+        experiments = [p for p in paths if Path(p).suffix.lower() == experiment_file.EXTENSION]
+        if experiments:
+            # An experiment replaces what is open; blots dropped with it are left out.
+            self.open_experiment(experiments[0])
+            return
         self._import_paths(paths)
 
     # ── Remembered layout ──────────────────────────────────────────────────────
@@ -2184,8 +2250,14 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
             )
             event.ignore()
             return
+        if not self._confirm_discard_experiment():
+            event.ignore()
+            return
+        self._experiment_timer.stop()
+        self._pending_experiment = None
         for panel in self._image_panels:
             panel.canvas.cancel_image_load(wait=True)
         shutil.rmtree(self._conversion_cache_dir, ignore_errors=True)
+        self._experiment_cleanup()
         self._save_layout_state()
         super().closeEvent(event)

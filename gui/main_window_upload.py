@@ -475,9 +475,11 @@ class UploadMixin:
 
         selected_display_tiffs: list[Path] = []
         seen_display_tiffs: set[str] = set()
+        # Files of an experiment that were listed but not open stay in the list.
+        listed_only = getattr(self, "_import_listed_only", set())
         for selected in selected_paths:
             candidate = display_tiff_by_source.get(str(selected))
-            if candidate is not None:
+            if candidate is not None and str(selected) not in listed_only:
                 key = str(candidate.expanduser().resolve())
                 if key not in seen_display_tiffs:
                     seen_display_tiffs.add(key)

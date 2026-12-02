@@ -31,6 +31,12 @@ The app has two workspaces and one Export button.
      row share one width, wide enough for the widest band from end to end);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
+   - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
+     and the export use these names, and rows with the same name count as
+     replicates of that protein. With more than one target, each target has
+     a **Divide by** chooser (the loading control, another target such as the
+     total protein, or nothing), and the data table and the chart switch
+     between the proteins;
    - set each row's **role** (target, loading control, ignore). Beside each
      row the **Band rows** list has one line per box, under the number the
      box carries on the image (#1, #2, …), with everything measured in it:
@@ -43,6 +49,10 @@ The app has two workspaces and one Export button.
    - name the lanes in the data table header or by double-clicking a group
      name under its bar: table, chart and figure always show the same names.
      Double-clicking an axis title on the chart edits it in place, as in Prism.
+
+The chart shows the mean of the replicates with an error bar of your choice:
+**SD**, **SEM** or the **95% CI** (chooser on the chart). The export says
+which one was drawn.
 
 The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips
@@ -67,6 +77,18 @@ sets the height, and frames that are still empty take it too. A frame filled
 with the wrong bands is emptied with **Delete** (select the frame first): it
 goes back to "no image" and can be filled again.
 
+### Save an experiment
+
+**Experiment → Save Experiment** keeps the work in one file (`.wbexp`), in the
+folder you choose: the blots you imported (the `.scn` and TIFF files
+themselves), their boxes, roles and protein names, what each target is divided
+by, lane names, the baseline and the look of the chart. **Open Experiment**
+brings all of it back, on this or another computer; the numbers are measured
+again from the stored blots. **Recent Experiments** lists the files saved or
+opened lately; moving one to the Trash there removes the file itself. The app
+asks before closing work that is not saved. The Figure Layout figure is kept
+separately, with **Saved Blots**.
+
 ### Export
 
 **Export** in the top bar writes one folder with everything a submission needs:
@@ -74,7 +96,7 @@ goes back to "no image" and can be filled again.
 | File | Content |
 | --- | --- |
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
-| `chart.pdf` | the bar chart as vector graphics |
+| `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
 | `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
@@ -107,7 +129,8 @@ Versions up to 0.3.1 kept templates and Blot Files in `~/.wb_analyzer`. On
 first launch the app copies them into the data folder; the old folder is left
 untouched.
 
-Results are written to disk only when you click Export.
+Results are written to disk only when you click Export, and an experiment only
+when you save it, where you choose.
 
 ## Run from source
 

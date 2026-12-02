@@ -299,6 +299,57 @@ class QuantSession:
             for key in [k for k in store if k[0] == image_key and k[1] > row_count]:
                 del store[key]
 
+    # ── Saved with an experiment ──────────────────────────────────────────────
+
+    def export_state(self) -> dict[str, Any]:
+        """What the user chose, apart from the measurements: for an experiment file.
+
+        Per image, the role and name given to its rows; and what each target
+        protein is divided by.  Rows whose role was never chosen are left
+        out, so they still follow the usual order after reopening.
+        """
+        images: dict[str, dict[str, dict[str, str]]] = {}
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+            for (image_key, row_number), value in store.items():
+                if image_key in self._images:
+                    images.setdefault(image_key, {"roles": {}, "names": {}})[label][
+                        str(row_number)
+                    ] = value
+        return {
+            "metric": self.metric,
+            "references": dict(self._references),
+            "images": images,
+        }
+
+    def import_state(self, state: dict[str, Any], image_keys: dict[str, str] | None = None) -> None:
+        """Take back what ``export_state`` gave; the images must be measured already.
+
+        ``image_keys`` maps the image keys of the saved state to the keys the
+        images have now (they are opened from another place).
+        """
+        image_keys = image_keys or {}
+        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+            self.metric = state["metric"]
+        for saved_key, chosen in (state.get("images") or {}).items():
+            image_key = image_keys.get(saved_key, saved_key)
+            entry = self._images.get(image_key)
+            if entry is None:
+                continue
+            for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+                for key in [k for k in store if k[0] == image_key]:
+                    del store[key]
+                for row_number, value in (chosen.get(label) or {}).items():
+                    number = int(row_number)
+                    if not 1 <= number <= len(entry.rows):
+                        continue
+                    if label == "roles" and value not in ROLES:
+                        continue
+                    store[(image_key, number)] = str(value)
+        self._references = {
+            str(target): str(reference)
+            for target, reference in (state.get("references") or {}).items()
+        }
+
     # ── Roles and names ───────────────────────────────────────────────────────
 
     def set_role(self, image_key: str, row_number: int, role: str) -> None:

@@ -533,6 +533,48 @@ _ZH_CN: dict[str, str] = {
     "Apply": "应用",
     "Reset": "重置",
     "Open": "打开",
+    # An experiment as one file
+    "Experiment": "实验",
+    "Keep the open blots, their boxes, the protein names and the chart in one file, and open it again later.":
+        "把打开的印迹图、条带框、蛋白名称和图表保存为一个文件，之后可以再次打开。",
+    "Open Experiment…": "打开实验…",
+    "Open Experiment": "打开实验",
+    "Recent Experiments…": "最近的实验…",
+    "Recent Experiments": "最近的实验",
+    "Save Experiment": "保存实验",
+    "Save Experiment As…": "实验另存为…",
+    "Import a blot first: there is nothing to save yet.": "请先导入印迹图：目前没有可保存的内容。",
+    "Experiment saved: {name} (the blots, their boxes, the names and the chart).":
+        "实验已保存：{name}（印迹图、条带框、名称和图表）。",
+    "Opening {name}…": "正在打开 {name}…",
+    "Opened {name}: {count} blot(s) with their boxes, names and chart.":
+        "已打开 {name}：{count} 张印迹图及其条带框、名称和图表。",
+    "{name} is no longer where it was imported from. Put the file back, then save again.":
+        "{name} 已不在导入时的位置。请把文件放回原处，然后再保存。",
+    "This experiment holds no blot image.": "这个实验文件里没有印迹图。",
+    "The blots were opened, but the saved boxes and names could not be put back.":
+        "印迹图已打开，但保存的条带框和名称无法恢复。",
+    "Some blots could not be opened:\n\n{names}": "有些印迹图无法打开：\n\n{names}",
+    "This is not a WB Analyzer Pro experiment file.": "这不是 WB Analyzer Pro 的实验文件。",
+    "This experiment was saved by a newer version of WB Analyzer Pro.":
+        "这个实验是用更新版本的 WB Analyzer Pro 保存的。",
+    "The images of this experiment could not be read.": "无法读取这个实验里的图像。",
+    "Unsaved experiment": "实验尚未保存",
+    "Save this experiment before it is closed?": "关闭前要保存这个实验吗？",
+    "The boxes, protein names and chart of the open blots are not saved yet. Files you already exported are not affected.":
+        "打开的印迹图的条带框、蛋白名称和图表还没有保存。已经导出的文件不受影响。",
+    "Don't Save": "不保存",
+    "Move to Trash": "移到废纸篓",
+    "Move {name} to the Trash?\n\nThe file holds the blots and everything measured on them. You can put it back from the Trash.":
+        "把 {name} 移到废纸篓吗？\n\n这个文件包含印迹图以及在上面测量的全部内容。之后可以从废纸篓放回。",
+    "{name} could not be moved to the Trash. Delete it in its folder instead.":
+        "无法把 {name} 移到废纸篓。请在它所在的文件夹里删除。",
+    "{name} was moved to the Trash.": "{name} 已移到废纸篓。",
+    "Open Another File…": "打开其他文件…",
+    "Experiment files you saved or opened lately. Each one is a single file in the folder shown; moving it to the Trash removes the file itself.":
+        "最近保存或打开的实验文件。每个实验是所示文件夹里的一个文件；移到废纸篓会删除这个文件本身。",
+    "No experiment has been saved yet. Use Experiment → Save Experiment to keep the open blots, their boxes, the names and the chart in one file.":
+        "还没有保存过实验。用“实验 → 保存实验”把打开的印迹图、条带框、名称和图表保存为一个文件。",
 }
 
 

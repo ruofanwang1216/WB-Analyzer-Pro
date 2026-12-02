@@ -244,6 +244,49 @@ def _clone_style_config(source: FigureStyleConfig) -> FigureStyleConfig:
     return target
 
 
+def style_config_to_dict(cfg: FigureStyleConfig) -> dict:
+    """The look of the chart as plain data (colours as "#AARRGGBB")."""
+    out: dict = {}
+    for key, value in cfg.__dict__.items():
+        if key == "colors":
+            out[key] = {k: QColor(v).name(QColor.NameFormat.HexArgb) for k, v in value.items()}
+        elif isinstance(value, QColor):
+            out[key] = value.name(QColor.NameFormat.HexArgb)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def style_config_from_dict(data: dict | None) -> FigureStyleConfig:
+    """A chart look read back; anything missing or unreadable keeps its default."""
+    cfg = FigureStyleConfig()
+    for key, value in (data or {}).items():
+        if key not in cfg.__dict__:
+            continue
+        default = getattr(cfg, key)
+        if key == "colors":
+            if isinstance(value, dict):
+                for name, colour in value.items():
+                    if QColor(str(colour)).isValid():
+                        cfg.colors[str(name)] = QColor(str(colour))
+        elif isinstance(default, QColor):
+            if QColor(str(value)).isValid():
+                setattr(cfg, key, QColor(str(value)))
+        elif isinstance(default, bool):
+            setattr(cfg, key, bool(value))
+        elif isinstance(default, (int, float)) and not isinstance(value, (int, float)):
+            continue
+        elif isinstance(default, str) and not isinstance(value, str):
+            continue
+        elif isinstance(default, int) and not isinstance(default, bool):
+            setattr(cfg, key, int(value))
+        else:
+            setattr(cfg, key, value)
+    if cfg.error_kind not in dict(ERROR_KINDS):
+        cfg.error_kind = ERROR_SD
+    return cfg
+
+
 def _style_config_signature(cfg: FigureStyleConfig) -> tuple:
     parts: list[tuple[str, object]] = []
     for key in sorted(cfg.__dict__.keys()):
@@ -2027,12 +2070,16 @@ class ColumnTableWindow(QMainWindow):
         values_label = QLabel("Values")
         values_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
         top_row.addWidget(values_label)
+        self._values_label = values_label
+        values_label.setVisible(len(self._proteins) <= 1)
         metric_combo = QComboBox()
         metric_combo.setObjectName("columnTableMetricCombo")
         metric_combo.addItem("Net volume", METRIC_NET)
         metric_combo.addItem("Raw volume", METRIC_RAW)
         metric_combo.setCurrentIndex(0 if self._metric == METRIC_NET else 1)
         metric_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        # Never cut short by the protein chooser that joins this line.
+        metric_combo.setMinimumWidth(114)
         metric_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         metric_combo.setToolTip(
             "Net volume: the band's summed intensity minus its local background "
@@ -2495,6 +2542,10 @@ class ColumnTableWindow(QMainWindow):
         combo.setCurrentIndex(max(0, index))
         combo.blockSignals(False)
         combo.setVisible(len(self._proteins) > 1)
+        # The line has no room for both: the chooser beside it says "… volume".
+        label = getattr(self, "_values_label", None)
+        if label is not None and isValid(label):
+            label.setVisible(len(self._proteins) <= 1)
 
     def _on_protein_combo_changed(self, index: int) -> None:
         combo = self._protein_combo
@@ -3234,6 +3285,102 @@ class ColumnTableWindow(QMainWindow):
 
         summary_df = pd.DataFrame(summary_rows)
         return detail_df, summary_df
+
+    # ── Saved with an experiment ──────────────────────────────────────────────
+
+    def state(self) -> dict:
+        """The table and the chart as plain data, for an experiment file.
+
+        Measured values are not part of it while the table follows the
+        images (they are measured again from the boxes); values typed by hand
+        are.
+        """
+        cfg = self._figure_style_config
+        titles = {key: dict(kept) for key, kept in self._titles_by_protein.items()}
+        if self._protein_id is not None:
+            titles[self._protein_id] = {
+                "title": cfg.title, "x_title": cfg.x_title, "y_title": cfg.y_title,
+                "auto_y": self._auto_y_title,
+            }
+        values: list[list] = []
+        if self._table is not None and not self._auto_fill_checked:
+            for rep_index in range(self._replicates):
+                for kind in (0, 1):
+                    row = rep_index * self._ROWS_PER_REPLICATE + kind
+                    for group in range(self._samples):
+                        item = self._table.item(row, 2 + group)
+                        text = item.text().strip() if item is not None else ""
+                        if text:
+                            values.append([rep_index, kind, group, text])
+        return {
+            "groups": self._samples,
+            "replicates": self._replicates,
+            "group_names": list(self._group_names),
+            "baseline": self._negative_control_group_index,
+            "follow_images": self._auto_fill_checked,
+            "metric": self._metric,
+            "style": style_config_to_dict(cfg),
+            "auto_y_title": self._auto_y_title,
+            "protein": self._protein_id,
+            "titles_by_protein": titles,
+            "values": values,
+        }
+
+    def restore_state(self, state: dict) -> None:
+        """Take back what ``state`` gave.  The caller fills in measured values next."""
+        if self._table is None or not isinstance(state, dict):
+            return
+        self._auto_fill_checked = bool(state.get("follow_images", True))
+        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+            self._metric = state["metric"]
+        samples = max(1, min(24, int(state.get("groups") or self._samples)))
+        replicates = max(1, min(12, int(state.get("replicates") or self._replicates)))
+        # Builds the table again at this size, with the choosers showing the
+        # values set above.
+        self._reset_to_column_table(samples, replicates)
+        for index, name in enumerate(list(state.get("group_names") or [])[: self._samples]):
+            if str(name).strip():
+                self._group_names[index] = str(name).strip()
+        baseline = state.get("baseline")
+        if isinstance(baseline, int) and 0 <= baseline < self._samples:
+            self._negative_control_group_index = baseline
+        _copy_style_config_into(
+            self._figure_style_config, style_config_from_dict(state.get("style"))
+        )
+        self._auto_y_title = str(state.get("auto_y_title") or DEFAULT_Y_TITLE)
+        self._titles_by_protein = {
+            str(key): {
+                "title": str(kept.get("title", "")), "x_title": str(kept.get("x_title", "")),
+                "y_title": str(kept.get("y_title", DEFAULT_Y_TITLE)),
+                "auto_y": str(kept.get("auto_y", DEFAULT_Y_TITLE)),
+            }
+            for key, kept in (state.get("titles_by_protein") or {}).items()
+            if isinstance(kept, dict)
+        }
+        # The protein to show; it stays when the caller offers it again.
+        self._protein_id = state.get("protein") or None
+        self._figure_style_history.clear()
+        self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
+        self._suppress_item_changed = True
+        try:
+            for entry in state.get("values") or []:
+                try:
+                    rep_index, kind, group, text = entry
+                    row = int(rep_index) * self._ROWS_PER_REPLICATE + int(kind)
+                    item = self._table.item(row, 2 + int(group))
+                except (TypeError, ValueError):
+                    continue
+                if item is not None and int(kind) in (0, 1):
+                    item.setText(str(text))
+        finally:
+            self._suppress_item_changed = False
+        self._refresh_table_language()
+        self._refresh_header_visuals()
+        self._refresh_row_and_column_highlights()
+        self._sync_error_combo()
+        if not self.auto_generate_figure():
+            self._clear_chart()
+        self.groupNamesChanged.emit()
 
     # ── Filled from the images ────────────────────────────────────────────────
 
