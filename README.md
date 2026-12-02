@@ -10,6 +10,11 @@ Download the installer for your computer from the
 [Releases page](https://github.com/ruofanwang1216/WB-Analyzer-Pro/releases):
 a setup program for Windows, a `.dmg` for macOS.
 
+The macOS app is not notarised by Apple, so the first launch is refused with a
+message that the developer cannot be verified. Open **System Settings →
+Privacy & Security** and click **Open Anyway** (on macOS 14 and earlier you
+can also Control-click the app and choose **Open**). This is asked once.
+
 ## How it works
 
 The app has two workspaces and one Export button.
@@ -181,4 +186,5 @@ Run the tests with `python -m pytest` (the Qt tests need
 `QT_QPA_PLATFORM=offscreen` on a machine without a display).
 
 Installers are built by `.github/workflows/build-release.yml` for both
-platforms; `build_macos_local.sh` builds the macOS `.dmg` locally.
+platforms, and the same workflow runs the tests; `build_macos_local.sh` builds
+the macOS `.dmg` locally.

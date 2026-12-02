@@ -28,12 +28,10 @@ Overlay annotations:
   User-added text boxes and lines (from layout_editor_items) live in
   self._overlay_items.  They are removed before render() clears the scene
   and re-added afterward, so they survive layout re-computations.
-  save_overlay() / load_overlay() serialize them to JSON.
   overlay_as_layout_items() converts them to LayoutItem objects for export.
 """
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -51,6 +49,7 @@ from PySide6.QtWidgets import (
     QGraphicsRectItem, QGraphicsScene, QGraphicsTextItem,
     QGraphicsView, QRubberBand,
 )
+from shiboken6 import isValid
 
 from core.figure_project import FigureProject, SourceRef
 from core.export_engine import _crop_qimage, crop_qimage_around
@@ -814,6 +813,10 @@ class FigureCanvas(QGraphicsView):
         )
 
         for item in content_items:
+            if not isValid(item):
+                # A deferred call can arrive after the figure was rebuilt or
+                # the window closed; such an item is no longer in the scene.
+                continue
             item_rect = item.sceneBoundingRect()
             if (
                 isinstance(item, EditableTextItem)
@@ -1944,37 +1947,6 @@ class FigureCanvas(QGraphicsView):
         item.setSelected(True)
         return item
 
-    def save_overlay(self, path: str | Path) -> None:
-        """Serialize all overlay annotation items to JSON."""
-        data = {
-            "version": 1,
-            "items": self.overlay_items_as_json_data(),
-        }
-        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-    def load_overlay(self, path: str | Path) -> None:
-        """Replace current overlay items from a JSON file."""
-        self._scene.clearFocus()
-        self._scene.clearSelection()
-        self._scene.undo_stack.clear()
-        for item in self._overlay_items:
-            self._scene.removeItem(item)
-        self._overlay_items.clear()
-
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        factories = {
-            _OverlayTextItem.TypeName: _OverlayTextItem.from_json,
-            _OverlayBlotItem.TypeName: _OverlayBlotItem.from_json,
-            _OverlayLineItem.TypeName: _OverlayLineItem.from_json,
-        }
-        for item_data in raw.get("items", []):
-            factory = factories.get(item_data.get("type"))
-            if factory is None:
-                continue
-            item = factory(item_data)
-            self._scene.addItem(item)
-            self._overlay_items.append(item)
-
     def set_selected_line_width(self, width: float) -> None:
         """Update pen width of all selected editable LineElementItems."""
         selected = [
@@ -2042,32 +2014,6 @@ class FigureCanvas(QGraphicsView):
                 self._handle_text_position_changed(item)
             elif isinstance(item, _OverlayTextItem):
                 item.fit_width_to_text()
-                item.update_resize_handles()
-        return built_in_styles
-
-    def apply_selected_text_rotation(self, angle: float) -> dict[tuple, dict]:
-        """Set rotation angle in degrees for all selected text items."""
-        items = self.selected_text_items()
-        if not items:
-            return {}
-        self._notify_state_about_to_change()
-        angle = max(-180.0, min(180.0, float(angle)))
-        built_in_styles: dict[tuple, dict] = {}
-        for item in items:
-            item.setRotation(angle)
-            if isinstance(item, EditableTextItem):
-                font = item.font()
-                built_in_styles[item.source_ref.key()] = {
-                    "font_family": font.family(),
-                    "font_size_pt": font.pointSizeF(),
-                    "bold": font.bold(),
-                    "italic": font.italic(),
-                    "underline": font.underline(),
-                    "align": item.text_align(),
-                    "rotation": item.rotation(),
-                }
-                self._handle_text_position_changed(item)
-            elif isinstance(item, _OverlayTextItem):
                 item.update_resize_handles()
         return built_in_styles
 

@@ -4,7 +4,6 @@ THIS IS THE SOLE FILE PERMITTED TO PERFORM ARITHMETIC BETWEEN COORDINATE
 SPACES.  All other modules must call the helpers defined here.
 
 Coordinate spaces (see figure_project.py for definitions):
-  IMAGE_PX  →  PT  :  px_to_pt(px, source_dpi)
   PT        →  PX  :  pt_to_px(pt, target_dpi)
   PT        →  EMU :  pt_to_emu(pt)          (for PPTX)
   REL       →  PT  :  rel_to_pt(rel, ref_pt) (lane-width conversion)
@@ -44,11 +43,6 @@ DEFAULT_LANE_WIDTH_PT: float = 36.0
 def pt_to_px(pt: float, dpi: float = SCREEN_DPI) -> float:
     """PT → absolute pixels at the given DPI."""
     return pt * dpi / 72.0
-
-
-def px_to_pt(px: float, dpi: float = SCREEN_DPI) -> float:
-    """Absolute pixels → PT at the given DPI."""
-    return px * 72.0 / dpi
 
 
 def pt_to_emu(pt: float) -> int:

@@ -185,8 +185,7 @@ class ResultsPanelTests(unittest.TestCase):
         self.assertEqual(values["Area (px)"], ["40"] * 6)
         self.assertEqual(values["Mean"][:2], ["0.25", "0.5"])
         self.assertEqual(values["Saturated pixels"], ["0", "0", "0", "0", "4", "1"])
-        frame = self.panel.records_dataframe()
-        self.assertEqual(list(frame["Lane"]), [1, 2, 3, 1, 2, 3])
+        self.assertEqual([record["Lane"] for record in self.panel._records], [1, 2, 3, 1, 2, 3])
 
     def _numbered_session(self) -> QuantSession:
         """Two rows of nine boxes, numbered #1–#18 like the labels on the image."""

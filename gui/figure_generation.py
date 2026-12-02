@@ -51,7 +51,10 @@ from shiboken6 import isValid
 
 from config.settings import (
     COLOR_ACCENT,
+    COLOR_ACCENT_DARK,
     COLOR_ACCENT_LIGHT,
+    COLOR_ACCENT_TEXT,
+    COLOR_BG,
     COLOR_BORDER,
     COLOR_BORDER_LIGHT,
     COLOR_SURFACE,
@@ -301,6 +304,50 @@ def _style_config_signature(cfg: FigureStyleConfig) -> tuple:
     return tuple(parts)
 
 
+# The chart style window in the look of the rest of the app (source palette;
+# the theme translates it for dark mode).  Number fields are plain pills like
+# the Groups and Replicates fields: type, scroll or use the arrow keys.
+_CHART_STYLE_DIALOG_CSS = (
+    f"QDialog {{ background-color: {COLOR_BG}; }}"
+    f"QLabel {{ background: transparent; color: {COLOR_TEXT_MUTED}; font-size: 12px; }}"
+    f"QCheckBox {{ background: transparent; color: {COLOR_TEXT}; font-size: 13px; }}"
+    "QListWidget {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    "border-radius: 8px; padding: 4px; outline: none; font-size: 13px;"
+    "}"
+    f"QListWidget::item {{ padding: 6px 10px; border-radius: 6px; color: {COLOR_TEXT}; }}"
+    "QListWidget::item:selected {"
+    f"background-color: {COLOR_ACCENT_LIGHT}; color: {COLOR_ACCENT_TEXT};"
+    "}"
+    "QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    f"border-radius: 6px; padding: 3px 8px; min-height: 20px; color: {COLOR_TEXT};"
+    "font-size: 13px;"
+    "}"
+    "QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {"
+    f"border: 1px solid {COLOR_ACCENT};"
+    "}"
+    "QSpinBox::up-button, QDoubleSpinBox::up-button,"
+    "QSpinBox::down-button, QDoubleSpinBox::down-button"
+    "{ subcontrol-origin: border; width: 0px; }"
+    "QComboBox::drop-down { border: none; width: 22px; }"
+    "QComboBox::down-arrow {"
+    "image: url(theme:chevron-down); width: 10px; height: 10px; margin-right: 8px;"
+    "}"
+    "QPushButton {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    f"border-radius: 7px; color: {COLOR_TEXT}; padding: 5px 14px;"
+    "font-size: 13px; font-weight: 600;"
+    "}"
+    f"QPushButton:hover {{ background-color: {COLOR_ACCENT_LIGHT}; }}"
+    "QPushButton#chartStyleOkButton {"
+    f"background-color: {COLOR_ACCENT}; border: 1px solid {COLOR_ACCENT_DARK};"
+    f"color: {COLOR_SURFACE};"
+    "}"
+    f"QPushButton#chartStyleOkButton:hover {{ background-color: {COLOR_ACCENT_DARK}; }}"
+)
+
+
 class FigureControlDialog(QDialog):
     styleChanged = Signal()
     confirmRequested = Signal()
@@ -322,7 +369,8 @@ class FigureControlDialog(QDialog):
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Figure Modification Panel")
+        self.setWindowTitle("Chart Style")
+        self.setStyleSheet(_CHART_STYLE_DIALOG_CSS)
         self.resize(640, 420)
         self._cfg = style_config
         self._language = LANG_EN
@@ -331,16 +379,16 @@ class FigureControlDialog(QDialog):
 
     def set_language(self, language: str) -> None:
         self._language = language
-        self.setWindowTitle(tr("Figure Modification Panel", language))
+        self.setWindowTitle(tr("Chart Style", language))
         translate_widget_tree(self, language, combo_items=False)
 
     def _build_ui(self, initial_section: str) -> None:
         root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(12)
 
         self._sidebar = QListWidget()
-        self._sidebar.setFixedWidth(145)
+        self._sidebar.setFixedWidth(130)
         for label, _key in self._SECTIONS:
             self._sidebar.addItem(label)
         root.addWidget(self._sidebar, 0)
@@ -366,6 +414,7 @@ class FigureControlDialog(QDialog):
         button_row.addWidget(cancel_btn)
 
         ok_btn = QPushButton("OK")
+        ok_btn.setObjectName("chartStyleOkButton")
         ok_btn.setToolTip("Apply changes, save, and close")
         ok_btn.clicked.connect(lambda: (self.confirmRequested.emit(), self.accept()))
         button_row.addWidget(ok_btn)

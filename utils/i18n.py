@@ -429,7 +429,7 @@ _ZH_CN: dict[str, str] = {
     "Failed to rename the Blot File:\n{exc}": "重命名印迹图文件失败：\n{exc}",
 
     # ── Chart style panel ─────────────────────────────────────────────────────
-    "Figure Modification Panel": "图表样式",
+    "Chart Style": "图表样式",
     "Apply all parameter changes to the figure": "把所有修改应用到图表",
     "Discard changes and close": "放弃修改并关闭",
     "Apply changes, save, and close": "应用修改、保存并关闭",

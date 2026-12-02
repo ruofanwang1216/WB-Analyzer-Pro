@@ -20,7 +20,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from config.settings import APP_NAME, VERSION
+from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
 from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
 from core.report_text import UNCROPPED_FILE, methods_document
@@ -157,6 +157,7 @@ class ExportMixin:
                 sizes_missing.append(label)
         return {
             "software": f"{APP_NAME} {VERSION}",
+            "software_url": APP_URL,
             "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "metric": session.metric,
             "sizes": sizes,
@@ -234,7 +235,7 @@ class ExportMixin:
         ]
         figure = self._export_figure_window()
         return {
-            "software": {"name": APP_NAME, "version": VERSION},
+            "software": {"name": APP_NAME, "version": VERSION, "url": APP_URL},
             "exported": info["exported"],
             "experiment_file": str(self._experiment_path) if self._experiment_path else None,
             "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",

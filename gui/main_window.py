@@ -1147,22 +1147,6 @@ class MainWindow(
         """Expose image import only inside a selected workspace."""
         self._open_toolbar_action.setVisible(visible)
 
-    def _show_home_page(self) -> None:
-        """Restore the blank-canvas Home shell without clearing loaded images."""
-        self._home_mode_active = True
-        self._mode_container.setCurrentWidget(self._main_splitter)
-        if self._figure_mode_window is not None:
-            self._figure_mode_window.set_context_controls_widget(None)
-        self._restore_param_panel()
-        self._figure_workspace.setVisible(False)
-        self._sync_param_panel_visibility()
-        self._results_dock.setVisible(False)
-        self._set_import_toolbar_visible(True)
-        self._workspace_toolbar_action.setVisible(True)
-        self._set_workspace_focus_target("image")
-        self._sync_workspace_tabs()
-        self._status_bar.clearMessage()
-
     def _show_figure_workspace(self, page: str = "quantify") -> None:
         self._figure_workspace.setVisible(True)
         if page == "layout":

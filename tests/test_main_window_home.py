@@ -167,9 +167,6 @@ class MainWindowHomePageTests(unittest.TestCase):
         window._open_layout_workspace()
         self.assertTrue(window._files_panel_collapsed)
 
-        window._show_home_page()
-        self.assertTrue(window._files_panel_collapsed)
-
         window._set_files_panel_collapsed(False)
         window._open_quantify_workspace()
         self.assertFalse(window._files_panel_collapsed)

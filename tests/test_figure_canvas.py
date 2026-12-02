@@ -164,39 +164,12 @@ class FigureCanvasTests(unittest.TestCase):
         self.assertIn(text_item.source_ref.key(), canvas.hidden_text_keys())
         self.assertNotIn(text_item, canvas._scene.items())
 
-    def test_selected_text_rotation_updates_builtin_and_overlay_text(self) -> None:
+    def test_rotated_texts_keep_their_angle_in_the_exported_layout(self) -> None:
         canvas = self._render_default_canvas()
         builtin_text = next(item for item in canvas._scene.items() if isinstance(item, EditableTextItem))
         overlay_text = canvas.add_overlay_text_box()
-        canvas.apply_selected_text_font()
-        font = builtin_text.font()
-        font.setFamily("Helvetica")
-        font.setPointSizeF(17.0)
-        font.setBold(True)
-        font.setItalic(True)
-        font.setUnderline(True)
-        builtin_text.setFont(font)
-        builtin_text.set_text_align("center")
-        builtin_text.setSelected(True)
-        overlay_text.setSelected(True)
-
-        styles = canvas.apply_selected_text_rotation(37.0)
-
-        self.assertEqual(builtin_text.rotation(), 37.0)
-        self.assertEqual(overlay_text.rotation(), 37.0)
-        self.assertEqual(styles[builtin_text.source_ref.key()]["rotation"], 37.0)
-        self.assertEqual(builtin_text.font().family(), "Helvetica")
-        self.assertEqual(builtin_text.font().pointSizeF(), 17.0)
-        self.assertTrue(builtin_text.font().bold())
-        self.assertTrue(builtin_text.font().italic())
-        self.assertTrue(builtin_text.font().underline())
-        self.assertEqual(builtin_text.text_align(), "center")
-        self.assertEqual(styles[builtin_text.source_ref.key()]["font_family"], "Helvetica")
-        self.assertEqual(styles[builtin_text.source_ref.key()]["font_size_pt"], 17.0)
-        self.assertTrue(styles[builtin_text.source_ref.key()]["bold"])
-        self.assertTrue(styles[builtin_text.source_ref.key()]["italic"])
-        self.assertTrue(styles[builtin_text.source_ref.key()]["underline"])
-        self.assertEqual(styles[builtin_text.source_ref.key()]["align"], "center")
+        builtin_text.setRotation(37.0)
+        overlay_text.setRotation(37.0)
 
         layout_item = next(
             item for item in canvas.adjusted_layout_items_for_export(

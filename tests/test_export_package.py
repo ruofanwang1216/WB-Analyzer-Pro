@@ -51,6 +51,12 @@ class ReportTextTests(unittest.TestCase):
         self.assertIn("mean ± SD of 3 replicates", text)
         self.assertIn("No quantified band contained saturated pixels.", text)
 
+    def test_methods_say_where_the_software_is_published(self) -> None:
+        address = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
+        text = methods_paragraph(_info(software_url=address))
+        self.assertIn(f"quantified with WB Analyzer Pro 0.4.0 ({address}) on", text)
+        self.assertIn("quantified with WB Analyzer Pro 0.4.0 on", methods_paragraph(_info()))
+
     def test_methods_follow_the_choices_that_were_made(self) -> None:
         text = methods_paragraph(_info(
             metric="raw", replicates=1, equal_boxes=False, has_loading=False, loadings=[],

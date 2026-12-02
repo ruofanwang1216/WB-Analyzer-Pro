@@ -1469,10 +1469,6 @@ class ImageCanvas(QGraphicsView):
             self._equalize_selected_row_size()
         self.auto_rois_changed.emit(self.get_auto_detections())
 
-    def set_same_size_rows(self, enabled: bool) -> None:
-        """Resizing one box resizes every box of its row (Quantify)."""
-        self._same_size_rows = bool(enabled)
-
     def _equalize_selected_row_size(self) -> None:
         """Give the boxes of a row the size of the one the user just resized."""
         selected = [item for item in self._auto_band_items if item.isSelected()]

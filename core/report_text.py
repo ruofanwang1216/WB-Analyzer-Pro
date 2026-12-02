@@ -110,9 +110,11 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     replicates = int(info.get("replicates") or 0)
 
     box = "A rectangular box of the same size" if info.get("equal_boxes") else "A rectangular box"
+    software = info.get("software", "WB Analyzer Pro")
+    if info.get("software_url"):
+        software = f"{software} ({info['software_url']})"
     parts = [
-        f"Band intensities were quantified with {info.get('software', 'WB Analyzer Pro')} "
-        "on the unmodified image files.",
+        f"Band intensities were quantified with {software} on the unmodified image files.",
         f"{box} was placed on each band of a row, and the raw volume of a band "
         "was taken as the sum of the pixel values inside its box.",
     ]

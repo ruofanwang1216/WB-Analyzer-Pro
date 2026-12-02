@@ -408,10 +408,6 @@ class ResultsPanel(QWidget):
         self.show_session(QuantSession())
         self._session = None
 
-    def records_dataframe(self) -> pd.DataFrame:
-        """Every measured box as one row (what the table shows, plus box positions)."""
-        return pd.DataFrame(self._records)
-
     def row_count(self) -> int:
         return len(self._row_keys)
 
