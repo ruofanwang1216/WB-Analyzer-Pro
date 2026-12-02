@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 from PySide6.QtCore import QRectF, QTimer
 
-from core.quant_session import QuantSession
+from core.quant_session import ROLE_TARGET, QuantSession
 from utils.i18n import tr
 from utils.logger import get_logger
 
@@ -244,7 +244,7 @@ class QuantifyMixin:
             state["lane_count"] = int(lane_count)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
-        name = Path(slot["path"]).name
+        name = self._source_file_for(slot["path"]).name
         if result["rows"]:
             self._status_bar.showMessage(tr(
                 "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
@@ -611,10 +611,16 @@ class QuantifyMixin:
 
     def _refresh_quant_results(self) -> None:
         """Band rows list, data table and chart follow the session."""
-        self.results_panel.show_session(self._quant_session)
+        session = self._quant_session
+        self.results_panel.show_session(session)
         table = self._embedded_column_table
         if table is not None and table.auto_fill_enabled():
-            table.set_measured_rows(self._quant_session.table())
+            targets = session.proteins(ROLE_TARGET)
+            shown = table.set_proteins([(protein.id, protein.name) for protein in targets])
+            # With one target protein the table also lists loading rows that
+            # nothing is divided by yet, as it always did.
+            key = shown if len(targets) > 1 else None
+            table.set_measured_rows(session.table(key), session.describe(key))
 
     def _quant_export_sheets(self) -> dict:
         """Extra sheets of the exported workbook: every box, and how it was measured."""
@@ -625,7 +631,10 @@ class QuantifyMixin:
         from config.settings import APP_NAME, VERSION
         from core.quant_session import BACKGROUND_METHOD, METRIC_NET
 
+        from core.normalization import error_label
+
         session = self._quant_session
+        table = self._embedded_column_table
         used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
         method = [
             ("Software", f"{APP_NAME} {VERSION}"),
@@ -637,7 +646,15 @@ class QuantifyMixin:
             ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
                       if session.metric == METRIC_NET else
                       "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
-            ("Chart", "Ratio ÷ mean ratio of the baseline group; bars show the mean, error bars the SD"),
+            *[
+                (f"Ratio: {protein.name}",
+                 f"÷ {session.describe(protein.id)['reference_name']}"
+                 if session.describe(protein.id)["reference"] else "not divided")
+                for protein in session.proteins(ROLE_TARGET) if protein.name
+            ],
+            ("Chart", "Ratio ÷ mean ratio of the baseline group; bars show the mean, error bars the "
+                      + error_label(table.error_kind() if table is not None else "sd")
+                      + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
             ("Saturated pixels", "Pixels at the top of the image's intensity range inside the box; "
@@ -655,7 +672,14 @@ class QuantifyMixin:
         self._refresh_quant_results()
 
     def _on_quant_row_name_changed(self, image_key: str, row_number: int, name: str) -> None:
+        """A protein name was typed on a band row: table, chart and figure follow."""
         self._quant_session.set_name(image_key, row_number, name)
+        self._refresh_quant_results()
+
+    def _on_quant_reference_changed(self, target: str, reference: str) -> None:
+        """Another "Divide by" was picked for a target protein."""
+        self._quant_session.set_reference(target, reference)
+        self._refresh_quant_results()
 
     def _on_quant_row_delete_requested(self, image_key: str, row_number: int) -> None:
         """The cross in front of a band row: remove the row and its boxes."""

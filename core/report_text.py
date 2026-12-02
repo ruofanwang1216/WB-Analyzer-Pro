@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from core.normalization import ERROR_CI95, ERROR_SD, error_label
 from core.quant_session import METRIC_NET
 
 UNCROPPED_FILE = "uncropped_blots.pdf"
@@ -49,6 +50,57 @@ def _saturation_sentence(info: dict[str, Any]) -> str:
     )
 
 
+def _spread(info: dict[str, Any]) -> str:
+    """How the values of a group are summarised: "mean ± SD", "mean ± SEM" …"""
+    kind = info.get("error_bars") or ERROR_SD
+    if kind == ERROR_CI95:
+        return "mean with its 95% confidence interval"
+    return f"mean ± {error_label(kind)}"
+
+
+def _named_pairs(info: dict[str, Any]) -> list[tuple[str, str | None]]:
+    """(target, what it was divided by) per target protein, when every one is named."""
+    proteins = list(info.get("proteins") or [])
+    if not proteins or not all(entry.get("name") for entry in proteins):
+        return []
+    if any(entry.get("divided") and not entry.get("divided_by") for entry in proteins):
+        return []
+    return [
+        (entry["name"], entry["divided_by"] if entry.get("divided") else None)
+        for entry in proteins
+    ]
+
+
+def _division_sentences(info: dict[str, Any], volume: str) -> list[str]:
+    """Which protein was divided by which, protein by protein."""
+    pairs = _named_pairs(info)
+    divided = [f"that of {target} by that of {other}" for target, other in pairs if other]
+    alone = [target for target, other in pairs if not other]
+    out: list[str] = []
+    if divided:
+        if len(divided) == 1:
+            target, other = next((t, o) for t, o in pairs if o)
+            sentence = (
+                f"For each lane, the {volume} of {target} was divided by the {volume} of "
+                f"{other} measured in the same lane"
+            )
+        else:
+            sentence = (
+                f"For each lane, {volume}s were divided within the same lane: "
+                + join_names(divided)
+            )
+        baseline = info.get("baseline")
+        if baseline:
+            sentence += f", and the ratios were expressed relative to the mean ratio of {baseline}"
+        out.append(sentence + ".")
+    if alone:
+        out.append(
+            f"The {volume} of {join_names(alone)} is reported without normalization "
+            "to a loading control."
+        )
+    return out
+
+
 def methods_paragraph(info: dict[str, Any]) -> str:
     """The quantification method, as it was actually run."""
     targets = join_names(info.get("targets", [])) or "the target protein"
@@ -72,7 +124,10 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         )
     else:
         parts.append("No background was subtracted.")
-    if info.get("has_loading"):
+    named = _division_sentences(info, volume)
+    if named:
+        parts.extend(named)
+    elif info.get("has_loading"):
         sentence = (
             f"For each lane, the {volume} of {targets} was divided by the {volume} of "
             f"{loadings} measured in the same lane"
@@ -87,7 +142,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         )
     if replicates > 1:
         parts.append(
-            f"Values are the mean ± SD of {replicates} replicates. "
+            f"Values are the {_spread(info)} of {replicates} replicates. "
             "No statistical test was applied by the software."
         )
     elif replicates == 1:
@@ -116,12 +171,22 @@ def figure_legend(info: dict[str, Any]) -> str:
         parts.append(f"Lanes: {lanes}.")
     else:
         parts.append("Lanes: [name the lanes in the data table header].")
-    if info.get("has_loading"):
+    pairs = _named_pairs(info)
+    ratios = [f"{target}/{other}" for target, other in pairs if other]
+    if len(pairs) > 1 and ratios:
+        chart = (
+            f"The charts show the {join_names(ratios)} {_volume(info)} "
+            f"ratio{'s' if len(ratios) > 1 else ''}"
+        )
+    elif info.get("has_loading"):
         chart = f"The chart shows the {targets}/{loadings or 'loading control'} {_volume(info)} ratio"
+    else:
+        chart = ""
+    if chart:
         if info.get("baseline"):
             chart += f" relative to {info['baseline']}"
         if replicates > 1:
-            chart += f" (mean ± SD, n = {replicates} replicates)"
+            chart += f" ({_spread(info)}, n = {replicates} replicates)"
         elif replicates == 1:
             chart += " (n = 1)"
         parts.append(chart + ".")
@@ -176,14 +241,17 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
     if int(info.get("replicates") or 0) < 3:
         notes.append(
             "Fewer than three replicates were quantified: add replicates before reporting "
-            "mean ± SD or a statistical comparison."
+            f"{_spread(info)} or a statistical comparison."
         )
     if info.get("saturated"):
         notes.append("Replace or exclude the bands with saturated pixels listed above.")
     if not lanes_are_named(list(info.get("lane_names", []))):
         notes.append("Name the lanes in the data table header and export again.")
     if not info.get("targets") or (info.get("has_loading") and not info.get("loadings")):
-        notes.append("Write the protein names where the methods and the legend say \"target protein\".")
+        notes.append(
+            "Type the protein names in the Band rows list and export again: the methods "
+            "and the legend still say \"target protein\"."
+        )
     return notes
 
 

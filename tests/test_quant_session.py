@@ -4,7 +4,8 @@ from __future__ import annotations
 import unittest
 
 from core.quant_session import (
-    METRIC_RAW, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession, lane_ranges,
+    METRIC_RAW, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession,
+    lane_ranges, protein_id,
 )
 
 
@@ -145,7 +146,7 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(len(records), 4)
         first = records[0]
         self.assertEqual(first["Image"], "a.tif")
-        self.assertEqual((first["Row"], first["Row name"], first["Role"], first["Replicate"], first["Lane"]),
+        self.assertEqual((first["Row"], first["Protein"], first["Role"], first["Replicate"], first["Lane"]),
                          (1, "pERK", "Target", 1, 1))
         self.assertEqual((first["Box x"], first["Box y"], first["Box width"], first["Box height"]), (10, 5, 10, 5))
         self.assertEqual(first["Net volume (Net IntDen)"], 10)
@@ -280,6 +281,136 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(lane_ranges([6]), "6")
         self.assertEqual(lane_ranges([]), "")
         self.assertEqual(lane_ranges([4, 1, 2, 2]), "1–2, 4")
+
+
+def _stacked(values: list[float], y: float) -> list[dict]:
+    """A row of boxes at height ``y``: rows at different heights are different proteins."""
+    row = _row(values)
+    for m in row:
+        m["box_y"] = y
+    return row
+
+
+class ProteinTests(unittest.TestCase):
+    """Rows named after their protein: replicates, and what a target is divided by."""
+
+    def _three_proteins(self) -> QuantSession:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [
+            _stacked([10, 20, 30], 10), _stacked([8, 8, 8], 60), _stacked([4, 4, 4], 110),
+        ])
+        session.set_role("a.tif", 1, ROLE_TARGET)
+        session.set_role("a.tif", 2, ROLE_TARGET)
+        session.set_role("a.tif", 3, ROLE_LOADING)
+        session.set_name("a.tif", 1, "pERK")
+        session.set_name("a.tif", 2, "ERK")
+        session.set_name("a.tif", 3, "Vinculin")
+        return session
+
+    def test_two_targets_share_the_one_loading_control_of_their_blot(self) -> None:
+        session = self._three_proteins()
+
+        rows = session.rows()
+
+        self.assertEqual([(r.name, r.role, r.replicate) for r in rows], [
+            ("pERK", ROLE_TARGET, 1), ("ERK", ROLE_TARGET, 1), ("Vinculin", ROLE_LOADING, 1),
+        ])
+        self.assertEqual([r.divided_by for r in rows], [("a.tif", 3), ("a.tif", 3), None])
+        self.assertEqual(
+            [protein.name for protein in session.proteins(ROLE_TARGET)], ["pERK", "ERK"]
+        )
+        self.assertEqual(session.table(protein_id(ROLE_TARGET, "pERK")), {
+            "lanes": 3, "replicates": 1,
+            "target": [[10.0, 20.0, 30.0]], "loading": [[4.0, 4.0, 4.0]],
+        })
+        self.assertEqual(session.table(protein_id(ROLE_TARGET, "ERK")), {
+            "lanes": 3, "replicates": 1,
+            "target": [[8.0, 8.0, 8.0]], "loading": [[4.0, 4.0, 4.0]],
+        })
+        self.assertEqual(session.warnings(), [])
+
+    def test_a_target_can_be_divided_by_another_target_or_by_nothing(self) -> None:
+        session = self._three_proteins()
+        perk, erk = protein_id(ROLE_TARGET, "pERK"), protein_id(ROLE_TARGET, "ERK")
+
+        session.set_reference(perk, erk)
+
+        self.assertEqual(session.table(perk)["loading"], [[8.0, 8.0, 8.0]])
+        self.assertEqual(session.describe(perk)["reference_name"], "ERK")
+        self.assertEqual(session.table(erk)["loading"], [[4.0, 4.0, 4.0]])   # ERK is unchanged
+        self.assertEqual(
+            [p.name for p in session.reference_choices(perk)], ["Vinculin", "ERK"]
+        )
+
+        session.set_reference(perk, REFERENCE_NONE)
+        self.assertEqual(session.table(perk)["loading"], [None])
+        self.assertIsNone(session.describe(perk)["reference"])
+        self.assertEqual(session.warnings(), [])   # not divided on purpose: nothing is missing
+
+        session.set_reference(perk, None)
+        self.assertEqual(session.describe(perk)["reference_name"], "Vinculin")
+
+    def test_rows_with_one_name_are_replicates_each_with_its_own_blot(self) -> None:
+        session = QuantSession()
+        for order, (name, target, loading) in enumerate(
+            [("a.tif", [10, 20], [5, 5]), ("b.tif", [12, 22], [6, 6])]
+        ):
+            session.set_image_rows(name, name, [_stacked(target, 10), _stacked(loading, 60)], order=order)
+            session.set_name(name, 1, "pERK" if order == 0 else " perk ")
+            session.set_name(name, 2, "Vinculin")
+
+        rows = session.rows()
+
+        self.assertEqual([(r.role, r.replicate) for r in rows], [
+            (ROLE_TARGET, 1), (ROLE_LOADING, 1), (ROLE_TARGET, 2), (ROLE_LOADING, 2),
+        ])
+        self.assertEqual(rows[2].divided_by, ("b.tif", 2))
+        self.assertEqual(len(session.proteins(ROLE_TARGET)), 1)
+        self.assertEqual(session.table()["target"], [[10.0, 20.0], [12.0, 22.0]])
+        self.assertEqual(session.table()["loading"], [[5.0, 5.0], [6.0, 6.0]])
+
+    def test_a_second_target_without_a_name_has_nothing_to_divide_it_by(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "blot A", [
+            _stacked([10, 20], 10), _stacked([8, 8], 60), _stacked([4, 4], 110),
+        ])
+        session.set_role("a.tif", 2, ROLE_TARGET)
+        session.set_role("a.tif", 3, ROLE_LOADING)
+
+        # Without names the two targets are replicates of one protein.
+        self.assertEqual([r.replicate for r in session.rows()], [1, 2, 1])
+        self.assertIn(("no_partner", {"image": "blot A", "row": 2}), session.warnings())
+
+        session.set_name("a.tif", 2, "ERK")
+        self.assertEqual([r.replicate for r in session.rows()], [1, 1, 1])
+        self.assertEqual(session.warnings(), [])
+
+    def test_target_and_loading_control_on_different_images_are_reported(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("target.tif", "target.tif", [_row([10, 20])], order=0)
+        session.set_image_rows("loading.tif", "loading.tif", [_row([4, 4])], order=1)
+
+        self.assertEqual(session.rows()[0].divided_by, ("loading.tif", 1))
+        self.assertIn(("separate_images", {"replicate": 1}), session.warnings())
+
+    def test_renaming_a_protein_keeps_what_it_is_divided_by(self) -> None:
+        session = self._three_proteins()
+        session.set_reference(protein_id(ROLE_TARGET, "pERK"), protein_id(ROLE_TARGET, "ERK"))
+
+        session.set_name("a.tif", 1, "p-ERK1/2")
+        session.set_name("a.tif", 2, "total ERK")
+
+        described = session.describe(protein_id(ROLE_TARGET, "p-ERK1/2"))
+        self.assertEqual(described["reference_name"], "total ERK")
+
+    def test_records_say_what_each_row_was_divided_by(self) -> None:
+        session = self._three_proteins()
+
+        records = session.records()
+
+        self.assertEqual(records[0]["Protein"], "pERK")
+        self.assertEqual(records[0]["Divided by"], "Vinculin (row 3)")
+        self.assertEqual(records[-1]["Divided by"], "")
 
 
 if __name__ == "__main__":

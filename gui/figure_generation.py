@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 )
 import numpy as np
 import pandas as pd
+from shiboken6 import isValid
 
 from config.settings import (
     COLOR_ACCENT,
@@ -59,6 +60,8 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from gui import theming
+from core import normalization
+from core.normalization import ERROR_KINDS, ERROR_SD
 from core.quant_session import METRIC_NET, METRIC_RAW
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr
 from gui.localization import MessageBox, translate_widget_tree
@@ -130,6 +133,13 @@ class _GroupHeaderView(QHeaderView):
             self.groupClicked.emit(section - 2)
 
 
+DEFAULT_Y_TITLE = "Relative Protein Level"
+ERROR_KIND_TOOLTIP = (
+    "What the error bars show. SD: the spread of the replicates. "
+    "SEM: SD ÷ √n. 95% CI: SEM × t. A group with one replicate has no error bar."
+)
+
+
 @dataclass
 class FigureStyleConfig:
     """Visual style of the quantification bar graph.
@@ -156,7 +166,7 @@ class FigureStyleConfig:
     x_title_bold: bool = True
     x_title_offset_x: int = 0
     x_title_offset_y: int = 0
-    y_title: str = "Relative Protein Level"
+    y_title: str = DEFAULT_Y_TITLE
     y_title_font_size: int = 17
     y_title_bold: bool = True
     y_title_offset_x: int = 0
@@ -186,6 +196,7 @@ class FigureStyleConfig:
     bar_border_width: float = 3.0
     bar_palette: str = "single"  # key of BAR_PALETTES, or "single"
     show_error: bool = True
+    error_kind: str = ERROR_SD  # sd, sem or ci95 (core.normalization.ERROR_KINDS)
     error_thickness: float = 1.5
     show_scatter: bool = False
     scatter_size: float = 6.0
@@ -725,6 +736,19 @@ class FigureControlDialog(QDialog):
         err_chk.toggled.connect(lambda checked: (setattr(self._cfg, "show_error", bool(checked)), self._emit_changed()))
         form.addRow("", err_chk)
 
+        err_kind_combo = QComboBox()
+        for kind, label in ERROR_KINDS:
+            err_kind_combo.addItem(label, kind)
+        err_kind_combo.setCurrentIndex(max(0, err_kind_combo.findData(self._cfg.error_kind)))
+        err_kind_combo.setToolTip(ERROR_KIND_TOOLTIP)
+        err_kind_combo.currentIndexChanged.connect(
+            lambda _index: (
+                setattr(self._cfg, "error_kind", err_kind_combo.currentData() or ERROR_SD),
+                self._emit_changed(),
+            )
+        )
+        form.addRow("Error Bars", err_kind_combo)
+
         err_thick_spin = _DSpin()
         err_thick_spin.setRange(0.5, 4.0)
         err_thick_spin.setSingleStep(0.1)
@@ -884,6 +908,21 @@ class _PrismBarPlotWidget(QWidget):
         self.setMinimumSize(80, 80)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
+
+    def shown_errors(self) -> list[float]:
+        """Half the height of each group's error bar, for the kind chosen in the style.
+
+        Calculated from the replicate values, so another choice (SD, SEM, 95%
+        CI) redraws at once; 0 for a group with fewer than two values.  A
+        chart built without replicate values keeps the errors it was given.
+        """
+        if not any(self._grouped_values):
+            return list(self._errors)
+        kind = self._style_config.error_kind
+        return [
+            normalization.error_bar([float(v) for v in values], kind) or 0.0
+            for values in self._grouped_values
+        ]
 
     # ------------------------------------------------------------------ scale
     def set_display_scale(self, scale: float) -> None:
@@ -1221,7 +1260,7 @@ class _PrismBarPlotWidget(QWidget):
     def _data_values(self) -> list[float]:
         cfg = self._style_config
         values: list[float] = [0.0]
-        for mean, err in zip(self._means, self._errors):
+        for mean, err in zip(self._means, self.shown_errors()):
             values.append(float(mean))
             if cfg.show_error:
                 values.extend((float(mean) + float(err), float(mean) - float(err)))
@@ -1554,13 +1593,14 @@ class _PrismBarPlotWidget(QWidget):
         scatter_color = QColor(cfg.colors.get("scatter", ink))
 
         # Bars, error bars and replicate points.
+        errors = self.shown_errors()
         self._bar_hit_rects = []
         centers: list[float] = []
         for idx in range(n_groups):
             cx = left + (idx + 0.5) * slot_w
             centers.append(cx)
             mean = float(self._means[idx]) if idx < len(self._means) else 0.0
-            err = float(self._errors[idx]) if idx < len(self._errors) else 0.0
+            err = float(errors[idx]) if idx < len(errors) else 0.0
             bar_top = y_to_px(mean)
             rect = QRectF(cx - bar_w / 2.0, min(bar_top, baseline), bar_w, abs(baseline - bar_top))
             painter.setBrush(QBrush(bar_fill_color(cfg, idx)))
@@ -1834,15 +1874,19 @@ def _format_value(value: float) -> str:
 
 
 class ColumnTableWindow(QMainWindow):
-    """Data table (target, loading control, ratio per replicate) with its chart.
+    """Data table (target, what it is divided by, ratio per replicate) with its chart.
 
     In the workspace the table follows the band boxes on the images
     ("Fill from the images"); untick that to type or paste values by hand.
-    The chart redraws whenever the table changes.
+    The chart redraws whenever the table changes.  With several target
+    proteins the table and the chart show one of them at a time, picked in the
+    chooser beside the title; each protein keeps its own chart titles.
     """
     panelFocusRequested = Signal(str)
     metricChanged = Signal(str)       # METRIC_NET or METRIC_RAW
     groupNamesChanged = Signal()      # a lane / group was renamed
+    proteinChanged = Signal(str)      # another target protein was picked (its id)
+    errorKindChanged = Signal(str)    # sd, sem or ci95
     _ROWS_PER_REPLICATE = 3
 
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
@@ -1878,6 +1922,16 @@ class ColumnTableWindow(QMainWindow):
         self._metric = METRIC_NET
         self._metric_combo: QComboBox | None = None
         self._reset_btn: QPushButton | None = None
+        # Target proteins on offer (id, name) and the one shown.
+        self._proteins: list[tuple[str, str]] = []
+        self._protein_id: str | None = None
+        self._protein_combo: QComboBox | None = None
+        self._target_name = ""
+        self._reference_name = ""
+        self._divided = True          # False: the target is reported without dividing
+        self._titles_by_protein: dict[str, dict[str, str]] = {}
+        self._auto_y_title = DEFAULT_Y_TITLE
+        self._error_combo: QComboBox | None = None
         self._export_sheets_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
@@ -1919,14 +1973,20 @@ class ColumnTableWindow(QMainWindow):
             top_row = rep_index * self._ROWS_PER_REPLICATE
             labels = (
                 (top_row, 0, tr("Replicate {number}", self._language, number=rep_index + 1)),
-                (top_row, 1, tr("Target", self._language)),
-                (top_row + 1, 1, tr("Loading", self._language)),
-                (top_row + 2, 1, tr("Ratio", self._language)),
+                (top_row, 1, self._target_name or tr("Target", self._language)),
+                (top_row + 1, 1, self._reference_label()),
+                (top_row + 2, 1, tr("Ratio" if self._divided else "Relative", self._language)),
             )
             for row, column, text in labels:
                 item = self._table.item(row, column)
                 if item is not None:
                     item.setText(text)
+
+    def _reference_label(self) -> str:
+        """The row label of what the target is divided by."""
+        if not self._divided:
+            return "—"
+        return self._reference_name or tr("Loading", self._language)
 
     def _build_ui(self) -> None:
         central = QWidget(self)
@@ -1947,6 +2007,20 @@ class ColumnTableWindow(QMainWindow):
         title = QLabel("Data table")
         title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {COLOR_TEXT};")
         top_row.addWidget(title)
+        # Which target protein the table and the chart show (only with several).
+        protein_combo = QComboBox()
+        protein_combo.setObjectName("columnTableProteinCombo")
+        protein_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        protein_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        protein_combo.setToolTip(
+            "The target protein shown in the table and the chart. "
+            "Every protein is exported."
+        )
+        protein_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        protein_combo.currentIndexChanged.connect(self._on_protein_combo_changed)
+        top_row.addWidget(protein_combo)
+        self._protein_combo = protein_combo
+        self._fill_protein_combo()
         top_row.addStretch(1)
 
         # Which measured value fills the table and the chart.
@@ -1993,8 +2067,9 @@ class ColumnTableWindow(QMainWindow):
         replicates_spin.valueChanged.connect(self._on_size_spin_changed)
         top_row.addWidget(replicates_spin)
         self._replicates_spin = replicates_spin
-        # One height for the three fields of this line.
+        # One height for the fields of this line.
         metric_combo.setFixedHeight(samples_spin.sizeHint().height())
+        protein_combo.setFixedHeight(samples_spin.sizeHint().height())
 
         self._negative_btn = QPushButton("Choose baseline group")
         self._negative_btn.setObjectName("selectNegativeControlButton")
@@ -2208,14 +2283,36 @@ class ColumnTableWindow(QMainWindow):
         control_name = self._group_names[self._negative_control_group_index] if self._negative_control_group_index is not None else "N/A"
         note = QLabel(
             tr(
-                "Baseline group: {name} (mean target ÷ loading = {value})",
+                "Baseline group: {name} (mean target ÷ loading = {value})"
+                if self._divided else "Baseline group: {name} (mean = {value})",
                 self._language,
                 name=self._display_group_name(control_name),
                 value=f"{baseline_mean:.4g}",
             )
         )
         note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
-        root.addWidget(note)
+        note_row = QHBoxLayout()
+        note_row.setContentsMargins(0, 0, 0, 0)
+        note_row.setSpacing(6)
+        note_row.addWidget(note, 1)
+        # What the error bars show: chosen on the chart, written into every export.
+        error_label = QLabel("Error bars")
+        error_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
+        note_row.addWidget(error_label)
+        error_combo = QComboBox()
+        error_combo.setObjectName("chartErrorBarCombo")
+        for kind, label in ERROR_KINDS:
+            error_combo.addItem(label, kind)
+        error_combo.setCurrentIndex(
+            max(0, error_combo.findData(self._figure_style_config.error_kind))
+        )
+        error_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        error_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        error_combo.setToolTip(ERROR_KIND_TOOLTIP)
+        error_combo.currentIndexChanged.connect(self._on_error_combo_changed)
+        note_row.addWidget(error_combo)
+        self._error_combo = error_combo
+        root.addLayout(note_row)
         scroll = _PreviewScrollArea(panel)
         scroll.setWidgetResizable(False)
         scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2301,6 +2398,124 @@ class ColumnTableWindow(QMainWindow):
                 self._preview_plot.update()
             except RuntimeError:
                 self._preview_plot = None
+        self._sync_error_combo()
+
+    def error_kind(self) -> str:
+        """What the error bars of the chart show: sd, sem or ci95."""
+        return self._figure_style_config.error_kind
+
+    def set_error_kind(self, kind: str) -> None:
+        if kind not in dict(ERROR_KINDS) or kind == self._figure_style_config.error_kind:
+            return
+        self._figure_style_config.error_kind = kind
+        self._on_style_config_changed()
+        self.errorKindChanged.emit(kind)
+
+    def _on_error_combo_changed(self, _index: int) -> None:
+        combo = self._error_combo
+        if combo is not None and isValid(combo):
+            self.set_error_kind(combo.currentData() or ERROR_SD)
+
+    def _sync_error_combo(self) -> None:
+        """The chooser on the chart follows a choice made in the settings window."""
+        combo = self._error_combo
+        if combo is None or not isValid(combo):
+            self._error_combo = None
+            return
+        index = combo.findData(self._figure_style_config.error_kind)
+        if index >= 0 and index != combo.currentIndex():
+            combo.blockSignals(True)
+            combo.setCurrentIndex(index)
+            combo.blockSignals(False)
+
+    # ── Target proteins ───────────────────────────────────────────────────────
+
+    def proteins(self) -> list[tuple[str, str]]:
+        return list(self._proteins)
+
+    def current_protein(self) -> str | None:
+        return self._protein_id
+
+    def set_proteins(self, proteins: list[tuple[str, str]], current: str | None = None) -> str | None:
+        """Offer these target proteins (id, name) and return the one now shown.
+
+        The one shown stays when it is still on offer; else ``current``, else
+        the first.  No signal is sent: the caller fills the table next.
+        """
+        self._proteins = [(str(key), str(name)) for key, name in proteins]
+        keys = [key for key, _name in self._proteins]
+        chosen = self._protein_id if self._protein_id in keys else None
+        if chosen is None:
+            chosen = current if current in keys else (keys[0] if keys else None)
+        self._switch_protein(chosen)
+        self._fill_protein_combo()
+        return self._protein_id
+
+    def select_protein(self, protein: str) -> None:
+        """Show another target protein, as if it had been picked in the chooser."""
+        if protein == self._protein_id or protein not in [key for key, _n in self._proteins]:
+            return
+        self._switch_protein(protein)
+        self._fill_protein_combo()
+        self.proteinChanged.emit(protein)
+
+    def _switch_protein(self, protein: str | None) -> None:
+        """Each protein keeps the chart titles typed for it; the look is shared."""
+        if protein == self._protein_id:
+            return
+        cfg = self._figure_style_config
+        if self._protein_id is not None:
+            self._titles_by_protein[self._protein_id] = {
+                "title": cfg.title, "x_title": cfg.x_title, "y_title": cfg.y_title,
+                "auto_y": self._auto_y_title,
+            }
+        self._protein_id = protein
+        kept = self._titles_by_protein.get(protein or "")
+        if kept is not None:
+            cfg.title, cfg.x_title, cfg.y_title = kept["title"], kept["x_title"], kept["y_title"]
+            self._auto_y_title = kept["auto_y"]
+        elif self._titles_by_protein:
+            # A protein seen for the first time starts without the other one's
+            # titles; the X title (the treatment) is the same for all of them.
+            cfg.title = ""
+            cfg.y_title = DEFAULT_Y_TITLE
+            self._auto_y_title = DEFAULT_Y_TITLE
+        self._figure_style_history.clear()
+        self._figure_style_last_snapshot = _clone_style_config(cfg)
+
+    def _fill_protein_combo(self) -> None:
+        combo = self._protein_combo
+        if combo is None or not isValid(combo):
+            return
+        combo.blockSignals(True)
+        combo.clear()
+        for position, (key, name) in enumerate(self._proteins, start=1):
+            combo.addItem(name or tr("Target {number}", self._language, number=position), key)
+        index = combo.findData(self._protein_id)
+        combo.setCurrentIndex(max(0, index))
+        combo.blockSignals(False)
+        combo.setVisible(len(self._proteins) > 1)
+
+    def _on_protein_combo_changed(self, index: int) -> None:
+        combo = self._protein_combo
+        if combo is None or index < 0:
+            return
+        self.select_protein(str(combo.itemData(index)))
+
+    def _apply_auto_y_title(self) -> None:
+        """Name the protein on the Y axis until the user types a title of their own."""
+        cfg = self._figure_style_config
+        if not self._target_name:
+            wanted = DEFAULT_Y_TITLE
+        elif self._divided and self._reference_name:
+            wanted = f"{self._target_name} / {self._reference_name} (relative)"
+        else:
+            wanted = f"{self._target_name} (relative)"
+        if cfg.y_title == self._auto_y_title and wanted != cfg.y_title:
+            cfg.y_title = wanted
+            self._figure_style_last_snapshot = _clone_style_config(cfg)
+        if cfg.y_title == wanted:
+            self._auto_y_title = wanted
 
     def _on_plot_text_edited(self) -> None:
         """A title was retyped on the chart: resize the page, keep the settings window in step."""
@@ -2498,6 +2713,12 @@ class ColumnTableWindow(QMainWindow):
                 default_type = "Target band" if row_idx == top_row else ("Loading control" if row_idx == bottom_row else "Normalized result")
                 # The table shows short row labels; exports keep the full wording.
                 band_type = tr(default_type, self._language)
+                if row_idx == top_row and self._target_name:
+                    band_type = f"{band_type} ({self._target_name})"
+                elif row_idx == bottom_row and not self._divided:
+                    band_type = tr("Not divided", self._language)
+                elif row_idx == bottom_row and self._reference_name:
+                    band_type = f"{tr('Divided by', self._language)} ({self._reference_name})"
                 row_data: dict[str, str] = {
                     "Replicate": rep_name,
                     "Band Type": band_type,
@@ -2509,32 +2730,110 @@ class ColumnTableWindow(QMainWindow):
                 rows.append(row_data)
         return pd.DataFrame(rows)
 
+    def export_sections(self) -> list[tuple[str, pd.DataFrame, tuple[pd.DataFrame, pd.DataFrame] | None]]:
+        """Per target protein: its name, its data table and its calculations.
+
+        A table typed by hand, or a session with one target protein, is one
+        section.  With several proteins each is shown in turn (the chooser
+        ends where it was), so what is written is what the screen showed.
+        """
+        if not self._auto_fill_checked or len(self._proteins) <= 1:
+            return [(self._target_name, self.table_to_dataframe(), self._build_figure_export_frames())]
+        shown = self._protein_id
+        sections = []
+        for key, name in self._proteins:
+            self.select_protein(key)
+            sections.append(
+                (self._target_name or name, self.table_to_dataframe(), self._build_figure_export_frames())
+            )
+        if shown is not None:
+            self.select_protein(shown)
+        return sections
+
+    @staticmethod
+    def _sheet_name(base: str, protein: str, used: set[str]) -> str:
+        """A workbook sheet name: at most 31 characters, none of []:*?/\\, not used twice."""
+        clean = re.sub(r"[\[\]:*?/\\]", "-", protein).strip()
+        name = f"{base} ({clean})" if clean else base
+        if len(name) > 31:
+            room = max(1, 31 - len(base) - 3)
+            name = f"{base} ({clean[:room]})"[:31]
+        candidate, counter = name, 2
+        while candidate.casefold() in used:
+            tail = f" {counter}"
+            candidate = name[: 31 - len(tail)] + tail
+            counter += 1
+        used.add(candidate.casefold())
+        return candidate
+
     def export_table_xlsx(self, path: Path) -> None:
-        raw_df = self.table_to_dataframe()
-        figure_frames = self._build_figure_export_frames()
+        sections = self.export_sections()
+        several = len(sections) > 1
+        used: set[str] = set()
 
         with pd.ExcelWriter(path, engine="openpyxl") as writer:
-            raw_df.to_excel(writer, sheet_name="Data table", index=False)
-            if figure_frames is None:
-                pd.DataFrame(
-                    [
-                        {
-                            "Status": (
-                                "Figure calculation data is unavailable. "
-                                "Select a valid negative control and ensure Target/Loading values are filled in."
-                            )
-                        }
-                    ]
-                ).to_excel(writer, sheet_name="Figure Calculations", index=False)
-            else:
-                detail_df, summary_df = figure_frames
-                detail_df.to_excel(writer, sheet_name="Figure Calculations", index=False)
-                summary_df.to_excel(writer, sheet_name="Figure Summary", index=False)
+            for position, (protein, raw_df, figure_frames) in enumerate(sections, start=1):
+                # One protein keeps the plain sheet names; several are told apart by name.
+                label = (protein or f"Target {position}") if several else ""
+                raw_df.to_excel(
+                    writer, sheet_name=self._sheet_name("Data table", label, used), index=False
+                )
+                if figure_frames is None:
+                    pd.DataFrame(
+                        [
+                            {
+                                "Status": (
+                                    "Figure calculation data is unavailable. "
+                                    "Select a valid negative control and ensure Target/Loading values are filled in."
+                                )
+                            }
+                        ]
+                    ).to_excel(
+                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
+                        index=False,
+                    )
+                else:
+                    detail_df, summary_df = figure_frames
+                    detail_df.to_excel(
+                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
+                        index=False,
+                    )
+                    summary_df.to_excel(
+                        writer, sheet_name=self._sheet_name("Summary" if several else "Figure Summary", label, used),
+                        index=False,
+                    )
             # Every measured box and how it was measured, so each number in
             # the table can be traced back to its image.
             extra = self._export_sheets_provider() if self._export_sheets_provider else {}
             for sheet_name, frame in extra.items():
                 frame.to_excel(writer, sheet_name=sheet_name, index=False)
+
+    def export_figure_pdfs(self, folder: Path, stem: str = "chart") -> list[Path]:
+        """The chart of every target protein as a vector PDF; the files written.
+
+        One protein gives ``chart.pdf``; several give one file each, named
+        after the protein.
+        """
+        if not self._auto_fill_checked or len(self._proteins) <= 1:
+            path = Path(folder) / f"{stem}.pdf"
+            return [path] if self.export_current_figure_pdf(path) else []
+        shown = self._protein_id
+        written: list[Path] = []
+        names: set[str] = set()
+        for position, (key, name) in enumerate(self._proteins, start=1):
+            self.select_protein(key)
+            safe = re.sub(r"[^\w.+-]+", "_", name, flags=re.UNICODE).strip("_") or f"target_{position}"
+            candidate, counter = safe, 2
+            while candidate.casefold() in names:
+                candidate = f"{safe}_{counter}"
+                counter += 1
+            names.add(candidate.casefold())
+            path = Path(folder) / f"{stem}_{candidate}.pdf"
+            if self.export_current_figure_pdf(path):
+                written.append(path)
+        if shown is not None:
+            self.select_protein(shown)
+        return written
 
     def set_export_sheets_provider(self, provider) -> None:
         """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
@@ -2633,6 +2932,8 @@ class ColumnTableWindow(QMainWindow):
         self._preview_plot_base_size = None
         self._preview_scroll_area = None
         self._figure_style_config = FigureStyleConfig()
+        self._auto_y_title = DEFAULT_Y_TITLE
+        self._error_combo = None
         self._figure_style_history.clear()
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog = None
@@ -2817,77 +3118,82 @@ class ColumnTableWindow(QMainWindow):
         except ValueError:
             return None
 
+    def _table_lines(self) -> tuple[list[list[float | None]], list[list[float | None]]]:
+        """The typed or measured values: per replicate, the target and the reference line."""
+        target: list[list[float | None]] = []
+        reference: list[list[float | None]] = []
+        if self._table is None:
+            return target, reference
+        for rep_index in range(self._replicates):
+            row = rep_index * self._ROWS_PER_REPLICATE
+            target.append([
+                self._parse_float_from_item(self._table.item(row, 2 + group))
+                for group in range(self._samples)
+            ])
+            reference.append([
+                self._parse_float_from_item(self._table.item(row + 1, 2 + group))
+                for group in range(self._samples)
+            ])
+        return target, reference
+
     def _collect_target_loading_ratios(self) -> list[list[float]]:
+        """Per group, target ÷ reference of every replicate that has both values."""
         if self._table is None:
             return []
-        per_group: list[list[float]] = [[] for _ in range(self._samples)]
-        for group_index in range(self._samples):
-            col = 2 + group_index
-            for rep_index in range(self._replicates):
-                target_row = rep_index * self._ROWS_PER_REPLICATE
-                loading_row = target_row + 1
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
-                if target_val is None or loading_val is None:
-                    continue
-                if loading_val == 0:
-                    continue
-                per_group[group_index].append(target_val / loading_val)
-        return per_group
+        target, reference = self._table_lines()
+        ratios = normalization.group_ratios(target, reference, divided=self._divided)
+        return ratios + [[] for _ in range(self._samples - len(ratios))]
 
     def _populate_normalized_result_rows(self, baseline_mean: float) -> None:
-        """Write each replicate's (Target/Loading)/baseline value into the table."""
+        """Write each replicate's (target ÷ reference) ÷ baseline value into the table."""
         if self._table is None or baseline_mean == 0:
             return
+        target, reference = self._table_lines()
         for rep_index in range(self._replicates):
-            target_row = rep_index * self._ROWS_PER_REPLICATE
-            loading_row = target_row + 1
-            normalized_row = target_row + 2
+            normalized_row = rep_index * self._ROWS_PER_REPLICATE + 2
             for group_index in range(self._samples):
                 col = 2 + group_index
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
                 result_item = self._table.item(normalized_row, col)
                 if result_item is None:
                     result_item = QTableWidgetItem("")
                     result_item.setFlags(result_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     result_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     self._table.setItem(normalized_row, col, result_item)
-                if target_val is None or loading_val is None or loading_val == 0:
-                    result_item.setText("")
-                else:
-                    normalized = (target_val / loading_val) / baseline_mean
-                    result_item.setText(f"{normalized:.6g}")
+                value = normalization.ratio(
+                    target[rep_index][group_index], reference[rep_index][group_index],
+                    divided=self._divided,
+                )
+                result_item.setText("" if value is None else f"{value / baseline_mean:.6g}")
 
     def _build_figure_export_frames(self) -> tuple[pd.DataFrame, pd.DataFrame] | None:
         if self._table is None or self._negative_control_group_index is None:
             return None
 
-        detail_rows: list[dict[str, float | int | str]] = []
+        detail_rows: list[dict[str, float | int | str | None]] = []
         ratios_by_group: list[list[float]] = [[] for _ in range(self._samples)]
+        target, reference = self._table_lines()
 
         for group_index in range(self._samples):
             group_name = self._group_names[group_index]
-            col = 2 + group_index
             for rep_index in range(self._replicates):
-                target_row = rep_index * self._ROWS_PER_REPLICATE
-                loading_row = target_row + 1
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
-                if target_val is None or loading_val is None or loading_val == 0:
+                target_val = target[rep_index][group_index]
+                loading_val = reference[rep_index][group_index]
+                ratio = normalization.ratio(target_val, loading_val, divided=self._divided)
+                if ratio is None:
                     continue
-
-                ratio = float(target_val / loading_val)
                 ratios_by_group[group_index].append(ratio)
-                detail_rows.append(
-                    {
-                        "Group": group_name,
-                        "Replicate": rep_index + 1,
-                        "Target Band Intensity": target_val,
-                        "Loading Control Intensity": loading_val,
-                        "Target/Loading Ratio": ratio,
-                    }
-                )
+                row: dict[str, float | int | str | None] = {}
+                if self._target_name:
+                    row["Protein"] = self._target_name
+                    row["Divided by"] = self._reference_name if self._divided else "Nothing"
+                row.update({
+                    "Group": group_name,
+                    "Replicate": rep_index + 1,
+                    "Target Band Intensity": target_val,
+                    "Loading Control Intensity": loading_val if self._divided else None,
+                    "Target/Loading Ratio": ratio,
+                })
+                detail_rows.append(row)
 
         if not detail_rows:
             return None
@@ -2906,26 +3212,25 @@ class ColumnTableWindow(QMainWindow):
         detail_df["Baseline Mean (Target/Loading)"] = baseline_mean
         detail_df["Normalized Value"] = detail_df["Target/Loading Ratio"] / baseline_mean
 
-        summary_rows: list[dict[str, float | int | str]] = []
+        shown = normalization.error_label(self._figure_style_config.error_kind)
+        summary_rows: list[dict[str, float | int | str | None]] = []
         for group_index, group_name in enumerate(self._group_names):
-            group_mask = detail_df["Group"] == group_name
-            group_values = detail_df.loc[group_mask, "Normalized Value"].astype(float).to_numpy()
-            if len(group_values) == 0:
-                normalized_mean = 0.0
-                normalized_sd = 0.0
-            else:
-                normalized_mean = float(np.mean(group_values))
-                normalized_sd = float(np.std(group_values, ddof=1)) if len(group_values) > 1 else 0.0
-            summary_rows.append(
-                {
-                    "Group": group_name,
-                    "Normalized Mean": normalized_mean,
-                    "Normalized SD": normalized_sd,
-                    "Valid Replicates": int(len(group_values)),
-                    "Negative Control Group": control_group_name,
-                    "Baseline Mean (Target/Loading)": baseline_mean,
-                }
-            )
+            values = [value / baseline_mean for value in ratios_by_group[group_index]]
+            stats = normalization.summary(values)
+            row = {"Protein": self._target_name} if self._target_name else {}
+            row.update({
+                "Group": group_name,
+                "Normalized Mean": stats["mean"] if stats["mean"] is not None else 0.0,
+                # Empty with one replicate: a spread cannot be calculated from one value.
+                "Normalized SD": stats["sd"],
+                "Normalized SEM": stats["sem"],
+                "95% CI half-width": stats["ci95"],
+                "Valid Replicates": int(stats["n"] or 0),
+                "Error bars on the chart": shown,
+                "Negative Control Group": control_group_name,
+                "Baseline Mean (Target/Loading)": baseline_mean,
+            })
+            summary_rows.append(row)
 
         summary_df = pd.DataFrame(summary_rows)
         return detail_df, summary_df
@@ -2966,14 +3271,21 @@ class ColumnTableWindow(QMainWindow):
         """Lane / group names as typed in the table header (left to right)."""
         return list(self._group_names)
 
-    def set_measured_rows(self, measured: dict) -> None:
+    def set_measured_rows(self, measured: dict, names: dict | None = None) -> None:
         """Show the measured band rows: one column per lane, one block per replicate.
 
-        ``measured`` is ``QuantSession.table()``.  The table takes the size of
-        the data, every data cell is rewritten, and the chart is redrawn.
+        ``measured`` is ``QuantSession.table()`` and ``names`` its
+        ``describe()``: the protein, what it is divided by, and whether it is
+        divided at all.  The table takes the size of the data, every data
+        cell is rewritten, and the chart is redrawn.
         """
         if self._table is None:
             return
+        names = names or {}
+        self._target_name = str(names.get("name") or "")
+        self._reference_name = str(names.get("reference_name") or "")
+        self._divided = not names.get("unnormalized", False)
+        self._apply_auto_y_title()
         lanes = int(measured.get("lanes") or 0)
         replicates = int(measured.get("replicates") or 0)
         if lanes and replicates:
@@ -2992,6 +3304,7 @@ class ColumnTableWindow(QMainWindow):
                             item.setText("" if value is None else _format_value(value))
         finally:
             self._suppress_item_changed = False
+        self._refresh_table_language()
         if not self.auto_generate_figure():
             self._clear_chart()
 
@@ -3069,9 +3382,11 @@ class ColumnTableWindow(QMainWindow):
         names = list(self._group_names)
         negative = self._negative_control_group_index
         style = _clone_style_config(self._figure_style_config)
+        auto_y_title = self._auto_y_title
 
         self._reset_to_column_table(samples, replicates)
         _copy_style_config_into(self._figure_style_config, style)
+        self._auto_y_title = auto_y_title
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
 
         for index, name in enumerate(names[: self._samples]):
@@ -3144,9 +3459,10 @@ class ColumnTableWindow(QMainWindow):
                 means.append(0.0)
                 errors.append(0.0)
                 continue
-            arr = np.array(values, dtype=np.float64)
-            means.append(float(np.mean(arr)))
-            errors.append(float(np.std(arr, ddof=1)) if len(values) > 1 else 0.0)
+            means.append(float(np.mean(np.array(values, dtype=np.float64))))
+            errors.append(
+                normalization.error_bar(values, self._figure_style_config.error_kind) or 0.0
+            )
 
         preview = self._build_figure_preview_widget(
             grouped_values=normalized_by_group,

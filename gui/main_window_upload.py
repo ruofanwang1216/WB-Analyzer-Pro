@@ -130,6 +130,19 @@ class UploadMixin:
             3000,
         )
 
+    def _source_file_for(self, image_path: str | Path) -> Path:
+        """The file the user imported for an open image.
+
+        An Image Lab document is opened through a converted copy; everything
+        shown or written about the image names the document itself.
+        """
+        opened = Path(image_path).expanduser().resolve()
+        for entry in self._converted_documents.values():
+            for tiff in entry.get("tiffs", []):
+                if Path(tiff).expanduser().resolve() == opened:
+                    return Path(entry["source"])
+        return Path(image_path)
+
     def _load_converted_tiff_into_viewer(
         self,
         image_path: Path,
@@ -163,7 +176,9 @@ class UploadMixin:
                 self._save_active_slot_state()
 
             self._image_panels[target_slot].canvas.load_image(normalized_path)
-            self._image_panels[target_slot].set_filename(Path(normalized_path).name)
+            self._image_panels[target_slot].set_filename(
+                self._source_file_for(normalized_path).name
+            )
             self._slot_states[target_slot]["path"] = normalized_path
             self._slot_states[target_slot]["auto_detections"] = []
             self._slot_states[target_slot]["quant"] = None
@@ -197,7 +212,7 @@ class UploadMixin:
         # An open Image Transform window now has a histogram to show.
         self._sync_image_transform_dialog()
         self._status_bar.showMessage(
-            tr("Loaded: {name}", self._language, name=Path(image_path).name)
+            tr("Loaded: {name}", self._language, name=self._source_file_for(image_path).name)
         )
         # Nothing is detected on import: the user picks the blot and asks for it.
         self._quant_show_open_slots()

@@ -551,7 +551,9 @@ class QuantifyFlowTests(FlowCase):
     def _band_numbers(window) -> list[str]:
         """The "#N" of every box line in the Band rows table, top to bottom."""
         table = window.results_panel._rows_table
-        return [table.item(line, 4).text() for line in range(table.rowCount())]
+        headers = [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
+        band = headers.index("Band")
+        return [table.item(line, band).text() for line in range(table.rowCount())]
 
     def test_band_rows_list_names_the_boxes_of_each_row(self) -> None:
         window = self._open(self._two_row_blot())

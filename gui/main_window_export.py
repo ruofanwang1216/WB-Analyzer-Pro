@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, VERSION
+from core.normalization import ERROR_SD, error_label
 from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import tr
@@ -48,6 +49,16 @@ def _file_sha256(path: str) -> str | None:
         return digest.hexdigest()
     except OSError:
         return None
+
+
+def _pixels_sha256(pixels: np.ndarray | None) -> str | None:
+    """A fingerprint of the pixel values that were measured, whatever file held them."""
+    if pixels is None:
+        return None
+    data = np.ascontiguousarray(pixels)
+    digest = hashlib.sha256(f"{data.dtype.str}:{data.shape}:".encode("ascii"))
+    digest.update(data.tobytes())
+    return digest.hexdigest()
 
 
 def _gray_qimage(pixels: np.ndarray) -> QImage:
@@ -114,21 +125,37 @@ class ExportMixin:
             canvas = self._image_panels[index].canvas
             tone = canvas.get_image_transform_params()
             geometry = canvas.get_geometry_transform()
+            source = self._source_file_for(state["path"])
             images.append({
-                "name": Path(state["path"]).name,
+                # The file the user imported; "path" is what was opened from it
+                # (for an Image Lab document, its converted copy).
+                "name": source.name,
+                "source": str(source),
                 "path": state["path"],
+                "pixels_sha256": _pixels_sha256(canvas.raw_pixels_for_estimation()),
                 "low": tone.low, "high": tone.high, "gamma": tone.gamma, "inverted": tone.inverted,
                 "rotation": geometry.rotation, "flip_x": geometry.flip_x, "flip_y": geometry.flip_y,
             })
-        data = session.table()
+        proteins = []
+        for protein in session.proteins(ROLE_TARGET):
+            described = session.describe(protein.id)
+            proteins.append({
+                "id": protein.id,
+                "name": protein.name,
+                "divided_by": described["reference_name"],
+                "divided": described["reference"] is not None,
+                "replicates": len(protein.rows),
+            })
         return {
             "software": f"{APP_NAME} {VERSION}",
             "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "metric": session.metric,
             "targets": names(ROLE_TARGET),
             "loadings": names(ROLE_LOADING),
+            "proteins": proteins,
+            "error_bars": table.error_kind() if table is not None else ERROR_SD,
             "has_loading": any(row.role == ROLE_LOADING for row in rows),
-            "replicates": int(data.get("replicates") or 0),
+            "replicates": max((entry["replicates"] for entry in proteins), default=0),
             "lane_names": self.lane_names(),
             "baseline": table.baseline_group_name() if table is not None else "",
             "equal_boxes": equal_boxes,
@@ -140,12 +167,18 @@ class ExportMixin:
         """Everything needed to trace a number back to its box, as plain data."""
         session = self._quant_session
         by_image: dict[str, list[dict]] = {}
+        name_of = {image["path"]: image["name"] for image in info["images"]}
         for row in session.rows():
             by_image.setdefault(row.image_key, []).append({
                 "row": row.row_number,
                 "role": row.role,
                 "replicate": row.replicate,
                 "protein": row.name,
+                "divided_by": (
+                    {"file": name_of.get(row.divided_by[0], row.divided_by[0]),
+                     "row": row.divided_by[1]}
+                    if row.divided_by else None
+                ),
                 "boxes": [
                     {
                         "lane": int(m.get("lane", position)),
@@ -163,8 +196,15 @@ class ExportMixin:
         images = [
             {
                 "file": image["name"],
-                "path": image["path"],
-                "sha256": _file_sha256(image["path"]),
+                "path": image["source"],
+                "sha256": _file_sha256(image["source"]),
+                # The values that were measured: the same for the same data,
+                # whichever file or folder they are read from.
+                "pixels_sha256": image["pixels_sha256"],
+                **(
+                    {"read_through": "a converted copy holding the unchanged pixel values"}
+                    if image["source"] != image["path"] else {}
+                ),
                 "display": {
                     "low": image["low"], "high": image["high"],
                     "gamma": image["gamma"], "inverted": image["inverted"],
@@ -186,11 +226,21 @@ class ExportMixin:
             "box_coordinates": "pixels of the image as shown (after rotation or flip)",
             "lane_names": info["lane_names"],
             "baseline": info["baseline"],
+            "error_bars": error_label(info["error_bars"]),
+            "proteins": [
+                {
+                    "name": entry["name"],
+                    "divided_by": entry["divided_by"] if entry["divided"] else None,
+                    "replicates": entry["replicates"],
+                    "data_table": session.table(entry["id"]),
+                }
+                for entry in info["proteins"]
+            ],
             "data_table": session.table(),
             "images": images,
             "figure_crops": [
                 {
-                    "file": Path(crop["image_path"]).name,
+                    "file": name_of.get(crop["image_path"], Path(crop["image_path"]).name),
                     "label": crop["label"],
                     "x": crop["box"][0], "y": crop["box"][1],
                     "width": crop["box"][2], "height": crop["box"][3],
@@ -373,9 +423,10 @@ class ExportMixin:
             attempt(RESULTS_FILE, write_results)
 
             def write_chart() -> None:
-                if table.export_current_figure_pdf(folder / CHART_FILE):
-                    written.append((CHART_FILE, "bar chart (vector)"))
-                else:
+                charts = table.export_figure_pdfs(folder, Path(CHART_FILE).stem)
+                for chart in charts:
+                    written.append((chart.name, "bar chart (vector)"))
+                if not charts:
                     skipped.append(tr(
                         "Chart: there is no chart yet (it needs target and loading values).", language
                     ))

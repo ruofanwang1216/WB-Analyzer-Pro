@@ -4,9 +4,11 @@ from __future__ import annotations
 import unittest
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QComboBox
+from PySide6.QtWidgets import QApplication, QComboBox, QLineEdit
 
-from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession
+from core.quant_session import (
+    REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession, protein_id,
+)
 from gui.results_panel import ResultsPanel
 from utils.i18n import LANG_ZH_CN
 
@@ -45,6 +47,9 @@ class ResultsPanelTests(unittest.TestCase):
         table = self.panel._rows_table
         return [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
 
+    def _column(self, title: str) -> int:
+        return self._headers().index(title)
+
     def test_empty_panel_explains_what_will_happen(self) -> None:
         self.assertEqual(self.panel.row_count(), 0)
         self.assertFalse(self.panel._empty_label.isHidden())
@@ -58,21 +63,25 @@ class ResultsPanelTests(unittest.TestCase):
         # One line per box; the name, role and replicate run down beside them.
         self.assertEqual(table.rowCount(), 6)
         self.assertEqual([self.panel.first_line(0), self.panel.first_line(1)], [0, 3])
-        self.assertEqual((table.rowSpan(0, 1), table.rowSpan(3, 2), table.rowSpan(3, 3)), (3, 3, 3))
+        role, replicate = self._column("Role"), self._column("Replicate")
+        self.assertEqual(
+            (table.rowSpan(0, 1), table.rowSpan(3, role), table.rowSpan(3, replicate)), (3, 3, 3)
+        )
         # The name is short: the row number, nothing else.
         self.assertEqual([self.panel.row_label(0), self.panel.row_label(1)], ["Row 1", "Row 2"])
         self.assertIn("blot.tif", table.item(0, 1).toolTip())
         self.assertEqual([self._role(0), self._role(1)], [ROLE_TARGET, ROLE_LOADING])
-        self.assertEqual([table.item(0, 3).text(), table.item(3, 3).text()], ["1", "1"])
+        self.assertEqual(
+            [table.item(0, replicate).text(), table.item(3, replicate).text()], ["1", "1"]
+        )
         self.assertTrue(self.panel._empty_label.isHidden())
 
-    def test_the_list_has_no_protein_and_no_check_column_and_no_details_button(self) -> None:
+    def test_the_list_has_no_check_column_and_no_details_button(self) -> None:
         self.panel.show_session(self.session)
 
         headers = self._headers()
 
-        self.assertEqual(headers[1:4], ["Band row", "Role", "Replicate"])
-        self.assertNotIn("Protein", headers)
+        self.assertEqual(headers[1:6], ["Band row", "Protein", "Role", "Divide by", "Replicate"])
         self.assertNotIn("Check", headers)
         self.assertFalse(hasattr(self.panel, "_details_btn"))
         self.assertFalse(any(
@@ -80,12 +89,84 @@ class ResultsPanelTests(unittest.TestCase):
             for column in range(1, len(headers)) if self.panel._rows_table.item(0, column)
         ))
 
+    def test_each_row_has_a_field_for_the_name_of_its_protein(self) -> None:
+        self.panel.show_session(self.session)
+        seen: list[tuple[str, int, str]] = []
+
+        def named(image: str, row: int, name: str) -> None:
+            # What the window does with it: keep the name, show the rows again.
+            seen.append((image, row, name))
+            self.session.set_name(image, row, name)
+            self.panel.show_session(self.session)
+
+        self.panel.nameChanged.connect(named)
+
+        edit = self.panel.name_edit(0)
+        self.assertIsInstance(edit, QLineEdit)
+        self.assertEqual((edit.text(), edit.placeholderText()), ("", "name"))
+        edit.setText("  pERK ")
+        edit.editingFinished.emit()
+
+        self.assertEqual(seen, [("/data/blot.tif", 1, "pERK")])
+        self.assertEqual(self.panel.name_edit(0).text(), "pERK")
+        # Leaving the field without a change says nothing.
+        self.panel.name_edit(0).editingFinished.emit()
+        self.assertEqual(len(seen), 1)
+
+    def test_divide_by_is_asked_only_when_there_is_more_than_one_answer(self) -> None:
+        self.panel.show_session(self.session)
+        table = self.panel._rows_table
+        column = self._column("Divide by")
+        # One target and one loading control: nothing to choose.
+        self.assertTrue(table.isColumnHidden(column))
+        self.assertIsNone(self.panel.reference_combo(0))
+
+        session = QuantSession()
+        session.set_image_rows(
+            "/data/blot.tif", "blot.tif", [_row([10, 20, 30]), _row([8, 8, 8]), _row([5, 5, 5])]
+        )
+        session.set_role("/data/blot.tif", 2, ROLE_TARGET)
+        session.set_role("/data/blot.tif", 3, ROLE_LOADING)
+        for number, name in enumerate(["pERK", "ERK", "Vinculin"], start=1):
+            session.set_name("/data/blot.tif", number, name)
+        self.panel.show_session(session)
+
+        self.assertFalse(table.isColumnHidden(column))
+        combo = self.panel.reference_combo(0)
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Vinculin", "ERK", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "Vinculin")
+        self.assertIsNone(self.panel.reference_combo(2))   # a loading control is not divided
+        seen: list[tuple[str, str]] = []
+        self.panel.referenceChanged.connect(lambda *args: seen.append(args))
+        combo.setCurrentIndex(1)
+        combo.setCurrentIndex(2)
+        self.assertEqual(seen, [
+            (protein_id(ROLE_TARGET, "pERK"), protein_id(ROLE_TARGET, "ERK")),
+            (protein_id(ROLE_TARGET, "pERK"), REFERENCE_NONE),
+        ])
+
+    def test_a_target_with_nothing_to_divide_it_by_is_explained(self) -> None:
+        session = QuantSession()
+        session.set_image_rows(
+            "/data/blot.tif", "blot.tif", [_row([10, 20, 30]), _row([8, 8, 8]), _row([5, 5, 5])]
+        )
+        session.set_role("/data/blot.tif", 2, ROLE_TARGET)
+        session.set_role("/data/blot.tif", 3, ROLE_LOADING)
+
+        self.panel.show_session(session)
+
+        self.assertIn("blot.tif row 2: nothing to divide this target by",
+                      self.panel._warning_label.text())
+
     def test_every_box_shows_what_was_measured_in_it_beside_its_row(self) -> None:
         self.panel.show_session(self.session)
 
         table = self.panel._rows_table
         headers = self._headers()
-        self.assertEqual(headers[4:], [
+        first = headers.index("Band")
+        self.assertEqual(headers[first:], [
             "Band", "Area (px)", "Mean", "Min", "Max",
             "Raw volume", "Background", "Net volume", "Saturated pixels",
         ])
@@ -93,7 +174,7 @@ class ResultsPanelTests(unittest.TestCase):
         self.assertFalse(table.isHidden())
         values = {
             title: [table.item(line, headers.index(title)).text() for line in range(6)]
-            for title in headers[4:]
+            for title in headers[first:]
         }
         self.assertEqual(values["Band"], ["1", "2", "3", "1", "2", "3"])
         self.assertEqual(values["Net volume"], ["10", "20", "30", "5", "5", "5"])
@@ -119,7 +200,7 @@ class ResultsPanelTests(unittest.TestCase):
         self.panel.show_session(self._numbered_session())
 
         table = self.panel._rows_table
-        self.assertEqual([table.item(line, 4).text() for line in range(18)],
+        self.assertEqual([table.item(line, self._column("Band")).text() for line in range(18)],
                          [f"#{number}" for number in range(1, 19)])
         self.assertEqual([self.panel.row_label(0), self.panel.row_label(1)], ["Row 1", "Row 2"])
         self.assertIn("#10–#18", table.item(9, 1).toolTip())
@@ -153,7 +234,8 @@ class ResultsPanelTests(unittest.TestCase):
         self.assertGreater(table.horizontalScrollBar().maximum(), 0)
         metrics = table.fontMetrics()
         for column, title in enumerate(self._headers()):
-            self.assertGreaterEqual(table.columnWidth(column), metrics.horizontalAdvance(title))
+            if not table.isColumnHidden(column):
+                self.assertGreaterEqual(table.columnWidth(column), metrics.horizontalAdvance(title))
 
     def test_saturated_boxes_are_marked_on_their_line_and_explained_below(self) -> None:
         self.panel.show_session(self.session)

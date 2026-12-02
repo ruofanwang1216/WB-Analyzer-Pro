@@ -1183,6 +1183,7 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         # The table follows the band boxes; its value choice and its export
         # come back to the measurements kept here.
         table_window.metricChanged.connect(self._on_quant_metric_changed)
+        table_window.proteinChanged.connect(lambda _protein: self._refresh_quant_results())
         table_window.set_export_sheets_provider(self._quant_export_sheets)
         self._embedded_column_table = table_window
         table_window.set_language(self._language)
@@ -1935,6 +1936,8 @@ class MainWindow(QuantifyMixin, ExportMixin, ImageOperationsMixin, UploadMixin, 
         self.param_panel.auto_lane_detect_requested.connect(self._run_quant_auto_lane_detect)
         self.param_panel.clear_boxes_requested.connect(self._clear_quant_boxes)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
+        self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
+        self.results_panel.referenceChanged.connect(self._on_quant_reference_changed)
         self.results_panel.rowDeleteRequested.connect(self._on_quant_row_delete_requested)
 
     # ── Boxes on the images ────────────────────────────────────────────────────

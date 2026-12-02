@@ -1,10 +1,12 @@
 """Band rows panel: what each measured row of bands is, with its numbers.
 
-One table.  Every band row on the open images has its role (target, loading
-control or ignore), which decides where the row goes in the data table, and
-its replicate; the cross in front of it removes the row and its boxes.  Beside
-that stands one line per box with everything that was measured in it.  The
-table scrolls sideways when the panel is narrower than its columns.
+One table.  Every band row on the open images has the name of its protein,
+typed here once and used by the chart, the figure and the exports; its role
+(target, loading control or ignore); what a target is divided by, shown as
+soon as there is more than one answer; and its replicate.  The cross in front
+of a row removes the row and its boxes.  Beside that stands one line per box
+with everything that was measured in it.  The table scrolls sideways when the
+panel is narrower than its columns.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ import pandas as pd
 from PySide6.QtCore import QSize, Qt, Signal
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
-    QComboBox, QHeaderView, QLabel, QStyledItemDelegate,
+    QComboBox, QHeaderView, QLabel, QLineEdit, QStyledItemDelegate,
     QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
 
@@ -28,7 +30,7 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from core.quant_session import (
-    QuantSession, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET,
+    QuantSession, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET,
 )
 from gui import theming
 from gui.icons import _remove_circle_icon
@@ -41,9 +43,11 @@ _ROLE_LABELS = (
 )
 _DELETE_COLUMN = 0
 _ROW_COLUMN = 1
-_ROLE_COLUMN = 2
-_REPLICATE_COLUMN = 3
-_BAND_COLUMN = 4
+_PROTEIN_COLUMN = 2
+_ROLE_COLUMN = 3
+_REFERENCE_COLUMN = 4
+_REPLICATE_COLUMN = 5
+_BAND_COLUMN = 6
 # What was measured in each box: column title, and its key in a measurement.
 _VALUE_COLUMNS = (
     ("Area (px)", "Area"),
@@ -56,7 +60,10 @@ _VALUE_COLUMNS = (
     ("Saturated pixels", "Saturated"),
 )
 _FIRST_VALUE_COLUMN = _BAND_COLUMN + 1
-_HEADERS = ["", "Band row", "Role", "Replicate", "Band"] + [title for title, _key in _VALUE_COLUMNS]
+_HEADERS = (
+    ["", "Band row", "Protein", "Role", "Divide by", "Replicate", "Band"]
+    + [title for title, _key in _VALUE_COLUMNS]
+)
 _LINE_HEIGHT = 24
 _WARNING_COLOR = "#B4532A"
 
@@ -72,6 +79,8 @@ class ResultsPanel(QWidget):
     """The measured band rows: their roles, and every value measured in their boxes."""
 
     roleChanged = Signal(str, int, str)   # image key, row number, role
+    nameChanged = Signal(str, int, str)   # image key, row number, protein name
+    referenceChanged = Signal(str, str)   # target protein id, protein id or REFERENCE_NONE
     rowDeleteRequested = Signal(str, int)  # image key, row number
 
     def __init__(self, parent=None) -> None:
@@ -79,6 +88,7 @@ class ResultsPanel(QWidget):
         self._language = LANG_EN
         self._records: list[dict[str, Any]] = []
         self._row_keys: list[tuple[str, int]] = []
+        self._row_proteins: list[str] = []    # per band row: the id of its protein
         self._first_lines: list[int] = []     # per band row: its first line in the table
         self._holders: list[QWidget] = []     # the cell widgets now in the table
         self._warnings: list[tuple[str, dict[str, Any]]] = []
@@ -132,6 +142,14 @@ class ResultsPanel(QWidget):
                 font-size: 12px;
                 color: {COLOR_TEXT};
             }}
+            QLineEdit#row_protein_edit {{
+                background-color: {COLOR_SURFACE};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 6px;
+                padding: 2px 6px;
+                font-size: 12px;
+                color: {COLOR_TEXT};
+            }}
             QToolButton#row_delete_btn {{
                 background: transparent;
                 border: none;
@@ -172,7 +190,10 @@ class ResultsPanel(QWidget):
         )
         # Before the widths: a column cannot be set narrower than this minimum.
         header.setMinimumSectionSize(20)
-        for column, width in ((_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_ROLE_COLUMN, 106)):
+        for column, width in (
+            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 112),
+            (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
+        ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self._rows_table.setColumnWidth(column, width)
         self._rows_table.setVisible(False)
@@ -221,8 +242,19 @@ class ResultsPanel(QWidget):
         self._records = session.records()
         self._warnings = session.warnings()
         self._row_keys = [row.key for row in rows]
+        self._row_proteins = [row.protein for row in rows]
         self._first_lines = []
         several_images = len({row.image_key for row in rows}) > 1
+        # "Divide by" is a question only when there is more than one answer.
+        proteins = session.proteins()
+        choosing = (
+            sum(protein.role == ROLE_TARGET for protein in proteins) > 1
+            or sum(protein.role == ROLE_LOADING for protein in proteins) > 1
+        )
+        name_tip = tr(
+            "The protein in this row. Rows with the same name are replicates of one protein.",
+            self._language,
+        )
         table = self._rows_table
         self._updating = True
         try:
@@ -269,6 +301,17 @@ class ResultsPanel(QWidget):
                 self._set_text(first, _ROW_COLUMN, label, top=True).setToolTip(tip)
                 label_width = max(label_width, table.fontMetrics().horizontalAdvance(label))
 
+                edit = QLineEdit(row.name)
+                edit.setObjectName("row_protein_edit")
+                edit.setPlaceholderText(tr("name", self._language))
+                edit.setToolTip(name_tip)
+                edit.setAccessibleName(tr("Protein", self._language))
+                edit.setFixedWidth(104)
+                # A bound method, for the same reason as the role combo below.
+                edit.editingFinished.connect(self._on_name_typed)
+                table.setCellWidget(first, _PROTEIN_COLUMN, self._at_the_top(edit, margin=2))
+                self._holders.append(table.cellWidget(first, _PROTEIN_COLUMN))
+
                 combo = QComboBox()
                 for role, role_label in _ROLE_LABELS:
                     combo.addItem(tr(role_label, self._language), role)
@@ -278,12 +321,30 @@ class ResultsPanel(QWidget):
                 combo.currentIndexChanged.connect(self._on_role_picked)
                 table.setCellWidget(first, _ROLE_COLUMN, self._at_the_top(combo, margin=2))
                 self._holders.append(table.cellWidget(first, _ROLE_COLUMN))
+
+                self._set_text(first, _REFERENCE_COLUMN, "")
+                if choosing and row.role == ROLE_TARGET:
+                    reference = QComboBox()
+                    for other in session.reference_choices(row.protein):
+                        reference.addItem(self._protein_label(other.role, other.name), other.id)
+                    reference.addItem(tr("Nothing", self._language), REFERENCE_NONE)
+                    current = session.reference(row.protein) or REFERENCE_NONE
+                    reference.setCurrentIndex(max(0, reference.findData(current)))
+                    reference.setToolTip(tr(
+                        "What this protein is divided by in the data table and the chart.",
+                        self._language,
+                    ))
+                    reference.currentIndexChanged.connect(self._on_reference_picked)
+                    table.setCellWidget(
+                        first, _REFERENCE_COLUMN, self._at_the_top(reference, margin=2)
+                    )
+                    self._holders.append(table.cellWidget(first, _REFERENCE_COLUMN))
                 self._set_text(
                     first, _REPLICATE_COLUMN,
                     "" if row.replicate is None else str(row.replicate), centre=True, top=True,
                 )
                 if lines > 1:
-                    for column in (_DELETE_COLUMN, _ROW_COLUMN, _ROLE_COLUMN, _REPLICATE_COLUMN):
+                    for column in range(_DELETE_COLUMN, _BAND_COLUMN):
                         table.setSpan(first, column, lines, 1)
 
                 # One line per box, with everything measured in it.
@@ -315,6 +376,7 @@ class ResultsPanel(QWidget):
             table.setColumnWidth(_ROW_COLUMN, max(
                 header.sectionSizeHint(_ROW_COLUMN), label_width + 24,
             ))
+            table.setColumnHidden(_REFERENCE_COLUMN, not choosing)
         finally:
             self._updating = False
         has_rows = bool(rows)
@@ -334,6 +396,26 @@ class ResultsPanel(QWidget):
         return len(self._row_keys)
 
     # ── Internals ──────────────────────────────────────────────────────────────
+
+    def _protein_label(self, role: str, name: str) -> str:
+        """A protein as it is offered under "Divide by": its name, or what it is."""
+        if name:
+            return name
+        return tr("Loading control" if role == ROLE_LOADING else "Target", self._language)
+
+    def name_edit(self, row_index: int) -> QLineEdit | None:
+        """The protein name field of the band row at ``row_index`` in the list."""
+        if not 0 <= row_index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _PROTEIN_COLUMN)
+        return holder.findChild(QLineEdit) if holder is not None else None
+
+    def reference_combo(self, row_index: int) -> QComboBox | None:
+        """The "Divide by" chooser of the band row at ``row_index`` (None when it has none)."""
+        if not 0 <= row_index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _REFERENCE_COLUMN)
+        return holder.findChild(QComboBox) if holder is not None else None
 
     def role_combo(self, row_index: int) -> QComboBox | None:
         """The role chooser of the band row at ``row_index`` in the list."""
@@ -398,8 +480,15 @@ class ResultsPanel(QWidget):
             )
             for code, details in self._warnings if code == "saturated"
         ]
-        mismatched = [
-            str(details["replicate"]) for code, details in self._warnings if code == "lane_mismatch"
+        def replicate(details: dict[str, Any]) -> str:
+            protein = details.get("protein")
+            return f"{protein} {details['replicate']}" if protein else str(details["replicate"])
+
+        mismatched = [replicate(d) for code, d in self._warnings if code == "lane_mismatch"]
+        apart = [replicate(d) for code, d in self._warnings if code == "separate_images"]
+        alone = [
+            tr("{image} row {row}", self._language, image=d["image"], row=d["row"])
+            for code, d in self._warnings if code == "no_partner"
         ]
         lines: list[str] = []
         if saturated:
@@ -413,6 +502,19 @@ class ResultsPanel(QWidget):
                 "Replicate {replicates}: the target row and its loading control have "
                 "different numbers of lanes.",
                 self._language, replicates=", ".join(mismatched),
+            ))
+        if alone:
+            lines.append(tr(
+                "{where}: nothing to divide this target by. If it is another protein, "
+                "type the protein names; a target without a loading control can be set "
+                "to Divide by: Nothing.",
+                self._language, where="; ".join(alone),
+            ))
+        if apart:
+            lines.append(tr(
+                "Replicate {replicates}: the target and what it is divided by are on "
+                "different images. A loading control should come from the same membrane.",
+                self._language, replicates=", ".join(apart),
             ))
         self._warning_label.setText("\n".join(lines))
         self._warning_label.setVisible(bool(lines))
@@ -431,6 +533,27 @@ class ResultsPanel(QWidget):
         for index, key in enumerate(self._row_keys):
             if self._delete_button(index) is button:
                 self.rowDeleteRequested.emit(key[0], key[1])
+                return
+
+    def _on_name_typed(self) -> None:
+        if self._updating:
+            return
+        edit = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self.name_edit(index) is edit:
+                name = " ".join(edit.text().split())
+                shown = self._session.rows()[index].name if self._session is not None else ""
+                if name != shown:
+                    self.nameChanged.emit(key[0], key[1], name)
+                return
+
+    def _on_reference_picked(self, picked: int) -> None:
+        if self._updating or picked < 0:
+            return
+        combo = self.sender()
+        for index, protein in enumerate(self._row_proteins):
+            if self.reference_combo(index) is combo:
+                self.referenceChanged.emit(protein, str(combo.itemData(picked)))
                 return
 
     def _on_role_picked(self, picked: int) -> None:

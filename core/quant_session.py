@@ -1,10 +1,12 @@
 """The band rows measured in one session and how they fill the data table.
 
 Every image contributes its band rows (one row = one protein across the
-lanes).  Each row has a role: target, loading control or ignored.  Rows of the
-same role are numbered as replicates in the order they appear, and the data
-table is rebuilt from them whenever anything changes, so the table can never
-disagree with the boxes on the images.
+lanes).  Each row has a role: target, loading control or ignored, and may be
+given the name of its protein.  Rows of one protein are numbered as replicates
+in the order they appear (rows without a name count as one protein per role),
+each target protein says what it is divided by, and the data table of a
+protein is rebuilt from the rows whenever anything changes, so the table can
+never disagree with the boxes on the images.
 
 This module knows nothing about Qt.
 """
@@ -25,6 +27,19 @@ METRICS = (METRIC_NET, METRIC_RAW)
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 
 BACKGROUND_METHOD = "Local: median of the strips directly above and below each box"
+
+# "Divide by" of a target protein that is reported as measured.
+REFERENCE_NONE = "none"
+
+
+def name_key(name: str) -> str:
+    """Two spellings of one protein name ("pERK ", "perk") are the same protein."""
+    return " ".join(str(name or "").split()).casefold()
+
+
+def protein_id(role: str, name: str = "") -> str:
+    """What a protein is known by in the session: its role and its name."""
+    return f"{role}:{name_key(name)}"
 
 
 def lane_ranges(lanes: list[int]) -> str:
@@ -93,11 +108,17 @@ class BandRow:
     measurements: list[dict[str, Any]]   # one dict per box, left to right
     role: str = ROLE_TARGET
     replicate: int | None = None         # None for ignored rows
-    name: str = ""
+    name: str = ""                       # the protein, as typed ("" until named)
+    divided_by: tuple[str, int] | None = None   # key of the row this target is divided by
 
     @property
     def key(self) -> tuple[str, int]:
         return self.image_key, self.row_number
+
+    @property
+    def protein(self) -> str:
+        """The protein this row belongs to (see ``protein_id``); "" when ignored."""
+        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name)
 
     @property
     def lane_count(self) -> int:
@@ -142,6 +163,19 @@ class BandRow:
 
 
 @dataclass
+class Protein:
+    """The rows of one protein, in the order they appear (one row per replicate)."""
+
+    role: str
+    name: str                            # as typed on its first row, "" when unnamed
+    rows: list[BandRow] = field(default_factory=list)
+
+    @property
+    def id(self) -> str:
+        return protein_id(self.role, self.name)
+
+
+@dataclass
 class _ImageEntry:
     key: str
     name: str
@@ -156,6 +190,8 @@ class QuantSession:
         self._images: dict[str, _ImageEntry] = {}
         self._role_overrides: dict[tuple[str, int], str] = {}
         self._names: dict[tuple[str, int], str] = {}
+        # Target protein → what it is divided by (a protein id or REFERENCE_NONE).
+        self._references: dict[str, str] = {}
         self.metric = METRIC_NET
 
     # ── Images ────────────────────────────────────────────────────────────────
@@ -191,7 +227,7 @@ class QuantSession:
         for a target, or the other way round) instead of whatever its place in
         the list would give it.
         """
-        shown = self.rows()
+        shown = self._numbered_rows()
         old_rows = [row for row in shown if row.image_key == image_key]
         if not old_rows or not new_rows:
             return
@@ -256,6 +292,7 @@ class QuantSession:
         self._images.clear()
         self._role_overrides.clear()
         self._names.clear()
+        self._references.clear()
 
     def _drop_stale_keys(self, image_key: str, row_count: int) -> None:
         for store in (self._role_overrides, self._names):
@@ -270,12 +307,37 @@ class QuantSession:
         self._role_overrides[(image_key, int(row_number))] = role
 
     def set_name(self, image_key: str, row_number: int, name: str) -> None:
-        name = str(name).strip()
+        """Name the protein of one band row ("" takes the name away)."""
+        name = " ".join(str(name).split())
         key = (image_key, int(row_number))
+        before = next((row for row in self._numbered_rows() if row.key == key), None)
         if name:
             self._names[key] = name
         else:
             self._names.pop(key, None)
+        if before is None or before.role == ROLE_IGNORE:
+            return
+        old_id, new_id = before.protein, protein_id(before.role, name)
+        if old_id == new_id or any(row.protein == old_id for row in self._numbered_rows()):
+            return
+        # The protein was renamed as a whole: what was said about it stays true.
+        if old_id in self._references:
+            self._references.setdefault(new_id, self._references.pop(old_id))
+        for target, reference in list(self._references.items()):
+            if reference == old_id:
+                self._references[target] = new_id
+
+    def set_reference(self, target: str, reference: str | None) -> None:
+        """What a target protein is divided by.
+
+        ``target`` and ``reference`` are protein ids; ``REFERENCE_NONE`` reports
+        the target as measured, and None goes back to the usual choice (the
+        loading control on the same image).
+        """
+        if reference is None:
+            self._references.pop(target, None)
+        else:
+            self._references[target] = str(reference)
 
     def remove_row(self, image_key: str, row_number: int) -> bool:
         """Drop one band row of an image.  False when there is no such row.
@@ -303,14 +365,26 @@ class QuantSession:
     # ── Rows ──────────────────────────────────────────────────────────────────
 
     def rows(self) -> list[BandRow]:
-        """All band rows in order, with roles and replicate numbers filled in.
+        """All band rows in order, with roles, replicate numbers and partners.
 
         A row without a chosen role alternates: it is a target unless a target
         is still waiting for its loading control.  That reads two rows on one
         blot, or a target image followed by its loading image, correctly.
         Groups of bands that sit side by side on one image (two sets of
         samples, replicates) take the same role and count as replicates.
+
+        Replicates are counted per protein: rows with the same name (and all
+        rows of a role that have no name) are replicates of one protein.  Each
+        target row is paired with the row it is divided by.
         """
+        rows = self._numbered_rows()
+        partners = self._partners(rows)
+        for row in rows:
+            row.divided_by = partners.get(row.key)
+        return rows
+
+    def _numbered_rows(self) -> list[BandRow]:
+        """Rows with their roles and replicate numbers, not yet paired."""
         out: list[BandRow] = []
         targets = 0
         loadings = 0
@@ -327,60 +401,198 @@ class QuantSession:
                     role = ROLE_TARGET if targets <= loadings else ROLE_LOADING
                 previous = measurements
                 beside_role = role if role != ROLE_IGNORE else None
-                replicate: int | None = None
-                if role == ROLE_TARGET:
-                    targets += 1
-                    replicate = targets
-                elif role == ROLE_LOADING:
-                    loadings += 1
-                    replicate = loadings
+                targets += role == ROLE_TARGET
+                loadings += role == ROLE_LOADING
                 out.append(BandRow(
                     image_key=entry.key,
                     image_name=entry.name,
                     row_number=number,
                     measurements=measurements,
                     role=role,
-                    replicate=replicate,
                     name=self._names.get(key, ""),
                 ))
+        counted: dict[str, int] = {}
+        for row in out:
+            if row.role != ROLE_IGNORE:
+                counted[row.protein] = counted.get(row.protein, 0) + 1
+                row.replicate = counted[row.protein]
         return out
+
+    # ── Proteins ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _proteins_of(rows: list[BandRow]) -> dict[str, Protein]:
+        proteins: dict[str, Protein] = {}
+        for row in rows:
+            if row.role == ROLE_IGNORE:
+                continue
+            protein = proteins.get(row.protein)
+            if protein is None:
+                protein = proteins[row.protein] = Protein(row.role, row.name)
+            protein.rows.append(row)
+        return proteins
+
+    def proteins(self, role: str | None = None) -> list[Protein]:
+        """The proteins of the session in the order they first appear."""
+        found = self._proteins_of(self.rows()).values()
+        return [protein for protein in found if role is None or protein.role == role]
+
+    def _reference_of(self, target: Protein, proteins: dict[str, Protein]) -> str | None:
+        """The protein id a target is divided by, or None when it is not divided."""
+        chosen = self._references.get(target.id)
+        if chosen == REFERENCE_NONE:
+            return None
+        if chosen and chosen != target.id and chosen in proteins:
+            return chosen
+        # The usual choice: a loading control on the same image, else the first one.
+        loadings = [protein for protein in proteins.values() if protein.role == ROLE_LOADING]
+        images = {row.image_key for row in target.rows}
+        for loading in loadings:
+            if any(row.image_key in images for row in loading.rows):
+                return loading.id
+        return loadings[0].id if loadings else None
+
+    def reference(self, target: str) -> str | None:
+        """What the target protein ``target`` is divided by (a protein id), or None."""
+        proteins = self._proteins_of(self._numbered_rows())
+        protein = proteins.get(target)
+        if protein is None or protein.role != ROLE_TARGET:
+            return None
+        return self._reference_of(protein, proteins)
+
+    def reference_choices(self, target: str) -> list[Protein]:
+        """Everything a target protein can be divided by: loading controls, then other targets."""
+        proteins = self._proteins_of(self._numbered_rows())
+        others = [protein for protein in proteins.values() if protein.id != target]
+        return (
+            [protein for protein in others if protein.role == ROLE_LOADING]
+            + [protein for protein in others if protein.role == ROLE_TARGET]
+        )
+
+    def _partners(self, rows: list[BandRow]) -> dict[tuple[str, int], tuple[str, int]]:
+        """Target row → the row it is divided by.
+
+        A target row takes the row of its reference protein on the same image
+        (the first with the first, when an image holds several groups).  Rows
+        left without one take, in order, the reference rows of images that
+        show no row of the target: a target image followed by its loading image.
+        """
+        proteins = self._proteins_of(rows)
+        partners: dict[tuple[str, int], tuple[str, int]] = {}
+        for target in proteins.values():
+            if target.role != ROLE_TARGET:
+                continue
+            reference = self._reference_of(target, proteins)
+            if reference is None:
+                continue
+            candidates = proteins[reference].rows
+            used: set[tuple[str, int]] = set()
+            met: dict[str, int] = {}
+            waiting: list[BandRow] = []
+            for row in target.rows:
+                here = [other for other in candidates if other.image_key == row.image_key]
+                position = met.get(row.image_key, 0)
+                met[row.image_key] = position + 1
+                if position < len(here):
+                    partners[row.key] = here[position].key
+                    used.add(here[position].key)
+                else:
+                    waiting.append(row)
+            elsewhere = [
+                other for other in candidates
+                if other.key not in used and other.image_key not in met
+            ]
+            for row, other in zip(waiting, elsewhere):
+                partners[row.key] = other.key
+        return partners
 
     def has_rows(self) -> bool:
         return any(entry.rows for entry in self._images.values())
 
     # ── Data table ────────────────────────────────────────────────────────────
 
-    def table(self) -> dict[str, Any]:
-        """Values for the data table: per replicate, a target and a loading row.
+    def table(self, protein: str | None = None) -> dict[str, Any]:
+        """Values for the data table of one target protein (the first by default).
 
         ``{"lanes": n, "replicates": r, "target": [...], "loading": [...]}``
         where each list has ``r`` entries, each a list of ``n`` values (None
         for a lane without a usable value) or None when that row is missing.
+        "loading" holds the rows the target is divided by, whatever they are.
         """
         rows = self.rows()
-        used = [row for row in rows if row.role != ROLE_IGNORE]
+        by_key = {row.key: row for row in rows}
+        proteins = self._proteins_of(rows)
+        targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
+        chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
+        if chosen is not None and chosen.role == ROLE_TARGET:
+            pairs = [(row, by_key.get(row.divided_by)) for row in chosen.rows]
+            if not protein:
+                # Loading rows nothing is divided by are still shown, as before.
+                taken = {row.divided_by for row in chosen.rows}
+                reference = self._reference_of(chosen, proteins)
+                spare = [
+                    row for row in (proteins[reference].rows if reference else [])
+                    if row.key not in taken
+                ]
+                pairs += [(None, row) for row in spare]
+        else:
+            loadings = [p for p in proteins.values() if p.role == ROLE_LOADING]
+            pairs = [(None, row) for row in (loadings[0].rows if loadings else [])]
+        used = [row for pair in pairs for row in pair if row is not None]
         lanes = max(
             (max(row.values(self.metric), default=0) for row in used), default=0
         )
-        replicates = max((row.replicate or 0 for row in used), default=0)
-        target: list[list[float | None] | None] = [None] * replicates
-        loading: list[list[float | None] | None] = [None] * replicates
-        for row in used:
+
+        def line(row: BandRow | None) -> list[float | None] | None:
+            if row is None:
+                return None
             values = row.values(self.metric)
-            line = [values.get(lane) for lane in range(1, lanes + 1)]
-            store = target if row.role == ROLE_TARGET else loading
-            store[(row.replicate or 1) - 1] = line
-        return {"lanes": lanes, "replicates": replicates, "target": target, "loading": loading}
+            return [values.get(lane) for lane in range(1, lanes + 1)]
+
+        return {
+            "lanes": lanes,
+            "replicates": len(pairs),
+            "target": [line(row) for row, _partner in pairs],
+            "loading": [line(partner) for _row, partner in pairs],
+        }
+
+    def describe(self, protein: str | None = None) -> dict[str, Any]:
+        """Names for the data table of one target protein (the first by default).
+
+        ``{"id", "name", "reference", "reference_name", "reference_role",
+        "unnormalized"}``; "reference" is None when there is nothing to divide
+        by, and "unnormalized" is True when that was chosen (Divide by: Nothing).
+        """
+        proteins = self._proteins_of(self._numbered_rows())
+        targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
+        chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
+        if chosen is None or chosen.role != ROLE_TARGET:
+            return {"id": None, "name": "", "reference": None, "reference_name": "",
+                    "reference_role": None, "unnormalized": False}
+        reference = self._reference_of(chosen, proteins)
+        other = proteins.get(reference) if reference else None
+        return {
+            "id": chosen.id,
+            "name": chosen.name,
+            "reference": reference,
+            "reference_name": other.name if other else "",
+            "reference_role": other.role if other else None,
+            "unnormalized": self._references.get(chosen.id) == REFERENCE_NONE,
+        }
 
     def warnings(self) -> list[tuple[str, dict[str, Any]]]:
         """Cautions about the current rows as ``(code, details)`` pairs.
 
-        Codes: ``"saturated"`` (image, row, lanes), ``"lane_mismatch"``
-        (replicate) and ``"separate_images"`` (replicate): target and loading
-        control measured on different image files.
+        Codes: ``"saturated"`` (image, row, lanes); ``"lane_mismatch"``
+        (replicate, and protein when it has a name): a target row and the row
+        it is divided by have different numbers of lanes; ``"separate_images"``
+        (the same details): the two were measured on different image files;
+        ``"no_partner"`` (image, row, and protein when named): a target row
+        with nothing to divide it by although its protein is divided.
         """
         notes: list[tuple[str, dict[str, Any]]] = []
         rows = self.rows()
+        by_key = {row.key: row for row in rows}
         for row in rows:
             if row.role == ROLE_IGNORE:
                 continue
@@ -391,14 +603,27 @@ class QuantSession:
                     "row": row.row_number,
                     "lanes": lane_ranges(lanes),
                 }))
-        by_replicate: dict[int, dict[str, BandRow]] = {}
-        for row in rows:
-            if row.replicate is not None:
-                by_replicate.setdefault(row.replicate, {})[row.role] = row
-        for replicate, pair in sorted(by_replicate.items()):
-            if ROLE_TARGET in pair and ROLE_LOADING in pair:
-                if pair[ROLE_TARGET].lane_count != pair[ROLE_LOADING].lane_count:
-                    notes.append(("lane_mismatch", {"replicate": replicate}))
+        proteins = self._proteins_of(rows)
+        for target in proteins.values():
+            if target.role != ROLE_TARGET:
+                continue
+            divided = self._reference_of(target, proteins) is not None
+            for row in target.rows:
+                details: dict[str, Any] = {"replicate": row.replicate}
+                if target.name:
+                    details["protein"] = target.name
+                partner = by_key.get(row.divided_by) if row.divided_by else None
+                if partner is None:
+                    if divided:
+                        missing: dict[str, Any] = {"image": row.image_name, "row": row.row_number}
+                        if target.name:
+                            missing["protein"] = target.name
+                        notes.append(("no_partner", missing))
+                    continue
+                if row.lane_count != partner.lane_count:
+                    notes.append(("lane_mismatch", dict(details)))
+                if row.image_key != partner.image_key:
+                    notes.append(("separate_images", dict(details)))
         return notes
 
     # ── Export ────────────────────────────────────────────────────────────────
@@ -407,13 +632,24 @@ class QuantSession:
         """One flat record per measured box, traceable back to its image."""
         out: list[dict[str, Any]] = []
         role_names = {ROLE_TARGET: "Target", ROLE_LOADING: "Loading control", ROLE_IGNORE: "Ignored"}
-        for row in self.rows():
+        rows = self.rows()
+        by_key = {row.key: row for row in rows}
+        divided_by: dict[tuple[str, int], str] = {}
+        for row in rows:
+            partner = by_key.get(row.divided_by) if row.divided_by else None
+            if partner is not None:
+                where = f"row {partner.row_number}"
+                if partner.image_key != row.image_key:
+                    where += f" of {partner.image_name}"
+                divided_by[row.key] = f"{partner.name} ({where})" if partner.name else where.capitalize()
+        for row in rows:
             for index, m in enumerate(row.measurements, start=1):
                 out.append({
                     "Image": row.image_name,
                     "Row": row.row_number,
-                    "Row name": row.name,
+                    "Protein": row.name,
                     "Role": role_names[row.role],
+                    "Divided by": divided_by.get(row.key, ""),
                     "Replicate": row.replicate,
                     "Lane": int(m.get("lane", index)),
                     "Box x": m.get("box_x"),
