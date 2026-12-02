@@ -417,13 +417,21 @@ class ExportMixin:
         folder.mkdir(parents=True)
         return folder
 
-    def export_package(self, parent: Path) -> tuple[Path, list[tuple[str, str]], list[str]]:
+    def export_package(
+        self, parent: Path, *, dated: bool = True,
+    ) -> tuple[Path, list[tuple[str, str]], list[str]]:
         """Write the package into a new folder under ``parent``.
 
-        Returns the folder, the files written as (name, what it is) and the
-        parts left out, each with its reason.
+        With ``dated=False`` the files go into ``parent`` itself (a batch run
+        names the folders after its inputs).  Returns the folder, the files
+        written as (name, what it is) and the parts left out, each with its
+        reason.
         """
-        folder = self._new_export_folder(Path(parent))
+        if dated:
+            folder = self._new_export_folder(Path(parent))
+        else:
+            folder = Path(parent)
+            folder.mkdir(parents=True, exist_ok=True)
         info = self._export_info()
         written: list[tuple[str, str]] = []
         skipped: list[str] = []

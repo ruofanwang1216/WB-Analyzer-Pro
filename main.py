@@ -18,6 +18,12 @@ def main() -> None:
     for note in migrate_legacy_data():
         log.info("%s", note)
 
+    if "--batch" in sys.argv[1:]:
+        # Experiments and blots are run without the window (see batch.py).
+        import batch
+
+        sys.exit(batch.run([argument for argument in sys.argv[1:] if argument != "--batch"]))
+
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )

@@ -171,10 +171,40 @@ python3 main.py
 On macOS `./run.sh` picks an interpreter that has the dependencies, and
 `python3 check_env.py` lists what is missing.
 
+## Run many analyses without the window
+
+For a set of blots, or to repeat saved experiments (for a revision, or to
+check that the numbers come out the same), run from the source folder:
+
+```bash
+python3 main.py --batch --out results  run1.wbexp run2.wbexp   # saved experiments
+python3 main.py --batch --out results  blots/                  # every blot in a folder
+python3 main.py --batch --out results --lanes 8  blot.scn      # Detect Band with 8 lanes
+```
+
+- An **experiment file** (`.wbexp`) is repeated as it was saved: its blots are
+  opened, the boxes, roles and names are put back, every band is measured
+  again and the export is written.
+- A **blot** (`.scn` or TIFF) gets one Detect Band, with the lane count
+  estimated unless `--lanes` is given, and the same export. Nobody checks the
+  boxes in a batch: a blot on which no clear band row is found is reported as
+  "nothing boxed", and boxes without a band are counted in the summary.
+
+These are the steps the window runs, so the numbers are the ones you see on
+screen. The output folder holds one export folder per input, and two tables:
+
+| File | What it is |
+| --- | --- |
+| `batch_summary.csv` | one line per input: exported or not, band rows, boxes, boxes without a band, boxes with saturated pixels, what was left out |
+| `batch_bands.csv` | one line per measured box of every input: image, row, protein, lane, box position, raw and net volume, background |
+
+The command ends with exit code 0 when every input was exported.
+
 ## Development
 
 ```
 main.py        entry point
+batch.py       analyses without the window (python main.py --batch)
 config/        settings and file locations
 core/          detection, measurement, session, layout and export (no Qt widgets)
 gui/           the two workspaces
