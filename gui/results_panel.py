@@ -191,7 +191,7 @@ class ResultsPanel(QWidget):
         # Before the widths: a column cannot be set narrower than this minimum.
         header.setMinimumSectionSize(20)
         for column, width in (
-            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 112),
+            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
             (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
         ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
@@ -306,10 +306,11 @@ class ResultsPanel(QWidget):
                 edit.setPlaceholderText(tr("name", self._language))
                 edit.setToolTip(name_tip)
                 edit.setAccessibleName(tr("Protein", self._language))
-                edit.setFixedWidth(104)
                 # A bound method, for the same reason as the role combo below.
                 edit.editingFinished.connect(self._on_name_typed)
-                table.setCellWidget(first, _PROTEIN_COLUMN, self._at_the_top(edit, margin=2))
+                table.setCellWidget(
+                    first, _PROTEIN_COLUMN, self._at_the_top(edit, margin=2, fill=True)
+                )
                 self._holders.append(table.cellWidget(first, _PROTEIN_COLUMN))
 
                 combo = QComboBox()
@@ -434,19 +435,21 @@ class ResultsPanel(QWidget):
         return self._first_lines[row_index]
 
     @staticmethod
-    def _at_the_top(widget: QWidget, *, margin: int = 5) -> QWidget:
+    def _at_the_top(widget: QWidget, *, margin: int = 5, fill: bool = False) -> QWidget:
         """A holder that keeps ``widget`` on the first line of a band row.
 
         The cell runs down beside all the boxes of the row; a role chooser
         stretched over that height, or centred far from the row's name, would
-        be hard to read.
+        be hard to read.  ``fill`` gives the widget the whole width of the cell
+        (a text field), instead of its own width in the middle (a chooser).
         """
         holder = QWidget()
         holder.setStyleSheet("background: transparent;")
         layout = QVBoxLayout(holder)
         layout.setContentsMargins(2, margin, 2, 0)
         layout.setSpacing(0)
-        layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        across = Qt.AlignmentFlag(0) if fill else Qt.AlignmentFlag.AlignHCenter
+        layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop | across)
         layout.addStretch(1)
         return holder
 
