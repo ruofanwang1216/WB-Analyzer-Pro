@@ -154,9 +154,12 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     if net:
         parts.append(
             "Local background was estimated for each box as the median pixel value of the "
-            "strips directly above and below it (where the membrane background sloped across "
-            "the box, as the level between the two strips), and the net volume was obtained "
-            "by subtracting this background, multiplied by the box area, from the raw volume."
+            "strips directly above and below it. Where the two strips differed by more than "
+            "twice their pixel noise, the strip with less signal was used alone, unless "
+            "further strips beyond them showed the membrane background itself to slope across "
+            "the box, in which case the level midway between the two strips was used. The net "
+            "volume was obtained by subtracting this background, multiplied by the box area, "
+            "from the raw volume."
         )
     else:
         parts.append("No background was subtracted.")

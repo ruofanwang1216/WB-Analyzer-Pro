@@ -279,12 +279,15 @@ class DataPointsTests(_ReplicateCase):
     def test_the_box_on_the_chart_draws_the_replicates(self) -> None:
         window = self._replicate_window()
         table = window._embedded_column_table
+        # The chart is drawn once more a quarter of a second after the last
+        # value entered the table, and its box with it: look at the box only
+        # once that has happened.
+        self._pump(0.4)
         check = table._points_check
 
         self.assertEqual(check.text(), "Data points")
         self.assertFalse(check.isChecked())
         self.assertFalse(table.data_points_shown())
-        self._pump(0.1)
         before = self._picture(table)
         self.assertEqual(self._picture(table), before)      # the same chart twice is the same picture
 

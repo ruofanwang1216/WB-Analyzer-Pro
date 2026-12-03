@@ -75,14 +75,18 @@ def measured(image, boxes, *, light_on_dark=True):
     return measure_all_lanes_in_array(image, rois)
 
 
-def accuracy(repeats=10, **blot):
-    """Mean of measured ÷ true net volume per band over several noise draws."""
+def accuracy(repeats=10, typical=False, **blot):
+    """Measured ÷ true net volume per band over several noise draws.
+
+    The mean by default; ``typical`` gives the median, which one unlucky draw
+    does not move.
+    """
     ratios = []
     for seed in range(repeats):
         image, boxes, truth = known_blot(seed=seed, **blot)
         net = np.array([row["Net IntDen"] for row in measured(image, boxes)])
         ratios.append(net / truth)
-    return np.mean(ratios, axis=0)
+    return np.median(ratios, axis=0) if typical else np.mean(ratios, axis=0)
 
 
 # ── Net volume against the truth ─────────────────────────────────────────────
@@ -101,31 +105,85 @@ def test_raw_volume_hides_most_of_a_fold_change_and_net_volume_does_not():
     assert 29.0 < net_fold < 35.0
 
 
-@pytest.mark.parametrize("slope", [6.0, 10.0, 20.0, 30.0])
-def test_a_sloped_membrane_does_not_inflate_the_bands(slope):
-    # Before the strips beyond were looked at, the lower strip alone was used
-    # as soon as the two differed: at slope 30 the weakest band read 2.3 times
-    # its amount and a 32-fold difference read as 14-fold.
-    result = accuracy(slope=slope)
-    assert np.all(np.abs(result - 1.0) < 0.04), result
+@pytest.mark.parametrize("slope", [6.0, 20.0, 30.0, 60.0])
+def test_a_clear_slope_does_not_inflate_the_bands(slope):
+    # With the lower strip alone, as soon as the two differed, the weakest
+    # band read 2.3 times its amount at slope 30 and a 32-fold difference read
+    # as 14-fold.  A slope is accepted on strong evidence only (see
+    # ``_strips_lie_on_a_slope``), so now and then a box still falls back to
+    # the lower strip: the typical reading is right, the mean is close.
+    assert np.all(np.abs(accuracy(slope=slope, typical=True) - 1.0) < 0.06)
+    assert np.all(np.abs(accuracy(slope=slope) - 1.0) < 0.20)
+
+
+def test_a_slope_close_to_the_noise_is_corrected_only_in_part():
+    # At slope 10 the strips differ by little more than twice the noise and
+    # the strips beyond cannot always confirm it.  Known limit: the weakest
+    # band reads up to a fifth high on average (it read 1.37 before).
+    result = accuracy(slope=10.0)
+    assert np.all(np.abs(result - 1.0) < 0.20), result
+    assert np.all(np.abs(result[1:] - 1.0) < 0.08), result
+
+
+def test_a_slope_under_the_noise_of_a_real_blot_needs_no_correction():
+    # Raw ChemiDoc blots have pixel noise of 10 to 20% of the background (the
+    # 24 sample blots).  The strips then do not differ on a slope, both are
+    # used, and the answer is right.
+    for slope in (0.0, 20.0, 30.0):
+        result = accuracy(noise=450.0, slope=slope)
+        assert np.all(np.abs(result[1:] - 1.0) < 0.05), (slope, result)
+    image, boxes, _truth = known_blot(noise=450.0, slope=20.0)
+    assert {row["Background from"] for row in measured(image, boxes)} == {BACKGROUND_BOTH}
 
 
 def test_a_slope_is_named_as_the_source_of_the_background():
     image, boxes, _truth = known_blot(slope=30.0)
-    assert {row["Background from"] for row in measured(image, boxes)} == {BACKGROUND_SLOPE}
+    sources = [row["Background from"] for row in measured(image, boxes)]
+    assert sources[:4] == [BACKGROUND_SLOPE] * 4
+    assert set(sources) <= {BACKGROUND_SLOPE, BACKGROUND_CLEANER}
     flat, boxes, _truth = known_blot()
     assert {row["Background from"] for row in measured(flat, boxes)} == {BACKGROUND_BOTH}
 
 
 def test_a_slope_towards_the_top_is_handled_like_one_towards_the_bottom():
-    assert np.all(np.abs(accuracy(slope=-20.0, background=6000.0) - 1.0) < 0.04)
+    result = accuracy(slope=-20.0, background=6000.0, typical=True)
+    assert np.all(np.abs(result - 1.0) < 0.05)
+
+
+def test_signal_below_the_box_that_fades_beyond_it_is_not_a_slope():
+    # What the raw sample blots show where the two strips differ: one strip
+    # lies on other signal and the strip beyond it is lower again.  Taking
+    # that for a slope lowered real bands by 15 to 115%.
+    below = BAND_Y + BOX_HEIGHT / 2 + 1.0
+    image, boxes, _truth = known_blot(
+        extra=lambda yy, xx: 3000.0 * np.exp(-0.5 * ((yy - below) / 1.5) ** 2)
+    )
+    assert {row["Background from"] for row in measured(image, boxes)} == {BACKGROUND_CLEANER}
+
+
+def test_strip_levels_of_a_real_box_beside_signal_are_not_a_slope():
+    # Medians read on one of the raw sample blots (rows from above the box to
+    # below it): 3512, 4234 | box | 15690, 11640.
+    rng = np.random.default_rng(0)
+    image = np.zeros((40, 40))
+    for rows, level, spread in (
+        ((10, 12), 3512, 528), ((12, 14), 4234, 528), ((14, 24), 9000, 800),
+        ((24, 26), 15690, 2986), ((26, 28), 11640, 2010),
+    ):
+        image[rows[0]:rows[1], :] = level + rng.normal(0.0, spread, (rows[1] - rows[0], 40))
+    image = np.clip(np.rint(image), 0, 65535).astype(np.uint16)
+    rows = measured(image, [(5.0, 14.0, 29.0, 10.0)])
+    assert rows[0]["Background from"] == BACKGROUND_CLEANER
+    assert abs(rows[0]["Background"] - 4234) < 300
 
 
 def test_dark_bands_on_a_sloped_light_membrane_are_measured_alike():
     image, boxes, truth = known_blot(slope=20.0)
     inverted = (65535 - image.astype(np.int64)).astype(np.uint16)
-    net = np.array([row["Net IntDen"] for row in measured(inverted, boxes, light_on_dark=False)])
-    assert np.all(np.abs(net[2:] / truth[2:] - 1.0) < 0.05)
+    rows = measured(inverted, boxes, light_on_dark=False)
+    net = np.array([row["Net IntDen"] for row in rows])
+    assert BACKGROUND_SLOPE in {row["Background from"] for row in rows}
+    assert np.all(np.abs(net / truth - 1.0) < 0.06)
 
 
 def test_signal_beside_the_box_is_still_kept_out_of_the_background():

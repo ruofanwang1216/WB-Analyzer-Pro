@@ -273,7 +273,8 @@ class ExportMixin:
             "settings": {
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,
-                "slope_fit_within_noise": measure.SLOPE_FIT,
+                "slope_step_share": [measure.SLOPE_STEP, 1.0 / measure.SLOPE_STEP],
+                "slope_strips_even_within": measure.SLOPE_EVEN,
                 "box_cuts_band_share": measure.CUT_SHARE,
                 "band_seen_contrast": band_clarity.SEEN_CONTRAST,
                 "band_seen_faint_significance": band_clarity.FAINT_SIGNIFICANCE,

@@ -256,9 +256,16 @@ BACKGROUND_CLEANER = "cleaner strip (the other touches signal)"
 # Two strips "differ" when their medians are further apart than this many
 # times their own pixel noise.
 STRIPS_DIFFER = 2.0
-# Strips lie on one slope when no strip is further from the fitted line than
-# this many times the pixel noise.
-SLOPE_FIT = 1.0
+# A slope is accepted only when the strips beyond continue it: each of them
+# must differ from the strip at the box, in the direction of the slope, by
+# between this share and its inverse of what the slope across the box
+# predicts ...
+SLOPE_STEP = 0.5
+# ... and no strip may be this many times as uneven as the quietest one (a
+# strip lying on a band or a smear is uneven; bare membrane is not).  On the
+# 24 raw sample blots the strips of 44 boxes differed and none continued on
+# both sides: every one was signal beside the box, as the rule above assumes.
+SLOPE_EVEN = 2.0
 # A box cuts its band when the strip touching it stands above the strip
 # beyond it by more than this share of the band's own height ...  Real bands
 # have a faint skirt: with a box that holds the band, the strips read 3 to 7%
@@ -343,12 +350,11 @@ def local_background(
     - One: its median.
     - Two that agree (within ``STRIPS_DIFFER`` times their noise): the median
       of both together.
-    - Two that differ: either the membrane slopes across the box, or one
-      strip touches other signal.  The strips beyond them decide.  On a slope
-      all strips lie on one line, and the background under the band is that
-      line at the middle of the box.  Otherwise the strip further from
-      "signal" is used alone, as it is when there is no strip beyond to
-      tell.
+    - Two that differ: nearly always one of them touches other signal (a
+      second band, a smear), and the strip further from "signal" is used
+      alone.  Only when the strips beyond show that the membrane itself gets
+      brighter across the box (see ``_strips_lie_on_a_slope``) is the level
+      halfway between the two strips used.
 
     ``outer`` maps a side (-1 above, +1 below) to how far the strip touching
     the box stands above the strip beyond it, towards "signal" (see
@@ -389,19 +395,47 @@ def local_background(
         pooled = np.concatenate([sample[2] for sample in near])
         result.update(level=float(np.median(pooled)), source=BACKGROUND_BOTH)
         return result
-    if far:
-        offsets = np.array([sample[0] for sample in samples])
-        levels = np.array([medians[id(sample)] for sample in samples])
-        slope, intercept = np.polyfit(offsets, levels, 1)
-        off_line = float(np.max(np.abs(levels - (slope * offsets + intercept))))
-        if off_line <= SLOPE_FIT * noise + 1e-9 * max(1.0, float(np.max(np.abs(levels)))):
-            result.update(level=float(intercept), source=BACKGROUND_SLOPE)
-            return result
+    if _strips_lie_on_a_slope(near, far, medians):
+        result.update(level=(first + second) / 2.0, source=BACKGROUND_SLOPE)
+        return result
     result.update(
         level=min(first, second) if light_on_dark else max(first, second),
         source=BACKGROUND_CLEANER,
     )
     return result
+
+
+def _strips_lie_on_a_slope(near: list, far: list, medians: dict[int, float]) -> bool:
+    """True when the membrane itself gets brighter across the box.
+
+    The two strips at the box differ.  On real blots that is nearly always
+    other signal next to the box (a second band, a smear), so a slope is
+    accepted on strong evidence only: a strip beyond on each side, each
+    continuing the change at the rate seen across the box (between
+    ``SLOPE_STEP`` and its inverse of the predicted step, in the same
+    direction), and all four strips about equally even.
+    """
+    if len(near) != 2 or len(far) != 2:
+        return False
+    above, below = sorted(near, key=lambda sample: sample[0])
+    far_above, far_below = sorted(far, key=lambda sample: sample[0])
+    if not (far_above[0] < above[0] < 0 < below[0] < far_below[0]):
+        return False
+    across = medians[id(below)] - medians[id(above)]
+    span = below[0] - above[0]
+    if across == 0 or span <= 0:
+        return False
+    for inner, outer in ((above, far_above), (below, far_below)):
+        predicted = across * abs(outer[0] - inner[0]) / span
+        step = (medians[id(inner)] - medians[id(outer)]) * (1.0 if inner is above else -1.0)
+        share = step / predicted
+        if not (SLOPE_STEP <= share <= 1.0 / SLOPE_STEP):
+            return False
+    spreads = [
+        1.4826 * float(np.median(np.abs(sample[2] - medians[id(sample)])))
+        for sample in (above, below, far_above, far_below)
+    ]
+    return max(spreads) <= SLOPE_EVEN * max(min(spreads), 1e-9)
 
 
 def box_cuts_band(background: dict[str, Any], box_mean: float, *, light_on_dark: bool = True) -> bool:

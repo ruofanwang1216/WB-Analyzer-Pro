@@ -27,8 +27,9 @@ METRICS = (METRIC_NET, METRIC_RAW)
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 
 BACKGROUND_METHOD = (
-    "Local: median of the strips directly above and below each box; where the membrane "
-    "slopes across the box, the level between the two strips"
+    "Local: median of the strips directly above and below each box; where the two differ "
+    "by more than twice their noise, the strip with less signal alone, or the level midway "
+    "between them where strips beyond show the membrane itself to slope across the box"
 )
 
 # "Divide by" of a target protein that is reported as measured.

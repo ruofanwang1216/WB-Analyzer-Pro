@@ -83,12 +83,14 @@ values inside the box minus the local background (the median of the strips
 directly above and below the box, times the box area). **Raw volume** can be
 chosen instead.
 
-Where the membrane gets brighter across a box (a sloped background), the two
-strips differ and the background under the band lies between them: the app
-looks at a second strip beyond each one, and when all of them lie on one
-slope it takes the level at the middle of the box. When they do not, one
-strip is touching other signal and the cleaner strip is used alone. The
-workbook says for every box which it was (**Background from**).
+When the two strips differ by more than twice their pixel noise, one of them
+is nearly always touching other signal (a second band, a smear), and the strip
+with less signal is used alone. Only when a second strip beyond each one shows
+that the membrane itself gets steadily brighter across the box (a sloped
+background) is the level midway between the two strips used. On raw ChemiDoc
+blots the pixel noise is 10 to 20% of the background, a slope does not make
+the strips differ, and both strips are used. The workbook says for every box
+which it was (**Background from**).
 
 The app warns, in a line under the **Band rows** list and in the export, when
 

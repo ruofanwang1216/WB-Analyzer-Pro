@@ -85,7 +85,8 @@ def _info(**extra):
 def test_methods_name_the_build_and_the_sloped_background():
     text = report_text.methods_paragraph(_info())
     assert "WB Analyzer Pro 1.0.0 (build abc1234def)" in text
-    assert "sloped across the box" in text
+    assert "the strip with less signal was used alone" in text
+    assert "slope across the box" in text
 
 
 def test_methods_say_where_no_ratio_was_calculated():

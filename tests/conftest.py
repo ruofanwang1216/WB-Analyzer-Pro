@@ -16,6 +16,11 @@ def _settle_app_after_each_test():
     app-wide and must not leak either.
     """
     yield
+    # Windows and canvases a test let go of are destroyed here, in the main
+    # thread and before Qt is asked for its windows.  Left to the collector's
+    # own timing they were destroyed in the middle of that question and the
+    # whole run crashed (Python 3.11, on all three systems).
+    gc.collect()
     try:
         from PySide6.QtWidgets import QApplication
 
