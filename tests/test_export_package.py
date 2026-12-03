@@ -170,6 +170,44 @@ class ExportPackageTests(FlowCase):
             self.assertIn("uncropped_blots.pdf", methods)
             self.assertIn("blot1.tif: display range", methods)
 
+    def test_record_names_the_build_the_libraries_and_how_the_boxes_were_found(self) -> None:
+        window = self._named_window()
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+
+        software = record["software"]
+        self.assertIn("build", software)
+        self.assertIn("numpy", software["libraries"])
+        self.assertIn("python", software["libraries"])
+        self.assertTrue(software["system"])
+        self.assertEqual(record["settings"]["band_seen_contrast"], 2.0)
+        self.assertIn("strips_differ_at_noise", record["settings"])
+        self.assertEqual(record["ratios_left_empty"], [])
+
+        image = record["images"][0]
+        self.assertEqual(image["pixel_type"], "uint16")
+        self.assertEqual(len(image["size_px"]), 2)
+        self.assertEqual(image["acquisition"], {})          # a TIFF carries none
+        detection = image["detection"]
+        self.assertEqual(detection["lanes"], 6)
+        self.assertIn(detection["lanes_from"], ("estimated", "set"))
+        self.assertEqual(detection["boxes_from"], "Detect Band on the whole image")
+        self.assertEqual(detection["bands"], "bright on dark")
+        box = image["band_rows"][0]["boxes"][0]
+        self.assertIn(box["background_from"], (
+            "both strips", "slope between the strips",
+            "cleaner strip (the other touches signal)", "one strip (the other side is not free)",
+        ))
+        self.assertIs(box["box_cuts_band"], False)
+
+        method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+        self.assertIn("numpy", method["Libraries"])
+        self.assertIn("Background from", method)
+        self.assertIn("Box cuts band", sheets["Band measurements"].columns)
+        self.assertIn("Background from", sheets["Band measurements"].columns)
+
     def test_package_adds_the_blot_figure_once_one_exists(self) -> None:
         window = self._named_window()
         window._open_layout_workspace()

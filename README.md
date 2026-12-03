@@ -81,12 +81,37 @@ every replicate as a point on its bar.
 The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips
 directly above and below the box, times the box area). **Raw volume** can be
-chosen instead. Bands that contain saturated pixels are flagged, and so are
-boxes that look empty (the strongest third of the box's lines stands less
-than 2 pixel-noise levels above the background strips, and the box is either
-within the noise of a box of its size or under a quarter of the strongest
-band of its image, so faint bands on a noisy blot are kept); the exported
-workbook has a **Band seen** column.
+chosen instead.
+
+Where the membrane gets brighter across a box (a sloped background), the two
+strips differ and the background under the band lies between them: the app
+looks at a second strip beyond each one, and when all of them lie on one
+slope it takes the level at the middle of the box. When they do not, one
+strip is touching other signal and the cleaner strip is used alone. The
+workbook says for every box which it was (**Background from**).
+
+The app warns, in a line under the **Band rows** list and in the export, when
+
+- a band contains **saturated pixels**: pixels clipped at the signal end of
+  the file's range (the largest value for bright bands, 0 for dark bands on a
+  light ground, in 16-bit and 8-bit files alike). Such a band is stronger than
+  its number says; it needs an image taken with a shorter exposure, since
+  changing the contrast on screen does not bring the clipped values back;
+- a box **looks empty** (the strongest third of the box's lines stands less
+  than 2 pixel-noise levels above the background strips, and the box is either
+  within the noise of a box of its size or under a quarter of the strongest
+  band of its image, so faint bands on a noisy blot are kept); the workbook
+  has a **Band seen** column;
+- a **band reaches past its box** at the top and bottom, so that the
+  background strips lie on the band itself and part of it is subtracted (the
+  strips stand more than 8% of the band's height above the strips beyond
+  them): make the box taller. The workbook has a **Box cuts band** column;
+- **no ratio is calculated** for a lane, because the box it would be divided
+  by holds no band or measures zero or less. The lane is left empty in the
+  data table and does not count as a replicate.
+
+An 8-bit or colour picture is an export made for display, not the detector's
+data: the methods text of the export says so when one was measured.
 
 Measurements are always taken from the unmodified image file. Contrast,
 rotation and flips change the display only.
@@ -135,7 +160,7 @@ in the same file, with its labels, size marks, texts and lines.
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
 | `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
-| `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis |
+| `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
 
 The methods and legend text are generated from what was actually done (net or
 raw volume, loading control, baseline, number of replicates, saturation, gamma).
@@ -209,6 +234,14 @@ screen. The output folder holds one export folder per input, and two tables:
 The command ends with exit code 0 when every input was exported.
 
 ## Development
+
+`requirements.txt` gives the oldest library versions that work.
+`requirements-lock.txt` fixes the exact set the installers are built with and
+the tests run on (Python 3.11), so that two builds of one version calculate
+with the same libraries. The tests (`python -m pytest tests`) run on GitHub on
+every push, on Linux, Windows and macOS; `tests/test_known_answer.py` measures
+made-up blots whose band amounts are known and states how far the result may
+be from them.
 
 ```
 main.py        entry point

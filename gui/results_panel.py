@@ -493,6 +493,19 @@ class ResultsPanel(QWidget):
             tr("{image} row {row} ({bands})", self._language, **d)
             for code, d in self._warnings if code == "no_band"
         ]
+        cut = [
+            tr("{image} row {row} ({bands})", self._language, **d)
+            for code, d in self._warnings if code == "cut_band"
+        ]
+        no_ratio = [
+            tr(
+                "{image} row {row} (lanes {lanes})"
+                if any(mark in d["lanes"] for mark in "–,")
+                else "{image} row {row} (lane {lanes})",
+                self._language, **d,
+            )
+            for code, d in self._warnings if code == "no_ratio"
+        ]
         lines: list[str] = []
         if empty:
             lines.append(tr(
@@ -505,6 +518,17 @@ class ResultsPanel(QWidget):
                 "Saturated pixels in {where}. A saturated band is underestimated: "
                 "use a shorter exposure for quantification.",
                 self._language, where="; ".join(saturated),
+            ))
+        if cut:
+            lines.append(tr(
+                "The band reaches past its box in {where}. Part of the band is then "
+                "subtracted as background: make the box taller.",
+                self._language, where="; ".join(cut),
+            ))
+        if no_ratio:
+            lines.append(tr(
+                "No ratio is calculated for {where}: there is no band to divide by.",
+                self._language, where="; ".join(no_ratio),
             ))
         if mismatched:
             lines.append(tr(

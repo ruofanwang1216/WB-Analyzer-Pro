@@ -26,7 +26,10 @@ METRIC_RAW = "raw"   # band volume as measured
 METRICS = (METRIC_NET, METRIC_RAW)
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 
-BACKGROUND_METHOD = "Local: median of the strips directly above and below each box"
+BACKGROUND_METHOD = (
+    "Local: median of the strips directly above and below each box; where the membrane "
+    "slopes across the box, the level between the two strips"
+)
 
 # "Divide by" of a target protein that is reported as measured.
 REFERENCE_NONE = "none"
@@ -160,6 +163,31 @@ class BandRow:
             for index, m in enumerate(self.measurements, start=1)
             if m.get("band_seen") is False
         ]
+
+    @property
+    def cut_bands(self) -> list[str]:
+        """The boxes ("#7") whose band reaches past the top and bottom of the box."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Cuts band") and m.get("band_seen") is not False
+        ]
+
+    def unusable_lanes(self, metric: str = METRIC_NET) -> list[int]:
+        """Lanes of this row that nothing can be divided by.
+
+        A box in which no band is seen measures noise, and so does one whose
+        value is zero or below: dividing by it gives a huge or negative
+        ratio that means nothing.
+        """
+        values = self.values(metric)
+        out: list[int] = []
+        for index, m in enumerate(self.measurements, start=1):
+            lane = int(m.get("lane", index))
+            value = values.get(lane)
+            if m.get("band_seen") is False or (value is not None and value <= 0):
+                out.append(lane)
+        return out
 
     def values(self, metric: str = METRIC_NET) -> dict[int, float | None]:
         """Lane number → value of the chosen metric (None when unavailable)."""
@@ -629,17 +657,23 @@ class QuantSession:
             (max(row.values(self.metric), default=0) for row in used), default=0
         )
 
-        def line(row: BandRow | None) -> list[float | None] | None:
+        def line(row: BandRow | None, *, reference: bool = False) -> list[float | None] | None:
             if row is None:
                 return None
             values = row.values(self.metric)
-            return [values.get(lane) for lane in range(1, lanes + 1)]
+            # A reference without a band is left empty: no ratio is made from it.
+            unusable = set(row.unusable_lanes(self.metric)) if reference else set()
+            return [
+                None if lane in unusable else values.get(lane) for lane in range(1, lanes + 1)
+            ]
 
         return {
             "lanes": lanes,
             "replicates": len(pairs),
             "target": [line(row) for row, _partner in pairs],
-            "loading": [line(partner) for _row, partner in pairs],
+            "loading": [
+                line(partner, reference=row is not None) for row, partner in pairs
+            ],
         }
 
     def describe(self, protein: str | None = None) -> dict[str, Any]:
@@ -676,7 +710,11 @@ class QuantSession:
         it is divided by have different numbers of lanes; ``"separate_images"``
         (the same details): the two were measured on different image files;
         ``"no_partner"`` (image, row, and protein when named): a target row
-        with nothing to divide it by although its protein is divided.
+        with nothing to divide it by although its protein is divided;
+        ``"cut_band"`` (image, row, bands): boxes whose band reaches past
+        their top and bottom; ``"no_ratio"`` (image, row, lanes): lanes of a
+        row something is divided by that hold no band or measure zero or
+        less, so no ratio is calculated for them.
         """
         notes: list[tuple[str, dict[str, Any]]] = []
         rows = self.rows()
@@ -698,6 +736,13 @@ class QuantSession:
                     "row": row.row_number,
                     "bands": ", ".join(empty),
                 }))
+            cut = row.cut_bands
+            if cut:
+                notes.append(("cut_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(cut),
+                }))
         proteins = self._proteins_of(rows)
         for target in proteins.values():
             if target.role != ROLE_TARGET:
@@ -715,6 +760,14 @@ class QuantSession:
                             missing["protein"] = target.name
                         notes.append(("no_partner", missing))
                     continue
+                unusable = partner.unusable_lanes(self.metric)
+                entry = ("no_ratio", {
+                    "image": partner.image_name,
+                    "row": partner.row_number,
+                    "lanes": lane_ranges(unusable),
+                })
+                if unusable and entry not in notes:
+                    notes.append(entry)
                 if row.lane_count != partner.lane_count:
                     notes.append(("lane_mismatch", dict(details)))
                 if row.image_key != partner.image_key:
@@ -757,10 +810,14 @@ class QuantSession:
                     "Max": m.get("Max"),
                     "Raw volume (IntDen)": m.get("IntDen"),
                     "Background (per px)": m.get("Background"),
+                    "Background from": m.get("Background from") or "",
                     "Net volume (Net IntDen)": m.get("Net IntDen"),
                     "Saturated pixels": m.get("Saturated"),
                     "Band seen": "" if m.get("band_seen") is None else (
                         "yes" if m.get("band_seen") else "no"
+                    ),
+                    "Box cuts band": "" if m.get("Cuts band") is None else (
+                        "yes" if m.get("Cuts band") else "no"
                     ),
                 })
         return out

@@ -49,13 +49,15 @@ def t_critical_95(degrees_of_freedom: int) -> float:
 def ratio(target: float | None, reference: float | None, *, divided: bool = True) -> float | None:
     """Target ÷ reference, or the target itself when it is not divided.
 
-    None when a value is missing or the reference is zero.
+    None when a value is missing or the reference is zero or below: a volume
+    of zero or less is an empty box (noise around the background), and a
+    ratio to it means nothing.
     """
     if target is None:
         return None
     if not divided:
         return float(target)
-    if reference is None or float(reference) == 0.0:
+    if reference is None or float(reference) <= 0.0:
         return None
     return float(target) / float(reference)
 

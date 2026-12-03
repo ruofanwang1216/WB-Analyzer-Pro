@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
+from core import band_clarity, measure, provenance
 from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import tr
@@ -116,6 +117,16 @@ class ExportMixin:
             for code, values in session.warnings()
             if code == "saturated"
         ]
+        no_ratio = [
+            {"image": values["image"], "row": values["row"], "lanes": values["lanes"]}
+            for code, values in session.warnings()
+            if code == "no_ratio"
+        ]
+        cut_bands = [
+            {"image": values["image"], "row": values["row"], "bands": values["bands"]}
+            for code, values in session.warnings()
+            if code == "cut_band"
+        ]
         equal_boxes = bool(rows) and all(
             len({(m.get("box_width"), m.get("box_height")) for m in row.measurements}) == 1
             for row in rows
@@ -126,13 +137,30 @@ class ExportMixin:
             tone = canvas.get_image_transform_params()
             geometry = canvas.get_geometry_transform()
             source = self._source_file_for(state["path"])
+            raw = canvas.raw_pixels_for_estimation()
+            quant = self._quant_state(index)
             images.append({
+                "width": int(raw.shape[1]) if raw is not None else None,
+                "height": int(raw.shape[0]) if raw is not None else None,
+                "pixel_type": str(raw.dtype) if raw is not None else None,
+                "colour": bool(raw is not None and raw.ndim == 3),
+                "acquisition": provenance.scn_acquisition(source),
+                "detection": {
+                    "lanes": quant.get("lane_count"),
+                    "lanes_from": quant.get("lanes_from"),
+                    "boxes_from": (
+                        None if not quant.get("detections")
+                        else "Detect Band on the whole image" if quant.get("whole_image")
+                        else "regions drawn by the user"
+                    ),
+                    "bands": "bright on dark" if quant.get("light_on_dark", True) else "dark on light",
+                },
                 # The file the user imported; "path" is what was opened from it
                 # (for an Image Lab document, its converted copy).
                 "name": source.name,
                 "source": str(source),
                 "path": state["path"],
-                "pixels_sha256": _pixels_sha256(canvas.raw_pixels_for_estimation()),
+                "pixels_sha256": _pixels_sha256(raw),
                 "low": tone.low, "high": tone.high, "gamma": tone.gamma, "inverted": tone.inverted,
                 "rotation": geometry.rotation, "flip_x": geometry.flip_x, "flip_y": geometry.flip_y,
             })
@@ -147,7 +175,7 @@ class ExportMixin:
                 "replicates": len(protein.rows),
             })
         return {
-            "software": f"{APP_NAME} {VERSION}",
+            "software": f"{APP_NAME} {provenance.version_text(VERSION)}",
             "software_url": APP_URL,
             "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "metric": session.metric,
@@ -162,6 +190,8 @@ class ExportMixin:
             "baseline": table.baseline_group_name() if table is not None else "",
             "equal_boxes": equal_boxes,
             "saturated": saturated,
+            "no_ratio": no_ratio,
+            "cut_bands": cut_bands,
             "images": images,
         }
 
@@ -189,6 +219,8 @@ class ExportMixin:
                         "area_px": m.get("Area"),
                         "raw_volume": m.get("IntDen"),
                         "background_per_px": m.get("Background"),
+                        "background_from": m.get("Background from"),
+                        "box_cuts_band": m.get("Cuts band"),
                         "net_volume": m.get("Net IntDen"),
                         "saturated_px": m.get("Saturated"),
                         "band_seen": m.get("band_seen"),
@@ -206,6 +238,10 @@ class ExportMixin:
                 # The values that were measured: the same for the same data,
                 # whichever file or folder they are read from.
                 "pixels_sha256": image["pixels_sha256"],
+                "size_px": [image["width"], image["height"]],
+                "pixel_type": image["pixel_type"],
+                "acquisition": image["acquisition"],
+                "detection": image["detection"],
                 **(
                     {"read_through": "a converted copy holding the unchanged pixel values"}
                     if image["source"] != image["path"] else {}
@@ -224,11 +260,26 @@ class ExportMixin:
         ]
         figure = self._export_figure_window()
         return {
-            "software": {"name": APP_NAME, "version": VERSION, "url": APP_URL},
+            "software": {
+                "name": APP_NAME, "version": VERSION, "build": provenance.build_commit(),
+                "url": APP_URL,
+                "libraries": provenance.library_versions(),
+                "system": provenance.system_text(),
+            },
             "exported": info["exported"],
             "experiment_file": str(self._experiment_path) if self._experiment_path else None,
             "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",
             "background": BACKGROUND_METHOD,
+            "settings": {
+                "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
+                "strips_differ_at_noise": measure.STRIPS_DIFFER,
+                "slope_fit_within_noise": measure.SLOPE_FIT,
+                "box_cuts_band_share": measure.CUT_SHARE,
+                "band_seen_contrast": band_clarity.SEEN_CONTRAST,
+                "band_seen_faint_significance": band_clarity.FAINT_SIGNIFICANCE,
+                "band_seen_faint_share": band_clarity.FAINT_SHARE,
+            },
+            "ratios_left_empty": info["no_ratio"],
             "box_coordinates": "pixels of the image as shown (after rotation or flip)",
             "lane_names": info["lane_names"],
             "baseline": info["baseline"],

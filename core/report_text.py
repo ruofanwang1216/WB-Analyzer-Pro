@@ -50,6 +50,39 @@ def _saturation_sentence(info: dict[str, Any]) -> str:
     )
 
 
+def _lanes_word(lanes: Any) -> str:
+    return "lanes" if any(mark in str(lanes) for mark in "–,") else "lane"
+
+
+def _no_ratio_sentence(info: dict[str, Any]) -> str:
+    """Lanes for which no ratio was made, or "" when every lane has one."""
+    left = [
+        f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
+        for entry in info.get("no_ratio", [])
+    ]
+    if not left:
+        return ""
+    return (
+        "No ratio was calculated where the band it would be divided by was absent or "
+        "measured zero or less after background subtraction: " + "; ".join(left) + "."
+    )
+
+
+def _display_export_sentence(info: dict[str, Any]) -> str:
+    """Images that are not the detector's own data, or ""."""
+    names = [
+        image["name"] for image in info.get("images", [])
+        if image.get("pixel_type") == "uint8" or image.get("colour")
+    ]
+    if not names:
+        return ""
+    return (
+        f"{join_names(names)} {'is an' if len(names) == 1 else 'are'} 8-bit or colour "
+        f"image{'' if len(names) == 1 else 's'}, that is, exported for display and not the "
+        "detector's raw data; band volumes from such a file depend on how it was exported."
+    )
+
+
 def _spread(info: dict[str, Any]) -> str:
     """How the values of a group are summarised: "mean ± SD", "mean ± SEM" …"""
     kind = info.get("error_bars") or ERROR_SD
@@ -121,8 +154,9 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     if net:
         parts.append(
             "Local background was estimated for each box as the median pixel value of the "
-            "strips directly above and below it, and the net volume was obtained by "
-            "subtracting this background, multiplied by the box area, from the raw volume."
+            "strips directly above and below it (where the membrane background sloped across "
+            "the box, as the level between the two strips), and the net volume was obtained "
+            "by subtracting this background, multiplied by the box area, from the raw volume."
         )
     else:
         parts.append("No background was subtracted.")
@@ -142,6 +176,9 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         parts.append(
             f"The {volume} of {targets} is reported without normalization to a loading control."
         )
+    for sentence in (_no_ratio_sentence(info),):
+        if sentence:
+            parts.append(sentence)
     if replicates > 1:
         parts.append(
             f"Values are the {_spread(info)} of {replicates} replicates. "
@@ -154,6 +191,8 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         "and did not change the pixel values used for quantification."
     )
     parts.append(_saturation_sentence(info))
+    if _display_export_sentence(info):
+        parts.append(_display_export_sentence(info))
     return " ".join(parts)
 
 
@@ -248,6 +287,16 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
         )
     if info.get("saturated"):
         notes.append("Replace or exclude the bands with saturated pixels listed above.")
+    for entry in info.get("cut_bands", []):
+        notes.append(
+            f"{entry['image']}, row {entry['row']} ({entry['bands']}): the band reaches past "
+            "the top and bottom of its box, so its net volume is too low. Make the box taller."
+        )
+    if _display_export_sentence(info):
+        notes.append(
+            "Quantify from the imager's own file (for example .scn) or a 16-bit TIFF, "
+            "not from an 8-bit or colour export."
+        )
     if not lanes_are_named(list(info.get("lane_names", []))):
         notes.append("Name the lanes in the data table header and export again.")
     if not info.get("targets") or (info.get("has_loading") and not info.get("loadings")):

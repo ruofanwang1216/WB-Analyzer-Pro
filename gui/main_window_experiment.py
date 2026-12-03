@@ -113,6 +113,7 @@ class ExperimentMixin:
             "adjacent": bool(state.get("adjacent", False)),
             "detected": bool(state.get("detected", False)),
             "lanes_chosen": bool(state.get("lanes_chosen", False)),
+            "lanes_from": state.get("lanes_from"),
             "regions": [_rect_list(region) for region in state.get("regions") or []],
             "detections": frames,
         }
@@ -126,6 +127,8 @@ class ExperimentMixin:
                 state[key] = bool(saved[key])
         if saved.get("lane_count"):
             state["lane_count"] = int(saved["lane_count"])
+        if saved.get("lanes_from") in ("estimated", "set"):
+            state["lanes_from"] = saved["lanes_from"]
         try:
             state["regions"] = [QRectF(*region) for region in saved.get("regions") or []]
             frames = []

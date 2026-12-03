@@ -91,6 +91,7 @@ class QuantifyMixin:
             "adjacent": False,       # a faint adjacent band was seen
             "detected": False,       # detection has run for this image
             "lanes_chosen": False,   # the user set Lanes before the first detection
+            "lanes_from": None,      # "estimated" by Detect Band, or "set" in the Lanes field
         }
 
     def _quant_state(self, slot_index: int) -> dict:
@@ -360,6 +361,7 @@ class QuantifyMixin:
         state["detected"] = True
         state["whole_image"] = True
         state["regions"] = []
+        state["lanes_from"] = "set" if lane_count else "estimated"
         state["light_on_dark"] = bool(result.get("light_on_dark", True))
         state["adjacent"] = bool(result.get("adjacent_rows"))
         frames: list[dict] = []
@@ -529,6 +531,7 @@ class QuantifyMixin:
             self._quant_drop_empty_step(index)
             return
         state["lane_count"] = lane_count
+        state["lanes_from"] = "set"
         regions = [QRectF(region) for region in state["regions"]]
         state["detections"] = []
         state["regions"] = []
@@ -544,6 +547,7 @@ class QuantifyMixin:
         self._quant_remember(slot_index)
         state = self._quant_state(slot_index)
         state["lane_count"] = self.param_panel.get_lane_count()
+        state["lanes_from"] = "set"
         self._quant_detect_region(slot_index, roi, announce=True)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
@@ -693,7 +697,7 @@ class QuantifyMixin:
 
     def _quant_band_rois(self, slot_index: int) -> list[dict]:
         """Band boxes of one image in "#N" order, ready to measure."""
-        from core.measure import background_strips
+        from core.measure import background_profile
 
         canvas = self._image_panels[slot_index].canvas
         size = canvas.image_scene_size()
@@ -708,17 +712,24 @@ class QuantifyMixin:
                 position = len(rois)
                 box = boxes[position]
                 others = boxes[:position] + boxes[position + 1:]
-                strips = background_strips(box, others, (size.width(), size.height()))
+                profile = background_profile(box, others, (size.width(), size.height()))
                 rois.append({
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
                     "band": row_number,
                     # Same "#N" as the label drawn above the box on the image.
                     "band_label": f"#{position + 1}",
-                    # Local background: thin strips right above / below the box,
-                    # already mapped to raw-image space for the measurement.
-                    "background_rois": [
-                        canvas.map_canvas_roi_to_raw(QRectF(*strip)) for strip in strips
+                    # Local background: the thin strips right above / below the
+                    # box and the ones beyond them (which tell a sloped membrane
+                    # from signal beside the box), already mapped to raw-image
+                    # space for the measurement.
+                    "background_profile": [
+                        {
+                            "roi": canvas.map_canvas_roi_to_raw(QRectF(*entry["rect"])),
+                            "offset": entry["offset"],
+                            "near": entry["near"],
+                        }
+                        for entry in profile
                     ],
                     "light_on_dark": light_on_dark,
                 })
@@ -816,6 +827,7 @@ class QuantifyMixin:
         import pandas as pd
 
         from config.settings import APP_NAME, VERSION
+        from core import provenance
         from core.quant_session import BACKGROUND_METHOD, METRIC_NET
 
         from core.normalization import error_label
@@ -824,7 +836,10 @@ class QuantifyMixin:
         table = self._embedded_column_table
         used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
         method = [
-            ("Software", f"{APP_NAME} {VERSION}"),
+            ("Software", f"{APP_NAME} {provenance.version_text(VERSION)}"),
+            ("Libraries", ", ".join(
+                f"{name} {version}" for name, version in provenance.library_versions().items()
+            )),
             ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
             ("Value in the table and chart", used),
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
@@ -844,8 +859,18 @@ class QuantifyMixin:
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
-            ("Saturated pixels", "Pixels at the top of the image's intensity range inside the box; "
-                                 "a band with saturated pixels is under-estimated"),
+            ("Background from", "both strips: the two agree; slope between the strips: the "
+                                "membrane gets brighter across the box and the level at the middle "
+                                "of the box is used; cleaner strip: the other strip touches other "
+                                "signal; one strip: the other side is at the image border or "
+                                "another box"),
+            ("Box cuts band", "yes: the band reaches past the top and bottom of its box, so the "
+                              "background strips lie on the band and the net volume is too low"),
+            ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
+                                 "holds no band or measures zero or less"),
+            ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "
+                                 "box (the largest value for bright bands, 0 for dark bands on a "
+                                 "light ground); a band with saturated pixels is under-estimated"),
             ("Band seen", "no: the strongest third of the box's lines stands less than 2 pixel-noise "
                           "levels above the background strips, and the box is either within the "
                           "noise of a box of its size or under a quarter of the strongest band "
