@@ -19,6 +19,8 @@ jobs:
   tests:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # The whole suite takes 7 to 17 minutes; a run that hangs is stopped.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -48,4 +50,5 @@ jobs:
       - name: Run the test suite
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest tests -q
+        # A test that takes over five minutes prints where every thread is.
+        run: python -m pytest tests -q -o faulthandler_timeout=300
