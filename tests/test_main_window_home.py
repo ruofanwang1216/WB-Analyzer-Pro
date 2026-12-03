@@ -100,44 +100,43 @@ class MainWindowHomePageTests(unittest.TestCase):
             wb_figure._layout_workspace_host,
         )
 
-    def test_lane_settings_sit_under_the_file_list(self) -> None:
+    def test_detect_band_sits_in_a_bar_above_the_image(self) -> None:
         window = self._make_window()
         window.resize(1200, 800)
         window.show()
         self._app.processEvents()
         window._open_quantify_workspace()
+        self._app.processEvents()
 
         self.assertIs(window._main_splitter.widget(0), window._files_panel)
         self.assertIs(window._main_splitter.widget(1), window._workspace_splitter)
-        self.assertIs(window._param_panel_host.parentWidget(), window._files_panel)
-        # Files and lane settings are on screen together.
-        self.assertFalse(window._files_panel_collapsed)
+        # The bar is the first thing in the image column, not part of the sidebar.
+        bar = window._param_panel_host
+        self.assertIs(bar.parentWidget(), window._viewer_column)
+        self.assertIs(window._viewer_column.layout().itemAt(0).widget(), bar)
+        self.assertFalse(bar.isHidden())
         self.assertFalse(window._files_list.isHidden())
-        self.assertFalse(window._param_panel_host.isHidden())
         self.assertFalse(hasattr(window.param_panel, "_rotate_group"))
-        full_width = window._files_panel.width()
-
-        window._set_files_panel_collapsed(True)
-        self._app.processEvents()
-
-        # Folding the file list keeps the lane tools: only the list goes.
-        self.assertTrue(window._files_list.isHidden())
-        self.assertFalse(hasattr(window, "_files_drop_hint"))
-        self.assertFalse(window._param_panel_host.isHidden())
-        self.assertFalse(window._files_title.isHidden())
-        self.assertEqual(window._files_panel.width(), full_width)
-        # Here the list folds up, so the arrow points down to bring it back.
-        self.assertEqual(window._files_toggle_btn.property("arrow"), "down")
-        # With the list gone the lane settings move up under the header.
-        self.assertLess(
-            window._param_panel_host.mapTo(window._files_panel, QPoint()).y(), 80
+        image_area = (
+            window._empty_state if not window._empty_state.isHidden()
+            else window._viewer_container
         )
+        self.assertLessEqual(bar.geometry().bottom(), image_area.geometry().top())
+        self.assertLess(bar.height(), 60)
 
-        window._set_files_panel_collapsed(False)
-        self.assertFalse(window._files_list.isHidden())
-        self.assertEqual(window._files_toggle_btn.property("arrow"), "up")
+        # One line, with Detect Band first: it is the first thing to click.
+        panel = window.param_panel
+        in_order = [
+            panel._auto_lane_btn, panel._lanes_label, panel.lane_count,
+            panel._undo_btn, panel._clear_boxes_btn, panel._help_btn,
+        ]
+        lefts = [widget.mapTo(panel, QPoint()).x() for widget in in_order]
+        self.assertEqual(lefts, sorted(lefts))
+        tops = [widget.mapTo(panel, QPoint()).y() for widget in in_order]
+        self.assertLess(max(tops) - min(tops), 12)
+        self.assertGreaterEqual(panel._auto_lane_btn.height(), panel._undo_btn.height())
 
-    def test_collapsed_sidebar_is_a_rail_only_where_it_holds_just_files(self) -> None:
+    def test_collapsed_sidebar_is_a_rail_in_every_workspace(self) -> None:
         window = self._make_window()
         window.resize(1200, 800)
         window.show()
@@ -147,16 +146,25 @@ class MainWindowHomePageTests(unittest.TestCase):
         window._set_files_panel_collapsed(True)
         self._app.processEvents()
         self.assertEqual(window._files_panel.width(), rail)  # Home
+        self.assertEqual(window._files_toggle_btn.property("arrow"), "right")
 
         window._open_quantify_workspace()
         self._app.processEvents()
-        self.assertGreater(window._files_panel.width(), rail)
+        # The sidebar holds the files only; Detect Band stays with the image.
+        self.assertEqual(window._files_panel.width(), rail)
+        self.assertTrue(window._files_list.isHidden())
         self.assertFalse(window._param_panel_host.isHidden())
 
         window._open_layout_workspace()
         self._app.processEvents()
         self.assertEqual(window._files_panel.width(), rail)
         self.assertTrue(window._param_panel_host.isHidden())
+
+        window._set_files_panel_collapsed(False)
+        self._app.processEvents()
+        self.assertGreater(window._files_panel.width(), rail)
+        self.assertFalse(window._files_list.isHidden())
+        self.assertEqual(window._files_toggle_btn.property("arrow"), "left")
 
     def test_tool_switches_preserve_sidebar_state(self) -> None:
         window = self._make_window()

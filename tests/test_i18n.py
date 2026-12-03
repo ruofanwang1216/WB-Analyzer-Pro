@@ -23,7 +23,7 @@ class ChineseLocalizationTests(unittest.TestCase):
         self.assertEqual(tr("Import Images", LANG_ZH_CN), "导入图像")
         self.assertEqual(tr("Target", LANG_ZH_CN), "目的蛋白")
         self.assertEqual(tr("Loading", LANG_ZH_CN), "内参")
-        self.assertEqual(tr("Bands", LANG_ZH_CN), "条带")
+        self.assertEqual(tr("Detect Band", LANG_ZH_CN), "识别条带")
         self.assertEqual(tr("Net volume", LANG_ZH_CN), "净体积")
         self.assertEqual(tr("Band boxes", LANG_EN), "Band boxes")
 

@@ -138,11 +138,11 @@ PARAM_PANEL_STYLESHEET = f"""
     QPushButton#auto_lane_btn {{
         background-color: {COLOR_ACCENT};
         border: 1px solid {COLOR_ACCENT};
-        border-radius: 7px;
+        border-radius: 8px;
         color: #FEFEFE;
-        font-size: 12px;
-        font-weight: 600;
-        padding: 0px 8px;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 0px 14px;
     }}
     QPushButton#auto_lane_btn:hover {{
         background-color: {COLOR_ACCENT_TEXT};

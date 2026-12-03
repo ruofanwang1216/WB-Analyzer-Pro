@@ -23,7 +23,8 @@ The app has two workspaces and one Export button.
 
 1. **Import** a blot: a Bio-Rad Image Lab document (`.scn`) or a TIFF. Drag the
    file onto the window or click **Import Images**.
-2. Select the blot and click **Detect Band**. A box is placed on every band and
+2. Select the blot and click **Detect Band**, in the bar above the image. A box
+   is placed on every band and
    measured: each row of bands appears in the **Band rows** list, the **data
    table** fills itself, and the **bar chart** is drawn. From then on every
    change updates the numbers. Nothing is detected until you ask for it.

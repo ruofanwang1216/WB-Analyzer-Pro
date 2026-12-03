@@ -194,7 +194,7 @@ class ResultsPanel(QWidget):
         header.setMinimumSectionSize(20)
         for column, width in (
             (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
-            (_SIZE_COLUMN, 58),
+            (_SIZE_COLUMN, 96),
             (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
         ):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
@@ -259,8 +259,9 @@ class ResultsPanel(QWidget):
             self._language,
         )
         size_tip = tr(
-            "The size of this band in kDa (for example 42). "
-            "It is printed beside the strip in the figure and on the uncropped blot.",
+            "Optional: the size of this band in kDa (for example 42). When it is typed, it is "
+            "printed beside the strip in the figure and on the uncropped blot. "
+            "Left empty, nothing changes.",
             self._language,
         )
         table = self._rows_table
@@ -325,6 +326,7 @@ class ResultsPanel(QWidget):
                 size.setObjectName("row_protein_edit")
                 size.setAlignment(Qt.AlignmentFlag.AlignHCenter)
                 size.setToolTip(size_tip)
+                size.setPlaceholderText(tr("optional", self._language))
                 size.setAccessibleName(tr("Size in kDa", self._language))
                 size.editingFinished.connect(self._on_size_typed)
                 table.setCellWidget(

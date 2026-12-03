@@ -398,7 +398,7 @@ class MainWindow(
                 background-color: transparent;
                 border: none;
             }}
-            QFrame#files_card, QWidget#param_panel_host {{
+            QFrame#files_card {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid #D9E0DC;
                 border-radius: 10px;
@@ -512,23 +512,7 @@ class MainWindow(
         self._files_card_layout.addLayout(files_actions)
         files_layout.addWidget(self._files_card, 1)
 
-        # ROI settings are their own card under the files card.
-        self.param_panel = ParamPanel()
-        restyle_param_panel(self.param_panel)
-        self._param_panel_host = QWidget()
-        self._param_panel_host.setObjectName("param_panel_host")
-        self._param_panel_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        # The ROI card keeps its natural height; the files card takes the rest.
-        self._param_panel_host.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
-        )
-        self._param_panel_layout = QVBoxLayout(self._param_panel_host)
-        self._param_panel_layout.setContentsMargins(10, 9, 10, 10)
-        self._param_panel_layout.setSpacing(0)
-        self._param_panel_layout.addWidget(self.param_panel)
-        files_layout.addWidget(self._param_panel_host)
-        # Takes up the slack when the file list is folded, so the lane
-        # settings move up instead of stretching.
+        # Takes up the slack when the file list is folded into a rail.
         self._files_bottom_spacer = QSpacerItem(
             0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum
         )
@@ -552,6 +536,29 @@ class MainWindow(
         viewer_column_layout.setContentsMargins(8, 8, 4, 4)
         viewer_column_layout.setSpacing(6)
 
+        # Detect Band and the tools for the boxes: one bar above the image
+        # they act on (Quantify & Plot only).
+        self.param_panel = ParamPanel()
+        restyle_param_panel(self.param_panel)
+        self._param_panel_host = QWidget()
+        self._param_panel_host.setObjectName("param_panel_host")
+        self._param_panel_host.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self._param_panel_host.setStyleSheet(
+            "QWidget#param_panel_host {"
+            f"background-color: {COLOR_SURFACE};"
+            "border: 1px solid #D9E0DC;"
+            "border-radius: 10px;"
+            "}"
+        )
+        # The bar keeps its natural height; the image takes the rest.
+        self._param_panel_host.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+        )
+        self._param_panel_layout = QVBoxLayout(self._param_panel_host)
+        self._param_panel_layout.setContentsMargins(8, 6, 10, 6)
+        self._param_panel_layout.setSpacing(0)
+        self._param_panel_layout.addWidget(self.param_panel)
+        viewer_column_layout.addWidget(self._param_panel_host)
 
         self._viewer_container = QWidget()
         self._viewer_container.setObjectName("workspace_viewer_panel")
@@ -724,12 +731,7 @@ class MainWindow(
         *,
         persist: bool = True,
     ) -> None:
-        """Fold the file list away.
-
-        In the Quantify workspace only the list folds: the lane settings stay
-        where they are, with more room.  Where the sidebar holds nothing but
-        files (Home, Figure Layout) it shrinks to a narrow rail instead.
-        """
+        """Fold the file list away: the sidebar shrinks to a narrow rail."""
         if self._main_splitter is None:
             return
         if collapsed != self._files_panel_collapsed and collapsed:
@@ -751,11 +753,11 @@ class MainWindow(
     def _sync_param_panel_visibility(self) -> None:
         """Lay the sidebar out for the current workspace and fold state."""
         collapsed = self._files_panel_collapsed
-        show_roi = self._lane_settings_belong_on_screen()
-        # A rail only when there is nothing else to show in the sidebar.
-        rail = collapsed and not show_roi
+        # The sidebar holds the files only, so folded it is a rail everywhere.
+        rail = collapsed
 
-        self._param_panel_host.setVisible(show_roi)
+        # The bar with Detect Band belongs to Quantify & Plot.
+        self._param_panel_host.setVisible(self._lane_settings_belong_on_screen())
         self._files_title.setVisible(not rail)
         self._files_list.setVisible(not collapsed)
         self._export_all_tiffs_btn.setVisible(not collapsed)
@@ -778,12 +780,8 @@ class MainWindow(
             sidebar_layout.setContentsMargins(8, 8, 2, 8)
             self._files_card_layout.setContentsMargins(8, 8, 8, 8)
         sidebar_layout.invalidate()
-        # The arrow shows where the click sends the files: into a rail on the
-        # left, or (with the lane settings below) up into the card header.
-        if show_roi:
-            self._set_files_toggle_arrow("down" if collapsed else "up")
-        else:
-            self._set_files_toggle_arrow("right" if collapsed else "left")
+        # The arrow shows where the click sends the files: into a rail on the left.
+        self._set_files_toggle_arrow("right" if collapsed else "left")
         self._files_toggle_btn.setToolTip(
             tr(
                 "Expand Uploaded Files panel"

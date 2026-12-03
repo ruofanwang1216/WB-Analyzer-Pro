@@ -236,7 +236,6 @@ _ZH_CN: dict[str, str] = {
 
     # ── Quantify & Plot: bands, band rows, data table ─────────────────────────
     "Band boxes": "条带框",
-    "Bands": "条带",
     "Detect Band": "识别条带",
     "Find, box and measure the bands of the selected image. Boxes you moved or drew are replaced.": "识别、框选并测量所选图像的条带。你移动过或自己画的框会被替换。",
     "Clear boxes": "清除条带框",
@@ -280,7 +279,8 @@ _ZH_CN: dict[str, str] = {
     "Boxes cleared. Undo ({key}) brings them back; or drag a box round a row of bands to measure it.": "条带框已清除。按“撤销”（{key}）可恢复；也可以在一排条带上拖一个框重新测量。",
     "Nothing to undo.": "没有可撤销的操作。",
     "Size in kDa": "分子量（kDa）",
-    "The size of this band in kDa (for example 42). It is printed beside the strip in the figure and on the uncropped blot.": "这条带的分子量，单位 kDa（例如 42）。它会标在图中条带的旁边，也会标在未裁剪的原始印迹图上。",
+    "Optional: the size of this band in kDa (for example 42). When it is typed, it is printed beside the strip in the figure and on the uncropped blot. Left empty, nothing changes.": "可选：这条带的分子量，单位 kDa（例如 42）。填写后会标在图中条带的旁边，也会标在未裁剪的原始印迹图上。不填则没有任何影响。",
+    "optional": "可选",
     "The figure was built from the measured bands. After changes in Quantify & Plot, Use Measured Bands builds it again.": "已用测量过的条带建立印迹图。在“定量与作图”中改动之后，点击“使用已测量的条带”可重新建立。",
     "kDa Marks": "kDa 标记",
     "Show a size mark (for example 42 kDa) to the left of every strip. Double-click a mark to type its size.": "在每条条带左侧显示分子量标记（例如 42 kDa）。双击标记即可输入数值。",

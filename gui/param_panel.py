@@ -148,13 +148,22 @@ class ParamPanel(QWidget):
         root.setContentsMargins(8, 8, 8, 8)
         root.setSpacing(6)
 
-        # The group keeps its title for accessibility; the visible heading is
-        # the compact "Bands ? … Lanes [− n +]" row below.
+        # One bar above the image it acts on: the first thing to click after an
+        # import comes first.  The group keeps its title for accessibility.
         self._roi_group = QGroupBox("Band boxes")
         self._roi_group.setFlat(True)
-        layout = QVBoxLayout(self._roi_group)
+        layout = QHBoxLayout(self._roi_group)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(7)
+        layout.setSpacing(8)
+
+        self._auto_lane_btn = QPushButton("Detect Band")
+        self._auto_lane_btn.setObjectName("auto_lane_btn")
+        self._auto_lane_btn.setFixedHeight(30)
+        self._auto_lane_btn.setMinimumWidth(132)
+        self._auto_lane_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._auto_lane_btn.clicked.connect(self.auto_lane_detect_requested)
+        layout.addWidget(self._auto_lane_btn)
+        layout.addSpacing(6)
 
         self.lane_count = QSpinBox()
         self.lane_count.setObjectName("lane_count")
@@ -162,68 +171,48 @@ class ParamPanel(QWidget):
         self.lane_count.setValue(3)
         self.lane_count.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         self.lane_count.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lane_count.setFixedSize(34, 24)
+        self.lane_count.setFixedSize(36, 26)
         self.lane_count.valueChanged.connect(self.params_changed)
 
         lane_dec = QPushButton("−")
         lane_dec.setObjectName("lane_dec")
-        lane_dec.setFixedSize(24, 24)
+        lane_dec.setFixedSize(26, 26)
         lane_dec.clicked.connect(lambda: self.lane_count.setValue(self.lane_count.value() - 1))
 
         lane_inc = QPushButton("+")
         lane_inc.setObjectName("lane_inc")
-        lane_inc.setFixedSize(24, 24)
+        lane_inc.setFixedSize(26, 26)
         lane_inc.clicked.connect(lambda: self.lane_count.setValue(self.lane_count.value() + 1))
 
-        self._roi_title = QLabel("Bands")
-        self._roi_title.setObjectName("roi_card_title")
-        self._help_btn = QToolButton()
-        self._help_btn.setObjectName("roi_help_btn")
-        self._help_btn.setText("?")
-        self._help_btn.setFixedSize(16, 16)
-        self._help_btn.clicked.connect(self._show_help_tooltip)
         self._lanes_label = QLabel("Lanes")
         self._lanes_label.setObjectName("lanes_label")
-
-        header_row = QHBoxLayout()
-        header_row.setContentsMargins(0, 0, 0, 0)
-        header_row.setSpacing(4)
-        header_row.addWidget(self._roi_title)
-        header_row.addWidget(self._help_btn)
-        header_row.addStretch(1)
-        header_row.addWidget(self._lanes_label)
-        header_row.addSpacing(2)
-        header_row.addWidget(lane_dec)
-        header_row.addWidget(self.lane_count)
-        header_row.addWidget(lane_inc)
-        layout.addLayout(header_row)
-
-        self._auto_lane_btn = QPushButton("Detect Band")
-        self._auto_lane_btn.setObjectName("auto_lane_btn")
-        self._auto_lane_btn.setFixedHeight(26)
-        self._auto_lane_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._auto_lane_btn.clicked.connect(self.auto_lane_detect_requested)
-        layout.addWidget(self._auto_lane_btn)
-
-        self._clear_boxes_btn = QPushButton("Clear boxes")
-        self._clear_boxes_btn.setObjectName("manual_roi_btn")
-        self._clear_boxes_btn.setFixedHeight(26)
-        self._clear_boxes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._clear_boxes_btn.clicked.connect(self.clear_boxes_requested)
+        lanes_row = QHBoxLayout()
+        lanes_row.setContentsMargins(0, 0, 0, 0)
+        lanes_row.setSpacing(4)
+        lanes_row.addWidget(self._lanes_label)
+        lanes_row.addSpacing(2)
+        lanes_row.addWidget(lane_dec)
+        lanes_row.addWidget(self.lane_count)
+        lanes_row.addWidget(lane_inc)
+        layout.addLayout(lanes_row)
+        layout.addSpacing(6)
 
         self._undo_btn = QPushButton("Undo")
         self._undo_btn.setObjectName("manual_roi_btn")
         self._undo_btn.setFixedHeight(26)
+        self._undo_btn.setMinimumWidth(64)
         self._undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._undo_btn.setEnabled(False)
         self._undo_btn.clicked.connect(self.undo_requested)
+        layout.addWidget(self._undo_btn)
 
-        boxes_row = QHBoxLayout()
-        boxes_row.setContentsMargins(0, 0, 0, 0)
-        boxes_row.setSpacing(6)
-        boxes_row.addWidget(self._undo_btn, 1)
-        boxes_row.addWidget(self._clear_boxes_btn, 2)
-        layout.addLayout(boxes_row)
+        self._clear_boxes_btn = QPushButton("Clear boxes")
+        self._clear_boxes_btn.setObjectName("manual_roi_btn")
+        self._clear_boxes_btn.setFixedHeight(26)
+        self._clear_boxes_btn.setMinimumWidth(96)
+        self._clear_boxes_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._clear_boxes_btn.clicked.connect(self.clear_boxes_requested)
+        layout.addWidget(self._clear_boxes_btn)
 
         # Shown only when detection finds a faint band right next to a main
         # band.  Off: boxes wrap the main band only.  On: both bands together.
@@ -236,9 +225,16 @@ class ParamPanel(QWidget):
             lambda _checked: self.auto_lane_detect_requested.emit()
         )
         layout.addWidget(self._adjacent_band_check)
+        layout.addStretch(1)
+
+        self._help_btn = QToolButton()
+        self._help_btn.setObjectName("roi_help_btn")
+        self._help_btn.setText("?")
+        self._help_btn.setFixedSize(18, 18)
+        self._help_btn.clicked.connect(self._show_help_tooltip)
+        layout.addWidget(self._help_btn)
 
         root.addWidget(self._roi_group)
-        root.addStretch()
         self.set_language(self._language)
 
     def _show_help_tooltip(self) -> None:
@@ -252,7 +248,6 @@ class ParamPanel(QWidget):
         """Refresh the wording without changing any setting."""
         self._language = language
         self._roi_group.setTitle(tr("Band boxes", language))
-        self._roi_title.setText(tr("Bands", language))
         self._lanes_label.setText(tr("Lanes", language))
         self._auto_lane_btn.setText(tr("Detect Band", language))
         self._auto_lane_btn.setToolTip(tr(
