@@ -48,8 +48,8 @@ The app has two workspaces and one Export button.
      were before the last change (Detect Band, another lane count, a box
      drawn or moved, Clear boxes, a deleted row), with the roles and
      protein names the rows had, up to 30 steps back;
-   - type each row's **protein** (pERK, ERK, Vinculin) and, if you like, its
-     size in **kDa**: the table, the chart and the export use these names, and rows with the same name count as
+   - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
+     and the export use these names, and rows with the same name count as
      replicates of that protein. With more than one target, each target has
      a **Divide by** chooser (the loading control, another target such as the
      total protein, or nothing), and the data table and the chart switch
@@ -93,12 +93,10 @@ Plot. Everything stays editable: frames, labels, conditions table, text and
 lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
 and **Saved Templates** / **Saved Blots** reuse earlier work.
 
-**Size marks.** Type the size of each band in the **kDa** field of its row in
-the Band rows list (42, or 42/44 for a doublet): the figure prints "42 kDa" to
-the left of that strip, and the uncropped blots, the legend draft, the
-workbook and the record carry it too. In a figure made from scratch, **kDa
-Marks** shows a mark beside every strip; double-click it to type the size.
-The sizes are the ones you type: they are not read from a ladder.
+**Size marks.** Sizes are typed on the figure, not in Quantify & Plot: **kDa
+Marks** shows a mark to the left of every strip; double-click a mark to type
+its size (42 kDa). The marks are off until you switch them on, and they are
+what you type: nothing is read from a ladder.
 
 The blot frames of a figure have one size, in every panel: the tallest strip
 sets the height, and frames that are still empty take it too. A frame filled
@@ -126,7 +124,7 @@ in the same file, with its labels, size marks, texts and lines.
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
-| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named, with their size in kDa when it was typed |
+| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis |
 

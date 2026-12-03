@@ -81,9 +81,8 @@ class ResultsPanelTests(unittest.TestCase):
 
         headers = self._headers()
 
-        self.assertEqual(
-            headers[1:7], ["Band row", "Protein", "kDa", "Role", "Divide by", "Replicate"]
-        )
+        self.assertEqual(headers[1:6], ["Band row", "Protein", "Role", "Divide by", "Replicate"])
+        self.assertNotIn("kDa", headers)
         self.assertNotIn("Check", headers)
         self.assertFalse(hasattr(self.panel, "_details_btn"))
         self.assertFalse(any(

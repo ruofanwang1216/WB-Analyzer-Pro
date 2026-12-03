@@ -44,7 +44,7 @@ class ChineseLocalizationTests(unittest.TestCase):
             results._rows_table.horizontalHeaderItem(column).text()
             for column in range(results._rows_table.columnCount())
         ]
-        self.assertEqual(headers[1:8], ["所在行", "蛋白", "kDa", "角色", "除以", "重复", "条带"])
+        self.assertEqual(headers[1:7], ["所在行", "蛋白", "角色", "除以", "重复", "条带"])
         self.assertEqual(headers[-3:], ["局部背景（每像素）", "净体积", "饱和像素"])
         self.assertEqual(dialog.windowTitle(), "图像显示调整")
         self.assertFalse(hasattr(dialog, "_note"))

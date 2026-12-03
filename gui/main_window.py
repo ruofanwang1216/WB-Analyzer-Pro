@@ -2003,7 +2003,6 @@ class MainWindow(
         self.param_panel.undo_requested.connect(self._quant_undo)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
         self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
-        self.results_panel.sizeChanged.connect(self._on_quant_row_size_changed)
         self.results_panel.referenceChanged.connect(self._on_quant_reference_changed)
         self.results_panel.rowDeleteRequested.connect(self._on_quant_row_delete_requested)
 
@@ -2103,7 +2102,6 @@ class MainWindow(
                 "role": row.role,
                 "replicate": row.replicate,
                 "name": row.name,
-                "size": row.size_label,
                 "boxes": boxes,
                 "band_spans": self._band_spans(pixels[slot_index], boxes, slot_index),
                 "image_size": canvas.image_scene_size(),

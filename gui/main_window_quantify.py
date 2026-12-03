@@ -865,11 +865,6 @@ class QuantifyMixin:
         self._quant_session.set_name(image_key, row_number, name)
         self._refresh_quant_results()
 
-    def _on_quant_row_size_changed(self, image_key: str, row_number: int, size: str) -> None:
-        """A size in kDa was typed on a band row: the figure and the export print it."""
-        self._quant_session.set_size(image_key, row_number, size)
-        self._refresh_quant_results()
-
     def _on_quant_reference_changed(self, target: str, reference: str) -> None:
         """Another "Divide by" was picked for a target protein."""
         self._quant_session.set_reference(target, reference)

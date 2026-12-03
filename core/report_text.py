@@ -188,13 +188,11 @@ def figure_legend(info: dict[str, Any]) -> str:
         if info.get("baseline"):
             chart += f" relative to {info['baseline']}"
         if replicates > 1:
-            chart += f" ({_spread(info)}, n = {replicates} replicates)"
+            points = "; points are the single replicates" if info.get("data_points") else ""
+            chart += f" ({_spread(info)}, n = {replicates} replicates{points})"
         elif replicates == 1:
             chart += " (n = 1)"
         parts.append(chart + ".")
-    sizes = [f"{name}, {size}" for name, size in (info.get("sizes") or []) if name and size]
-    if sizes:
-        parts.append(f"Molecular sizes: {'; '.join(sizes)}.")
     parts.append(
         "Blots were cropped for presentation; the original uncropped blots, with the "
         f"cropped regions outlined, are shown in Supplementary Fig. S1 ({UNCROPPED_FILE})."
@@ -239,17 +237,10 @@ def display_settings_lines(info: dict[str, Any]) -> list[str]:
 
 def before_you_submit(info: dict[str, Any]) -> list[str]:
     """What the package does not contain yet and the journal will ask for."""
-    notes = []
-    if not info.get("sizes"):
-        notes.append("Add molecular weight markers to the figure and to the uncropped blots.")
-    elif info.get("sizes_missing"):
-        notes.append(
-            "No size (kDa) was typed for " + join_names(list(info["sizes_missing"]))
-            + ": add it in the Band rows list, so every blot carries its size mark."
-        )
-    notes.append(
-        "State the number of independent experiments and the statistical test in the legend."
-    )
+    notes = [
+        "Add molecular weight markers to the figure and to the uncropped blots.",
+        "State the number of independent experiments and the statistical test in the legend.",
+    ]
     if int(info.get("replicates") or 0) < 3:
         notes.append(
             "Fewer than three replicates were quantified: add replicates before reporting "

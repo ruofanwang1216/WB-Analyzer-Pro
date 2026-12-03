@@ -175,7 +175,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def set_measured_rows_provider(self, provider: Callable[[], dict]) -> None:
         """``provider()`` → ``{"rows": [...], "lane_names": [...]}`` from Quantify & Plot.
 
-        Each row: ``image_path``, ``name``, ``size`` ("42 kDa" or ""), ``boxes``
+        Each row: ``image_path``, ``name``, ``boxes``
         (QRectF per lane, in the image as shown), ``image_size``,
         ``image_transform``, ``geometry_transform``.
         """
@@ -262,8 +262,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 )
             if row.get("name"):
                 slot.label = str(row["name"])
-            # The size typed for the row ("42 kDa") stands to the left of its strip.
-            slot.mw_marker = str(row.get("size") or "")
+            # No size marks until "kDa Marks" is switched on.
+            slot.mw_marker = ""
             frame = self._canvas._blot_frames.get(
                 SourceRef(panel_idx=0, slot_idx=slot_index, field="blot").key()
             )
@@ -272,9 +272,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 slot.display_height_pt = frame_width_pt / (crop.w / crop.h)
         if frame_width_pt > 0:
             self._level_strip_heights(frame_width_pt)
-        self._project.global_layout.show_mw_labels = any(
-            slot.mw_marker for slot in panel.blot_slots
-        )
+        self._project.global_layout.show_mw_labels = False
         self._sync_size_marks_button()
 
         if lane_names:

@@ -123,12 +123,9 @@ class BatchRunTests(FlowCase):
 
     def test_a_saved_experiment_is_repeated_with_its_names_and_boxes(self) -> None:
         window = self._open(self._two_row_blot())
-        for index, (name, size) in enumerate([("pERK", "42"), ("GAPDH", "37")]):
+        for index, name in enumerate(["pERK", "GAPDH"]):
             field = window.results_panel.name_edit(index)
             field.setText(name)
-            field.editingFinished.emit()
-            field = window.results_panel.size_edit(index)
-            field.setText(size)
             field.editingFinished.emit()
         self._pump()
         saved = window.save_experiment(self.folder / "run one.wbexp")
@@ -147,7 +144,7 @@ class BatchRunTests(FlowCase):
             [(r["Protein"], int(r["Lane"]), float(r["Net volume (Net IntDen)"])) for r in bands],
             expected,
         )
-        self.assertEqual({record["Size (kDa)"] for record in bands}, {"42", "37"})
+        self.assertNotIn("Size (kDa)", bands[0])
         record = json.loads((self.out / "run one" / "analysis_record.json").read_text("utf-8"))
         self.assertEqual(record["experiment_file"], str(saved))
 

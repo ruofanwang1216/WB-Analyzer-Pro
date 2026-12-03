@@ -98,20 +98,6 @@ def _overlap(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> float
     return width * height / smaller
 
 
-def clean_size(text: Any) -> str:
-    """A size as typed ("45", "45 kDa", "42/44 kDa") without the unit."""
-    text = " ".join(str(text or "").split())
-    if text.lower().endswith("kda"):
-        text = text[:-3].rstrip()
-    return text
-
-
-def size_label(size: str) -> str:
-    """"45" → "45 kDa"; "" stays ""."""
-    size = clean_size(size)
-    return f"{size} kDa" if size else ""
-
-
 @dataclass
 class BandRow:
     """One row of bands on one image, with its place in the experiment."""
@@ -123,7 +109,6 @@ class BandRow:
     role: str = ROLE_TARGET
     replicate: int | None = None         # None for ignored rows
     name: str = ""                       # the protein, as typed ("" until named)
-    size: str = ""                       # its size in kDa, as typed ("" when not given)
     divided_by: tuple[str, int] | None = None   # key of the row this target is divided by
 
     @property
@@ -134,11 +119,6 @@ class BandRow:
     def protein(self) -> str:
         """The protein this row belongs to (see ``protein_id``); "" when ignored."""
         return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name)
-
-    @property
-    def size_label(self) -> str:
-        """The size as it is printed beside a blot ("45 kDa"); "" when not given."""
-        return size_label(self.size)
 
     @property
     def lane_count(self) -> int:
@@ -203,11 +183,6 @@ class Protein:
     def id(self) -> str:
         return protein_id(self.role, self.name)
 
-    @property
-    def size(self) -> str:
-        """The size in kDa typed for this protein ("" when none was)."""
-        return next((row.size for row in self.rows if row.size), "")
-
 
 @dataclass
 class _ImageEntry:
@@ -224,7 +199,6 @@ class QuantSession:
         self._images: dict[str, _ImageEntry] = {}
         self._role_overrides: dict[tuple[str, int], str] = {}
         self._names: dict[tuple[str, int], str] = {}
-        self._sizes: dict[tuple[str, int], str] = {}
         # Target protein → what it is divided by (a protein id or REFERENCE_NONE).
         self._references: dict[str, str] = {}
         self.metric = METRIC_NET
@@ -310,7 +284,7 @@ class QuantSession:
             roles[new_index] = role
             targets += role == ROLE_TARGET
             loadings += role == ROLE_LOADING
-        for store in (self._role_overrides, self._names, self._sizes):
+        for store in (self._role_overrides, self._names):
             for key in [k for k in store if k[0] == image_key]:
                 del store[key]
         for new_index, role in roles.items():
@@ -318,8 +292,6 @@ class QuantSession:
             old_index = old_of.get(new_index)
             if old_index is not None and old_rows[old_index].name:
                 self._names[(image_key, new_index + 1)] = old_rows[old_index].name
-            if old_index is not None and old_rows[old_index].size:
-                self._sizes[(image_key, new_index + 1)] = old_rows[old_index].size
 
     def remove_image(self, image_key: str) -> None:
         self._images.pop(image_key, None)
@@ -329,11 +301,10 @@ class QuantSession:
         self._images.clear()
         self._role_overrides.clear()
         self._names.clear()
-        self._sizes.clear()
         self._references.clear()
 
     def _drop_stale_keys(self, image_key: str, row_count: int) -> None:
-        for store in (self._role_overrides, self._names, self._sizes):
+        for store in (self._role_overrides, self._names):
             for key in [k for k in store if k[0] == image_key and k[1] > row_count]:
                 del store[key]
 
@@ -347,12 +318,12 @@ class QuantSession:
         out, so they still follow the usual order after reopening.
         """
         images: dict[str, dict[str, dict[str, str]]] = {}
-        for store, label in self._choice_stores():
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
             for (image_key, row_number), value in store.items():
                 if image_key in self._images:
-                    images.setdefault(
-                        image_key, {"roles": {}, "names": {}, "sizes": {}}
-                    )[label][str(row_number)] = value
+                    images.setdefault(image_key, {"roles": {}, "names": {}})[label][
+                        str(row_number)
+                    ] = value
         return {
             "metric": self.metric,
             "references": dict(self._references),
@@ -373,7 +344,7 @@ class QuantSession:
             entry = self._images.get(image_key)
             if entry is None:
                 continue
-            for store, label in self._choice_stores():
+            for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
                 for key in [k for k in store if k[0] == image_key]:
                     del store[key]
                 for row_number, value in (chosen.get(label) or {}).items():
@@ -388,20 +359,15 @@ class QuantSession:
             for target, reference in (state.get("references") or {}).items()
         }
 
-    def _choice_stores(self) -> tuple[tuple[dict[tuple[str, int], str], str], ...]:
-        """What the user said about single rows, with the name each has in a saved state."""
-        return (
-            (self._role_overrides, "roles"), (self._names, "names"), (self._sizes, "sizes"),
-        )
-
     def choices(self, image_key: str) -> dict[str, Any]:
-        """Roles, names and sizes chosen for one image, and every "Divide by": for Undo."""
-        out: dict[str, Any] = {
-            label: {key[1]: value for key, value in store.items() if key[0] == image_key}
-            for store, label in self._choice_stores()
+        """Roles and names chosen for one image, and every "Divide by": for Undo."""
+        return {
+            "roles": {key[1]: value for key, value in self._role_overrides.items()
+                      if key[0] == image_key},
+            "names": {key[1]: value for key, value in self._names.items()
+                      if key[0] == image_key},
+            "references": dict(self._references),
         }
-        out["references"] = dict(self._references)
-        return out
 
     def restore_choices(self, image_key: str, choices: dict[str, Any]) -> None:
         """Take back what ``choices`` gave, once the image is measured again.
@@ -411,7 +377,7 @@ class QuantSession:
         """
         entry = self._images.get(image_key)
         row_count = len(entry.rows) if entry is not None else 0
-        for store, label in self._choice_stores():
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
             for key in [k for k in store if k[0] == image_key]:
                 del store[key]
             for row_number, value in (choices.get(label) or {}).items():
@@ -438,15 +404,6 @@ class QuantSession:
         if before is None or before.role == ROLE_IGNORE:
             return
         old_id, new_id = before.protein, protein_id(before.role, name)
-        if name and key not in self._sizes:
-            # One more row of a protein whose size is known already.
-            known = next(
-                (row.size for row in self._numbered_rows()
-                 if row.key != key and row.protein == new_id and row.size),
-                "",
-            )
-            if known:
-                self._sizes[key] = known
         if old_id == new_id or any(row.protein == old_id for row in self._numbered_rows()):
             return
         # The protein was renamed as a whole: what was said about it stays true.
@@ -455,26 +412,6 @@ class QuantSession:
         for target, reference in list(self._references.items()):
             if reference == old_id:
                 self._references[target] = new_id
-
-    def set_size(self, image_key: str, row_number: int, size: str) -> None:
-        """The size in kDa of the band in one row, as typed ("" takes it away).
-
-        Rows of the same protein show the same band: the size goes to all of
-        them, so it is typed once.
-        """
-        size = clean_size(size)
-        key = (image_key, int(row_number))
-        row = next((row for row in self._numbered_rows() if row.key == key), None)
-        keys = [key]
-        if row is not None and row.name and row.role != ROLE_IGNORE:
-            keys += [
-                other.key for other in self._numbered_rows() if other.protein == row.protein
-            ]
-        for each in keys:
-            if size:
-                self._sizes[each] = size
-            else:
-                self._sizes.pop(each, None)
 
     def set_reference(self, target: str, reference: str | None) -> None:
         """What a target protein is divided by.
@@ -505,7 +442,7 @@ class QuantSession:
             elif following:
                 self._role_overrides.setdefault(row.key, row.role)
         del entry.rows[number - 1]
-        for store in (self._role_overrides, self._names, self._sizes):
+        for store in (self._role_overrides, self._names):
             store.pop((image_key, number), None)
             for key in sorted(k for k in store if k[0] == image_key and k[1] > number):
                 store[(image_key, key[1] - 1)] = store.pop(key)
@@ -559,7 +496,6 @@ class QuantSession:
                     measurements=measurements,
                     role=role,
                     name=self._names.get(key, ""),
-                    size=self._sizes.get(key, ""),
                 ))
         counted: dict[str, int] = {}
         for row in out:
@@ -807,7 +743,6 @@ class QuantSession:
                     "Image": row.image_name,
                     "Row": row.row_number,
                     "Protein": row.name,
-                    "Size (kDa)": row.size,
                     "Role": role_names[row.role],
                     "Divided by": divided_by.get(row.key, ""),
                     "Replicate": row.replicate,

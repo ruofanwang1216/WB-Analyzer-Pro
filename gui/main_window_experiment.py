@@ -174,7 +174,7 @@ class ExperimentMixin:
                 ],
                 "quant": self._saved_quant_state(self._quant_state(slot_index)),
                 "rows": session_state["images"].get(
-                    slot["path"], {"roles": {}, "names": {}, "sizes": {}}
+                    slot["path"], {"roles": {}, "names": {}}
                 ),
             })
         for entry in sorted(

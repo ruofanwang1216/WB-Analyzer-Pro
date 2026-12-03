@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtWidgets import QComboBox
+from PySide6.QtWidgets import QComboBox, QLabel
 
 from core.normalization import ERROR_SEM
 from core.quant_session import ROLE_LOADING, ROLE_TARGET, protein_id
@@ -164,9 +164,7 @@ class ProteinFlowTests(FlowCase):
         self.assertEqual(table.current_protein(), protein_id(ROLE_TARGET, "ERK"))
 
 
-class ErrorBarChoiceTests(FlowCase):
-    """SD, SEM or 95% CI: chosen on the chart, drawn at once, written into the export."""
-
+class _ReplicateCase(FlowCase):
     def _replicate_window(self):
         window = self._open(
             self._two_row_blot(),
@@ -177,6 +175,10 @@ class ErrorBarChoiceTests(FlowCase):
         )
         self.assertEqual(max(row.replicate for row in self._rows(window)), 3)
         return window
+
+
+class ErrorBarChoiceTests(_ReplicateCase):
+    """SD, SEM or 95% CI: chosen on the chart, drawn at once, written into the export."""
 
     def test_the_chart_has_a_chooser_and_the_bars_follow_it(self) -> None:
         window = self._replicate_window()
@@ -230,6 +232,30 @@ class ErrorBarChoiceTests(FlowCase):
             self.assertIn("mean ± SEM of 3 replicates", methods)
             self.assertIn("(mean ± SEM, n = 3 replicates)", methods)
 
+    def test_one_replicate_has_no_error_bar_and_the_chooser_says_so(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        combo = table._error_combo
+        label = next(
+            child for child in combo.parent().findChildren(QLabel)
+            if child.text().startswith("Error bars")
+        )
+
+        self.assertFalse(combo.isEnabled())
+        self.assertEqual(label.text(), "Error bars (need 2 replicates)")
+        self.assertIn("at least two replicates", combo.toolTip())
+        self.assertEqual(set(table._preview_plot.shown_errors()), {0.0})
+
+    def test_with_replicates_the_chooser_is_open(self) -> None:
+        table = self._replicate_window()._embedded_column_table
+        label = next(
+            child for child in table._error_combo.parent().findChildren(QLabel)
+            if child.text().startswith("Error bars")
+        )
+
+        self.assertTrue(table._error_combo.isEnabled())
+        self.assertEqual(label.text(), "Error bars")
+
     def test_one_replicate_has_no_spread_in_the_export(self) -> None:
         window = self._open(self._two_row_blot())
 
@@ -240,6 +266,76 @@ class ErrorBarChoiceTests(FlowCase):
         self.assertTrue(summary["Normalized SD"].isna().all())
         self.assertTrue(summary["Normalized SEM"].isna().all())
         self.assertEqual(set(summary["Valid Replicates"]), {1})
+
+
+class DataPointsTests(_ReplicateCase):
+    """Every replicate as a point on its bar: a box on the chart, off until it is ticked."""
+
+    @staticmethod
+    def _dark_pixels(table) -> int:
+        """Pixels of the chart that are as dark as a point (bars are grey, points black)."""
+        image = table._preview_plot.grab().toImage()
+        return sum(
+            1
+            for x in range(image.width())
+            for y in range(0, image.height(), 2)
+            if image.pixelColor(x, y).lightness() < 40
+        )
+
+    def test_the_box_on_the_chart_draws_the_replicates(self) -> None:
+        window = self._replicate_window()
+        table = window._embedded_column_table
+        check = table._points_check
+
+        self.assertEqual(check.text(), "Data points")
+        self.assertFalse(check.isChecked())
+        self.assertFalse(table.data_points_shown())
+        before = self._dark_pixels(table)
+
+        check.click()
+        self._pump(0.1)
+
+        self.assertTrue(table.data_points_shown())
+        self.assertGreater(self._dark_pixels(table), before)
+        # One point per replicate in every group.
+        self.assertEqual({len(values) for values in table._preview_plot._grouped_values}, {3})
+
+    def test_the_box_follows_the_chart_style_window(self) -> None:
+        table = self._replicate_window()._embedded_column_table
+
+        table._figure_style_config.show_scatter = True
+        table._on_style_config_changed()
+
+        self.assertTrue(table._points_check.isChecked())
+
+    def test_points_are_kept_when_the_chart_is_drawn_again_and_named_in_the_export(self) -> None:
+        window = self._replicate_window()
+        table = window._embedded_column_table
+        table.set_data_points_shown(True)
+
+        table.auto_generate_figure()
+        self._pump(0.1)
+
+        self.assertTrue(table._points_check.isChecked())
+        info = window._export_info()
+        self.assertTrue(info["data_points"])
+        self.assertTrue(window._analysis_record(info)["data_points"])
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+        self.assertIn("n = 3 replicates; points are the single replicates)", methods)
+
+    def test_the_box_is_translated(self) -> None:
+        window = self._open(self._two_row_blot())
+        window._set_language("zh_CN", persist=False)
+        self._pump(0.1)
+        table = window._embedded_column_table
+        self.assertEqual(table._points_check.text(), "数据点")
+        self.assertEqual(
+            [child.text() for child in table._points_check.parent().findChildren(QLabel)
+             if "误差线" in child.text()],
+            ["误差线（至少需要 2 个重复）"],
+        )
 
 
 def _text(value: float) -> str:

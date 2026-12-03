@@ -141,6 +141,11 @@ ERROR_KIND_TOOLTIP = (
     "What the error bars show. SD: the spread of the replicates. "
     "SEM: SD ÷ √n. 95% CI: SEM × t. A group with one replicate has no error bar."
 )
+NO_SPREAD_TOOLTIP = (
+    "Every group has one replicate, so no error bar can be drawn: SD, SEM and 95% CI "
+    "all need at least two replicates of the protein."
+)
+DATA_POINTS_TOOLTIP = "Show every replicate as a point on its bar."
 
 
 @dataclass
@@ -851,7 +856,7 @@ class FigureControlDialog(QDialog):
         )
         form.addRow("Error Thickness", err_thick_spin)
 
-        scatter_chk = QCheckBox("Show scatter points")
+        scatter_chk = QCheckBox("Show data points")
         scatter_chk.setChecked(self._cfg.show_scatter)
         scatter_chk.toggled.connect(lambda checked: (setattr(self._cfg, "show_scatter", bool(checked)), self._emit_changed()))
         form.addRow("", scatter_chk)
@@ -864,7 +869,7 @@ class FigureControlDialog(QDialog):
         scatter_size_spin.valueChanged.connect(
             lambda value: (setattr(self._cfg, "scatter_size", float(value)), self._emit_changed())
         )
-        form.addRow("Scatter Size", scatter_size_spin)
+        form.addRow("Point Size", scatter_size_spin)
 
         def _mk_button(key: str, label: str) -> None:
             btn = QPushButton(label)
@@ -876,7 +881,7 @@ class FigureControlDialog(QDialog):
         _mk_button("bar", "Bar Color")
         _mk_button("border", "Border Color")
         _mk_button("error", "Error Color")
-        _mk_button("scatter", "Scatter Color")
+        _mk_button("scatter", "Point Color")
         return panel
 
     def _update_color_button(self, key: str) -> None:
@@ -2024,6 +2029,7 @@ class ColumnTableWindow(QMainWindow):
         self._titles_by_protein: dict[str, dict[str, str]] = {}
         self._auto_y_title = DEFAULT_Y_TITLE
         self._error_combo: QComboBox | None = None
+        self._points_check: QCheckBox | None = None
         self._export_sheets_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
@@ -2387,12 +2393,15 @@ class ColumnTableWindow(QMainWindow):
             )
         )
         note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
+        root.addWidget(note)
+        # The choices for this chart on a line of their own, so none is cut short.
         note_row = QHBoxLayout()
         note_row.setContentsMargins(0, 0, 0, 0)
         note_row.setSpacing(6)
-        note_row.addWidget(note, 1)
         # What the error bars show: chosen on the chart, written into every export.
-        error_label = QLabel("Error bars")
+        # A spread needs two values: with one replicate there is nothing to choose.
+        has_spread = any(len(values) >= 2 for values in grouped_values)
+        error_label = QLabel("Error bars" if has_spread else "Error bars (need 2 replicates)")
         error_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
         note_row.addWidget(error_label)
         error_combo = QComboBox()
@@ -2404,10 +2413,21 @@ class ColumnTableWindow(QMainWindow):
         )
         error_combo.setStyleSheet(_VALUES_COMBO_STYLE)
         error_combo.setCursor(Qt.CursorShape.PointingHandCursor)
-        error_combo.setToolTip(ERROR_KIND_TOOLTIP)
+        error_combo.setToolTip(ERROR_KIND_TOOLTIP if has_spread else NO_SPREAD_TOOLTIP)
+        error_combo.setEnabled(has_spread)
         error_combo.currentIndexChanged.connect(self._on_error_combo_changed)
         note_row.addWidget(error_combo)
         self._error_combo = error_combo
+        # Every replicate as a point on its bar, beside the mean and its error bar.
+        points_check = QCheckBox("Data points")
+        points_check.setObjectName("chartDataPointsCheck")
+        points_check.setChecked(bool(self._figure_style_config.show_scatter))
+        points_check.setToolTip(DATA_POINTS_TOOLTIP)
+        points_check.toggled.connect(self.set_data_points_shown)
+        note_row.addSpacing(10)
+        note_row.addWidget(points_check)
+        note_row.addStretch(1)
+        self._points_check = points_check
         root.addLayout(note_row)
         scroll = _PreviewScrollArea(panel)
         scroll.setWidgetResizable(False)
@@ -2495,6 +2515,29 @@ class ColumnTableWindow(QMainWindow):
             except RuntimeError:
                 self._preview_plot = None
         self._sync_error_combo()
+        self._sync_points_check()
+
+    def data_points_shown(self) -> bool:
+        """Whether every replicate is drawn as a point on its bar."""
+        return bool(self._figure_style_config.show_scatter)
+
+    def set_data_points_shown(self, shown: bool) -> None:
+        if bool(shown) == bool(self._figure_style_config.show_scatter):
+            return
+        self._figure_style_config.show_scatter = bool(shown)
+        self._on_style_config_changed()
+
+    def _sync_points_check(self) -> None:
+        """The box on the chart follows "Show data points" in the Chart Style window."""
+        check = self._points_check
+        if check is None or not isValid(check):
+            self._points_check = None
+            return
+        shown = bool(self._figure_style_config.show_scatter)
+        if check.isChecked() != shown:
+            check.blockSignals(True)
+            check.setChecked(shown)
+            check.blockSignals(False)
 
     def error_kind(self) -> str:
         """What the error bars of the chart show: sd, sem or ci95."""
@@ -3034,6 +3077,7 @@ class ColumnTableWindow(QMainWindow):
         self._figure_style_config = FigureStyleConfig()
         self._auto_y_title = DEFAULT_Y_TITLE
         self._error_combo = None
+        self._points_check = None
         self._figure_style_history.clear()
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog = None
