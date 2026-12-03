@@ -3,7 +3,9 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from PySide6.QtCore import QPoint
 from PySide6.QtGui import QColor
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from gui.main_window import MainWindow, _ImagePanelWidget
@@ -41,6 +43,9 @@ class ImagePanelControlTests(unittest.TestCase):
         try:
             panel.resize(420, 260)
             panel.show()
+            # The pointer rests where an earlier test left it; over the remove
+            # button it would turn that button red.
+            QTest.mouseMove(panel, QPoint(panel.width() // 2, panel.height() // 2))
             self._app.processEvents()
 
             # The tick box is gone from view; the frame carries the state.

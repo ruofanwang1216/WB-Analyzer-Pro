@@ -39,10 +39,15 @@ class FlowCase(unittest.TestCase):
             self._app.processEvents()
             time.sleep(0.005)
 
-    def _open(self, *images: np.ndarray, detect: bool = True) -> MainWindow:
+    def _open(
+        self, *images: np.ndarray, detect: bool = True, tiff_compression: str | None = None,
+    ) -> MainWindow:
         """Open Quantify & Plot, import the images and click Detect Band on each.
 
         ``detect=False`` stops after the import, where nothing is boxed yet.
+        ``tiff_compression`` (such as "tiff_lzw") writes a blot that is read
+        into memory; an uncompressed 16-bit TIFF is read straight from its
+        file, which Windows then does not let anyone move or delete.
         """
         with (
             patch("gui.main_window.AppPersistence.update_config", return_value=None),
@@ -60,7 +65,10 @@ class FlowCase(unittest.TestCase):
         paths = []
         for index, image in enumerate(images, start=1):
             path = str(Path(folder.name) / f"blot{index}.tif")
-            Image.fromarray(image).save(path)
+            if tiff_compression:
+                Image.fromarray(image).save(path, compression=tiff_compression)
+            else:
+                Image.fromarray(image).save(path)
             paths.append(path)
         if paths:
             window._import_paths(paths)

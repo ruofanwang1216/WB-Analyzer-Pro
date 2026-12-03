@@ -161,9 +161,9 @@ class ExperimentFlowTests(FlowCase):
         self._pump(0.1)
         self.assertIsNone(window._pending_experiment)
 
-    def _named_window(self) -> MainWindow:
+    def _named_window(self, **how_to_open) -> MainWindow:
         blot = _synthetic_blot(CENTRES, AMPLITUDES, rows=(24, 50, 76), shape=(100, 260))
-        window = self._open(blot)
+        window = self._open(blot, **how_to_open)
         image = self._rows(window)[0].image_key
         window.results_panel.roleChanged.emit(image, 2, ROLE_TARGET)
         window.results_panel.roleChanged.emit(image, 3, ROLE_LOADING)
@@ -399,7 +399,9 @@ class ExperimentFlowTests(FlowCase):
         self.assertEqual([row.name for row in self._rows(window)], ["pERK", "ERK", "Vinculin"])
 
     def test_a_blot_that_was_moved_away_is_named_instead_of_saving_half_a_file(self) -> None:
-        window = self._named_window()
+        # A compressed blot: one that is read straight from its file cannot be
+        # moved away on Windows while it is open.
+        window = self._named_window(tiff_compression="tiff_lzw")
         Path(self._rows(window)[0].image_key).unlink()
         target = self._folder() / "run.wbexp"
 
