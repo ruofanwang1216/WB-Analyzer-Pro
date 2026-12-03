@@ -24,10 +24,13 @@ class ImagePanelControlTests(unittest.TestCase):
         for y in range(image.height()):
             for x in range(image.width()):
                 color = QColor(image.pixel(x, y))
+                # Red as the app draws it (#C0504A).  Where the system
+                # smooths letters per colour channel, grey text has orange
+                # edges (red about 1.35 times green): those are not counted.
                 if (
                     color.red() > 150
-                    and color.red() > color.green() * 1.35
-                    and color.red() > color.blue() * 1.2
+                    and color.red() > color.green() * 1.6
+                    and color.red() > color.blue() * 1.6
                 ):
                     found.append((x, y, color.name()))
         if not found:
