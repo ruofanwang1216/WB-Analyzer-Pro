@@ -272,15 +272,9 @@ class DataPointsTests(_ReplicateCase):
     """Every replicate as a point on its bar: a box on the chart, off until it is ticked."""
 
     @staticmethod
-    def _dark_pixels(table) -> int:
-        """Pixels of the chart that are as dark as a point (bars are grey, points black)."""
-        image = table._preview_plot.grab().toImage()
-        return sum(
-            1
-            for x in range(image.width())
-            for y in range(0, image.height(), 2)
-            if image.pixelColor(x, y).lightness() < 40
-        )
+    def _picture(table):
+        """The chart as it is drawn now."""
+        return table._preview_plot.grab().toImage()
 
     def test_the_box_on_the_chart_draws_the_replicates(self) -> None:
         window = self._replicate_window()
@@ -290,13 +284,18 @@ class DataPointsTests(_ReplicateCase):
         self.assertEqual(check.text(), "Data points")
         self.assertFalse(check.isChecked())
         self.assertFalse(table.data_points_shown())
-        before = self._dark_pixels(table)
+        self._pump(0.1)
+        before = self._picture(table)
+        self.assertEqual(self._picture(table), before)      # the same chart twice is the same picture
 
         check.click()
         self._pump(0.1)
 
         self.assertTrue(table.data_points_shown())
-        self.assertGreater(self._dark_pixels(table), before)
+        self.assertTrue(table._figure_style_config.show_scatter)
+        # The chart is drawn again, with the points on it (whatever the theme
+        # an earlier test left behind: counting dark pixels did not hold there).
+        self.assertNotEqual(self._picture(table), before)
         # One point per replicate in every group.
         self.assertEqual({len(values) for values in table._preview_plot._grouped_values}, {3})
 

@@ -21,6 +21,11 @@ equal size each one is detected on its own and becomes its own band row, so a
 saturated group cannot spoil the boxes of a clean one and each group can get
 its own role.  Groups of unequal size stay one row.
 
+Two things along a row are not bands and are taken out before the bands are
+counted (``_row_line``): signal that rises up to the left or right image border
+(a darkened corner, a band the border cuts through), and, on a grainy image
+only, bumps far weaker than the bands of the row.
+
 The estimate is a first guess.  Callers must let the user change the lane
 count and run the detection again.
 """
@@ -49,6 +54,19 @@ EDGE_EMPTY_SHARE = 0.10
 GROUP_GAP_PITCHES = 0.8
 # Groups count as equal while the widest is at most this much wider than the narrowest.
 GROUP_WIDTH_RATIO = 1.6
+# From this grain (lad._signal_and_grain) on, the grain of the image makes bumps
+# of its own along a row of bands.  The 24 raw sample blots: 0.019 and less on
+# clean exposures, 0.027 to 0.050 on the noisy ones.
+GRAINY_IMAGE = 0.023
+# On a grainy image, bumps this many times lower than the lowest band above
+# them, and under this share of the strongest band, are grain and not bands.
+GRAIN_BUMP_RATIO = 2.0
+GRAIN_BUMP_SHARE = 0.25
+# Signal that keeps rising up to the image border and reaches this share of the
+# strongest band there is a dark corner or a band cut by the border, not a band.
+BORDER_RISE_SHARE = 0.25
+# ... and the border value is at least this share of the highest point of the rise.
+BORDER_RISE_LEVEL = 0.8
 
 
 def _strong_rows(signal: np.ndarray) -> list[dict]:
@@ -66,12 +84,79 @@ def _strong_rows(signal: np.ndarray) -> list[dict]:
     return sorted(rows[:MAX_AUTO_ROWS], key=lambda row: row["center"])
 
 
-def _row_line(signal: np.ndarray, row: dict) -> np.ndarray:
+def _row_line(signal: np.ndarray, row: dict, grainy: bool = False) -> np.ndarray:
+    """Signal along one band row, column by column, without what is not a band."""
     from scipy.ndimage import gaussian_filter1d
 
     width = signal.shape[1]
     line = signal[row["top"]:row["bottom"] + 1].sum(axis=0)
-    return gaussian_filter1d(line, max(1.0, width / 300.0))
+    line = gaussian_filter1d(line, max(1.0, width / 300.0))
+    _clear_border_rise(line)
+    if grainy:
+        _clear_grain_bumps(line)
+    return line
+
+
+def _clear_border_rise(line: np.ndarray) -> None:
+    """Remove signal that rises all the way to the left or right image border.
+
+    A band has two flanks.  Signal that is still about at its highest at the
+    border is a darkened image corner or a band the border cuts through; left
+    in, it counts as a band, shifts the lane spacing and hides the gap between
+    two groups.  A low rise (membrane haze) is left alone, and so is a band
+    that merely sits close to the border: its line has turned down again there.
+    """
+    top = float(line.max()) if line.size else 0.0
+    if top <= 0:
+        return
+    for side in (line, line[::-1]):  # the second is a view: it clears the right end
+        at_border = float(side[0])
+        if at_border < BORDER_RISE_SHARE * top:
+            continue
+        # Its foot is where the line stops falling, under half of the border
+        # value; a ripple higher up the slope is not the foot.
+        for foot in range(1, line.size // 4):
+            if at_border < BORDER_RISE_LEVEL * side[foot]:
+                break  # the line rises on from the border: a band begins here
+            if side[foot] <= 0.5 * at_border and side[foot + 1] >= side[foot]:
+                side[:foot + 1] = 0.0
+                break
+
+
+def _clear_grain_bumps(line: np.ndarray) -> None:
+    """Remove the low bumps the grain of a noisy image leaves between its bands.
+
+    The heights of all bumps of the row are put in order.  Where they fall
+    apart into the bands and, at least GRAIN_BUMP_RATIO lower, a set of bumps
+    under GRAIN_BUMP_SHARE of the strongest band, the low set is cleared, each
+    bump down to the valleys beside it.  A row whose bumps do not fall apart
+    like that is left as it is.
+    """
+    from scipy.signal import find_peaks
+
+    top = float(line.max()) if line.size else 0.0
+    if top <= 0:
+        return
+    padded = np.concatenate([[0.0], line, [0.0]])
+    peaks = find_peaks(padded, height=0.05 * top)[0] - 1
+    heights = sorted(float(line[peak]) for peak in peaks)
+    if len(heights) < 3:
+        return
+    ratio, index = max(
+        (heights[i + 1] / heights[i], i) for i in range(len(heights) - 1)
+    )
+    grain = heights[index]
+    if ratio < GRAIN_BUMP_RATIO or grain >= GRAIN_BUMP_SHARE * top:
+        return
+    for peak in peaks:
+        if line[peak] > grain:
+            continue
+        left = right = int(peak)
+        while left > 0 and line[left - 1] <= line[left]:
+            left -= 1
+        while right < line.size - 1 and line[right + 1] <= line[right]:
+            right += 1
+        line[left:right + 1] = 0.0
 
 
 def _significant_peaks(line: np.ndarray) -> list[tuple[int, float]]:
@@ -220,7 +305,7 @@ def _signal_extent(line: np.ndarray) -> tuple[int, int] | None:
     return int(on[0]), int(on[-1]) + 1
 
 
-def _row_layouts(signal: np.ndarray, rows: list[dict]) -> list[dict]:
+def _row_layouts(signal: np.ndarray, rows: list[dict], grainy: bool = False) -> list[dict]:
     """How the bands of every strong row are laid out along the row.
 
     Per row: ``{"line", "groups", "seen"}``.  ``groups`` lists the separate
@@ -233,7 +318,7 @@ def _row_layouts(signal: np.ndarray, rows: list[dict]) -> list[dict]:
     """
     layouts = []
     for row in rows:
-        line = _row_line(signal, row)
+        line = _row_line(signal, row, grainy)
         layouts.append({"line": line, "groups": _row_groups(line), "seen": 0})
     for index, layout in enumerate(layouts):
         if layout["groups"]:
@@ -304,8 +389,8 @@ def estimate_lane_count(pixels: np.ndarray) -> int | None:
     prepared = _prepare(pixels)
     if prepared is None:
         return None
-    signal, rows, _margin, _light = prepared
-    return _estimate_from_layouts(_row_layouts(signal, rows))
+    signal, rows, _margin, _light, grainy = prepared
+    return _estimate_from_layouts(_row_layouts(signal, rows, grainy))
 
 
 def _estimate_from_layouts(layouts: list[dict], *, grouped: bool | None = None) -> int | None:
@@ -319,7 +404,8 @@ def _estimate_from_layouts(layouts: list[dict], *, grouped: bool | None = None) 
     return int(min(MAX_LANES, max(MIN_LANES, max(counts))))
 
 
-def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool] | None:
+def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool, bool] | None:
+    """Signal, strong rows, cropped margin, polarity and whether the image is grainy."""
     gray = lad._to_float_gray(pixels)
     img_h, img_w = gray.shape
     margin = max(3, int(round(min(img_h, img_w) * 0.02)))
@@ -327,11 +413,11 @@ def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool] | N
         return None
     region = gray[margin:img_h - margin, margin:img_w - margin]
     light_on_dark = lad.infer_light_on_dark(region)
-    signal = lad._prepare_signal(region, light_on_dark)
+    signal, grain = lad._signal_and_grain(region, light_on_dark)
     rows = _strong_rows(signal)
     if not rows:
         return None
-    return signal, rows, margin, light_on_dark
+    return signal, rows, margin, light_on_dark, grain >= GRAINY_IMAGE
 
 
 def detect_blot(
@@ -364,9 +450,9 @@ def detect_blot(
     prepared = _prepare(pixels)
     if prepared is None:
         return result
-    signal, rows, margin, light_on_dark = prepared
+    signal, rows, margin, light_on_dark, grainy = prepared
     result["light_on_dark"] = bool(light_on_dark)
-    layouts = _row_layouts(signal, rows)
+    layouts = _row_layouts(signal, rows, grainy)
     if estimated:
         # Rows without groups share one count; a row of groups uses its own.
         lane_count = _estimate_from_layouts(layouts, grouped=False)

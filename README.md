@@ -30,6 +30,10 @@ The app has two workspaces and one Export button.
    change updates the numbers. Nothing is detected until you ask for it.
    Separate groups of bands in one row (two sets of samples, replicates, an IP
    beside its input) are boxed on their own and listed as their own rows.
+   A darkened image corner that reaches the border is not taken for a band,
+   and on a grainy image (a long exposure of faint bands) bumps far weaker
+   than the bands are not either; a real band that faint is boxed by drawing
+   a box round it.
    Every box is then checked for a band that stands out of its background. An
    image that shows only noise, or a single spot, is not boxed at all, and a
    row in which no box holds a band is left out; the status line says so. A

@@ -184,3 +184,127 @@ def test_row_with_empty_lanes_takes_the_groups_of_the_row_above():
     assert [(row["line"], len(row["lanes"])) for row in result["rows"]] == [
         (1, 3), (1, 3), (2, 3), (2, 3),
     ]
+
+
+# ── Grainy images: a long exposure of faint bands ────────────────────────────
+
+
+def _grainy_blot(seed=0):
+    """Two groups of three faint bands on a noisy image.
+
+    Each band lifts its pixels by three to four times the pixel noise.  Beside
+    the groups lie three patches of haze well under one noise level, and the
+    bottom right corner of the image is bright right up to the border.
+    """
+    sigma = 1500.0
+    image = np.random.default_rng(seed).normal(11000.0, sigma, size=(260, 348))
+    for left, lift in zip((50, 82, 113, 166, 198, 229), (2.6, 3.6, 3.0, 3.0, 4.2, 3.4)):
+        image[200:207, left:left + 26] += lift * sigma
+    for left in (8, 24, 272):
+        image[199:208, left:left + 12] += 0.6 * sigma
+    yy, xx = np.mgrid[0:260, 0:348]
+    corner = np.hypot(348 - xx, (260 - yy) * 0.6)
+    image += 7.0 * sigma * np.clip(1.0 - corner / 45.0, 0.0, None)
+    return image
+
+
+def _box_lefts(result):
+    return [
+        [round(lane["bands"][0]["band_rect"][0]) for lane in row["lanes"]]
+        for row in result["rows"]
+    ]
+
+
+def _near(found, wanted, slack=3):
+    return len(found) == len(wanted) and all(
+        len(row) == len(want) and all(abs(a - b) <= slack for a, b in zip(row, want))
+        for row, want in zip(found, wanted)
+    )
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_grainy_blot_with_two_groups_gives_two_rows_of_three(seed):
+    # Haze beside the groups and the bright corner used to count as bands:
+    # nine or ten boxes in one row, or three boxes each as wide as a group.
+    image = _grainy_blot(seed)
+    groups = [[47, 79, 111], [163, 195, 227]]
+
+    estimated = bad.detect_blot(image)
+    assert _near(_box_lefts(estimated), groups), _box_lefts(estimated)
+    assert estimated["lane_count"] == 3
+
+    typed = bad.detect_blot(image, lane_count=3)
+    assert _near(_box_lefts(typed), groups), _box_lefts(typed)
+
+    in_one_row = bad.detect_blot(image, lane_count=6)
+    assert _near(_box_lefts(in_one_row), [groups[0] + groups[1]]), _box_lefts(in_one_row)
+
+
+def test_only_a_noisy_image_counts_as_grainy():
+    assert bad._prepare(_grainy_blot())[4] is True
+    assert bad._prepare(_blot([80], 6))[4] is False
+
+
+def _line(bumps, width=340):
+    """A row line: (centre, height, half width) per bump."""
+    columns = np.arange(width, dtype=float)
+    line = np.zeros(width)
+    for centre, height, half in bumps:
+        line += height * np.exp(-(((columns - centre) / half) ** 2))
+    return np.clip(line - 0.05, 0.0, None)      # like the prepared signal: nothing under the floor
+
+
+def test_signal_rising_to_the_border_is_cleared():
+    line = _line([(60, 10, 8), (100, 9, 8), (345, 9, 14)])     # the last peaks beyond the border
+    assert line[-1] > 0.25 * line.max()
+
+    bad._clear_border_rise(line)
+
+    assert line[-1] == 0 and line[320:].max() == 0
+    assert line[60] > 9 and line[100] > 8                      # the bands are untouched
+
+
+def test_a_band_close_to_the_border_is_kept():
+    line = _line([(60, 10, 8), (100, 9, 8), (331, 9, 6)])      # turned down again at the border
+    before = line.copy()
+
+    bad._clear_border_rise(line)
+
+    assert np.array_equal(line, before)
+
+
+def test_low_haze_at_the_border_is_left_alone():
+    line = _line([(60, 10, 8), (100, 9, 8), (345, 1.5, 14)])
+    before = line.copy()
+
+    bad._clear_border_rise(line)
+
+    assert np.array_equal(line, before)
+
+
+def test_grain_bumps_far_below_the_bands_are_cleared():
+    line = _line([(20, 1.6, 5), (60, 6, 8), (95, 10, 8), (130, 8, 8), (200, 1.4, 5)])
+
+    bad._clear_grain_bumps(line)
+
+    assert line[20] == 0 and line[200] == 0
+    assert line[60] > 5.9 and line[95] > 9.9 and line[130] > 7.9
+
+
+def test_bands_of_gradually_falling_strength_are_all_kept():
+    # No clear step between "bands" and "grain": nothing is cleared.
+    line = _line([(40, 10, 8), (80, 6.5, 8), (120, 4.2, 8), (160, 2.8, 8), (200, 1.9, 8)])
+    before = line.copy()
+
+    bad._clear_grain_bumps(line)
+
+    assert np.array_equal(line, before)
+
+
+def test_a_faint_band_on_a_clean_image_is_not_taken_for_grain():
+    # Lanes 2 and 5 are ten times weaker than the others; the image is not grainy.
+    image = _blot([80], 6).astype(float)
+    weak = _blot([80], 6, blank_lanes=(0, 2, 3, 5)).astype(float) - 900.0
+    image -= 0.9 * np.clip(weak, 0.0, None)
+
+    assert bad.detect_blot(image)["lane_count"] == 6

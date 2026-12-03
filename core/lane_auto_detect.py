@@ -83,6 +83,17 @@ def _fit_background_plane(img: np.ndarray) -> np.ndarray:
 
 def _prepare_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray:
     """Background-free signal stretched to the ROI's own range (≈0..1)."""
+    return _signal_and_grain(region, light_on_dark)[0]
+
+
+def _signal_and_grain(region: np.ndarray, light_on_dark: bool) -> tuple[np.ndarray, float]:
+    """The prepared signal and how grainy it is.
+
+    The grain is the noise of the empty membrane as a share of the band signal
+    (both after smoothing): about 0.01 on a clean exposure, 0.03 and more on a
+    long exposure of faint bands, where the grain itself makes bumps along a
+    row of bands.  0.0 when there is no signal to compare with.
+    """
     from scipy.ndimage import gaussian_filter
 
     img = region if light_on_dark else (region.max() - region)
@@ -96,12 +107,12 @@ def _prepare_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray:
     if scale <= 0:
         scale = signal.max()
     if scale <= 0:
-        return np.zeros_like(signal)
+        return np.zeros_like(signal), 0.0
     if noise > 0 and scale < MIN_SIGNAL_TO_NOISE * noise:
         # Only membrane noise in this region. Stretching it to full range
         # would invent "bands"; report no signal so callers can fall back.
-        return np.zeros_like(signal)
-    return np.clip(signal / scale, 0.0, 1.5)
+        return np.zeros_like(signal), 0.0
+    return np.clip(signal / scale, 0.0, 1.5), float(noise / scale)
 
 
 # ── Band rows ────────────────────────────────────────────────────────────────
