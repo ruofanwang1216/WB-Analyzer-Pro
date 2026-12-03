@@ -69,7 +69,10 @@ The app has two workspaces and one Export button.
 
 The chart shows the mean of the replicates with an error bar of your choice:
 **SD**, **SEM** or the **95% CI** (chooser on the chart). The export says
-which one was drawn.
+which one was drawn. An error bar needs at least two replicates of the
+protein (two rows with the same name, usually on two blots): with one, none
+is drawn and the chooser is greyed. **Data points** beside the chooser draws
+every replicate as a point on its bar.
 
 The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips
