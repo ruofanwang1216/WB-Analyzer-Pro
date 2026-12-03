@@ -5,6 +5,7 @@ import gc
 import os
 import sys
 import tempfile
+from unittest.mock import patch
 
 import pytest
 
@@ -43,15 +44,27 @@ def _settle_app_after_each_test():
     # whole run crashed (Python 3.11, on all three systems).
     gc.collect()
     try:
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QMessageBox
 
-        from gui.localization import set_dialog_language
+        from gui.localization import MessageBox, set_dialog_language
     except ImportError:
         return
     if QApplication.instance() is not None:
+        stopped = False
         for widget in QApplication.topLevelWidgets():
             for panel in getattr(widget, "_image_panels", []):
+                stopped = stopped or bool(getattr(panel.canvas, "_image_load_jobs", None))
                 panel.canvas.cancel_image_load(wait=True)
+        if stopped:
+            # A load that was stopped may already have reported that its file
+            # is gone.  That report is taken here, with its dialog answered,
+            # and not in the middle of a later test, where the dialog waited
+            # for a click for ever (the run hung on Linux and on macOS).
+            with patch.object(
+                MessageBox, "critical",
+                staticmethod(lambda *_args, **_kwargs: QMessageBox.StandardButton.Ok),
+            ):
+                QApplication.processEvents()
     set_dialog_language("en")
 
 
