@@ -17,9 +17,10 @@ class ImagePanelControlTests(unittest.TestCase):
         cls._app = QApplication.instance() or QApplication([])
 
     @staticmethod
-    def _red_pixel_count(widget) -> int:
+    def _red_pixels(widget) -> str:
+        """Where the widget is drawn in red: "" when nowhere, else what and where."""
         image = widget.grab().toImage()
-        count = 0
+        found = []
         for y in range(image.height()):
             for x in range(image.width()):
                 color = QColor(image.pixel(x, y))
@@ -28,8 +29,21 @@ class ImagePanelControlTests(unittest.TestCase):
                     and color.red() > color.green() * 1.35
                     and color.red() > color.blue() * 1.2
                 ):
-                    count += 1
-        return count
+                    found.append((x, y, color.name()))
+        if not found:
+            return ""
+        xs = [x for x, _y, _c in found]
+        ys = [y for _x, y, _c in found]
+        child = widget.childAt(QPoint(xs[len(xs) // 2], ys[len(ys) // 2]))
+        what = "no child" if child is None else (
+            f"{type(child).__name__} {child.objectName()!r} "
+            f"text={getattr(child, 'text', lambda: '')()!r} "
+            f"underMouse={child.underMouse()} focus={child.hasFocus()}"
+        )
+        return (
+            f"{len(found)} red pixels in x {min(xs)}-{max(xs)}, y {min(ys)}-{max(ys)} "
+            f"of {image.width()}x{image.height()}, colours {sorted({c for _x, _y, c in found})[:6]}, on {what}"
+        )
 
     def _make_window(self) -> MainWindow:
         with (
@@ -51,7 +65,7 @@ class ImagePanelControlTests(unittest.TestCase):
             # The tick box is gone from view; the frame carries the state.
             self.assertTrue(panel.select_checkbox.isHidden())
             self.assertFalse(panel.is_shown_selected())
-            self.assertEqual(self._red_pixel_count(panel), 0)
+            self.assertEqual(self._red_pixels(panel), "")
 
             panel.select_checkbox.setChecked(True)
             self._app.processEvents()
@@ -59,7 +73,7 @@ class ImagePanelControlTests(unittest.TestCase):
             framed = panel.grab().toImage()
             edge = framed.pixelColor(framed.width() // 2, 1)
             self.assertGreater(edge.green(), edge.red() + 40)
-            self.assertEqual(self._red_pixel_count(panel), 0)
+            self.assertEqual(self._red_pixels(panel), "")
 
             # Also when the window sets it with signals blocked.
             panel.select_checkbox.blockSignals(True)
