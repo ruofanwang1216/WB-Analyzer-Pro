@@ -78,8 +78,10 @@ The value in the table and chart is the **net volume**: the sum of the pixel
 values inside the box minus the local background (the median of the strips
 directly above and below the box, times the box area). **Raw volume** can be
 chosen instead. Bands that contain saturated pixels are flagged, and so are
-boxes in which no band is seen (the strongest third of the box's lines stands
-less than 2 pixel-noise levels above the background strips); the exported
+boxes that look empty (the strongest third of the box's lines stands less
+than 2 pixel-noise levels above the background strips, and the box is either
+within the noise of a box of its size or under a quarter of the strongest
+band of its image, so faint bands on a noisy blot are kept); the exported
 workbook has a **Band seen** column.
 
 Measurements are always taken from the unmodified image file. Contrast,

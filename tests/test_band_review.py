@@ -71,6 +71,44 @@ def test_faint_band_is_still_seen():
     assert band_clarity.boxes_seen(image, [(100, 88, 30, 20)]) == [True]
 
 
+def _noisy_blot(lifts, *, sigma: float = 1500.0, seed: int = 5) -> tuple[np.ndarray, list]:
+    """A long exposure of a weak signal: bands that lift each pixel by about the noise."""
+    image = np.random.default_rng(seed).normal(11000.0, sigma, size=(260, 348))
+    boxes = []
+    for lane, lift in enumerate(lifts):
+        left = 40 + 34 * lane
+        image[205:209, left + 1:left + 27] += lift * sigma     # four lines high, 26 px wide
+        boxes.append((float(left), 201.0, 28.0, 11.0))
+    return image, boxes
+
+
+def test_faint_bands_on_a_noisy_blot_are_seen():
+    # No pixel of these bands stands two noise levels out, yet each band is a
+    # mean over a hundred pixels and plain to the eye.
+    image, boxes = _noisy_blot([1.7, 1.9, 2.3, 2.0, 1.8, 4.0])
+    contrasts = [band_clarity.box_contrast(image, box, []) for box in boxes]
+    assert min(contrasts) < band_clarity.SEEN_CONTRAST
+
+    assert band_clarity.boxes_seen(image, boxes) == [True] * 6
+
+
+def test_an_empty_box_on_a_noisy_blot_is_still_not_seen():
+    image, boxes = _noisy_blot([1.7, 1.9, 2.3, 0.0, 1.8, 4.0])
+
+    assert band_clarity.boxes_seen(image, boxes) == [True, True, True, False, True, True]
+    # Noise alone, wherever the boxes are put, is not taken for bands.
+    empty, boxes = _noisy_blot([0.0] * 6)
+    assert band_clarity.boxes_seen(empty, boxes) == [False] * 6
+
+
+def test_uneven_background_beside_strong_bands_is_not_a_faint_band():
+    # On a quiet image a box reads a little above its strips where the
+    # background is uneven: far beyond chance, but a few percent of the bands.
+    image, boxes = _noisy_blot([40.0, 45.0, 1.4, 50.0], sigma=300.0)
+
+    assert band_clarity.boxes_seen(image, boxes) == [True, True, False, True]
+
+
 def test_what_cannot_be_told_counts_as_seen():
     flat = np.full((100, 100), 500, dtype=np.uint16)        # no noise to compare with
     assert band_clarity.box_contrast(flat, (20, 20, 30, 20), []) is None
@@ -291,6 +329,7 @@ class BandReviewFlowTests(FlowCase):
         )
         method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
         self.assertIn("2 pixel-noise levels", method["Band seen"])
+        self.assertIn("a quarter of the strongest band", method["Band seen"])
 
     def test_noise_is_not_boxed_and_the_message_says_what_to_do(self) -> None:
         noise = np.clip(

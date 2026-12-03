@@ -847,7 +847,9 @@ class QuantifyMixin:
             ("Saturated pixels", "Pixels at the top of the image's intensity range inside the box; "
                                  "a band with saturated pixels is under-estimated"),
             ("Band seen", "no: the strongest third of the box's lines stands less than 2 pixel-noise "
-                          "levels above the background strips, so the box holds no visible band"),
+                          "levels above the background strips, and the box is either within the "
+                          "noise of a box of its size or under a quarter of the strongest band "
+                          "of its image, so it holds no visible band"),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]
