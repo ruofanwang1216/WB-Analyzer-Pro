@@ -395,9 +395,16 @@ class VideoTutorialWindow(QDialog):
         self._message.setGeometry(self._surface.rect())
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        self._player.stop()
+        self._stop_player()
         super().closeEvent(event)
 
     def reject(self) -> None:
-        self._player.stop()
+        self._stop_player()
         super().reject()
+
+    def _stop_player(self) -> None:
+        # Where the player could not be made (no multimedia libraries on this
+        # computer) the window has none, and must still close.
+        player = getattr(self, "_player", None)
+        if player is not None:
+            player.stop()

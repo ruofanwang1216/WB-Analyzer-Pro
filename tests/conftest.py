@@ -2,8 +2,29 @@
 from __future__ import annotations
 
 import gc
+import os
+import sys
+import tempfile
 
 import pytest
+
+if sys.platform == "win32":
+    # Without a screen Qt on Windows knows no fonts unless it is told where
+    # they are: every letter then is a box one em wide, and no text fits.
+    os.environ.setdefault(
+        "QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+    )
+
+    # Windows does not delete a file that is still open, and a 16-bit TIFF
+    # shown in a window is read straight from the file.  Tests keep their
+    # windows alive, so their temporary folders may be left to the system.
+    _temporary_directory_init = tempfile.TemporaryDirectory.__init__
+
+    def _temporary_directory_that_may_stay(self, *args, **kwargs):
+        kwargs.setdefault("ignore_cleanup_errors", True)
+        _temporary_directory_init(self, *args, **kwargs)
+
+    tempfile.TemporaryDirectory.__init__ = _temporary_directory_that_may_stay
 
 
 @pytest.fixture(autouse=True)
@@ -63,7 +84,10 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     if app is None:
         return
     for widget in QApplication.topLevelWidgets():
-        widget.close()
+        try:
+            widget.close()
+        except Exception:  # noqa: BLE001 - one window must not hide the test results
+            pass
         widget.deleteLater()
     gc.collect()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
