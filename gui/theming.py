@@ -462,11 +462,6 @@ def retint_items(table) -> None:
                 item.setData(role, swapped)
 
 
-def keep_static(widget: QWidget) -> None:
-    """Exclude *widget*'s own stylesheet from theme translation."""
-    widget.setProperty(_STATIC_PROP, True)
-
-
 def _themed_set_style_sheet(self: QWidget, css: str) -> None:
     css = css or ""
     try:

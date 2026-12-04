@@ -4,7 +4,6 @@ THIS IS THE SOLE FILE PERMITTED TO PERFORM ARITHMETIC BETWEEN COORDINATE
 SPACES.  All other modules must call the helpers defined here.
 
 Coordinate spaces (see figure_project.py for definitions):
-  IMAGE_PX  →  PT  :  px_to_pt(px, source_dpi)
   PT        →  PX  :  pt_to_px(pt, target_dpi)
   PT        →  EMU :  pt_to_emu(pt)          (for PPTX)
   REL       →  PT  :  rel_to_pt(rel, ref_pt) (lane-width conversion)
@@ -33,7 +32,7 @@ EMU_PER_PT: int = 12700       # PPTX English Metric Units per typographic point
 # (468 pt × 1.5 = 702 scene-px wide) without being too large.
 SCREEN_SCALE: float = 1.5
 
-# WB Plot figure lanes should retain a stable visual width.  The blot strip and
+# Figure lanes should retain a stable visual width.  The blot strip and
 # condition-table columns grow or shrink with lane count instead of stretching a
 # small number of lanes across the full canvas width.
 DEFAULT_LANE_WIDTH_PT: float = 36.0
@@ -44,11 +43,6 @@ DEFAULT_LANE_WIDTH_PT: float = 36.0
 def pt_to_px(pt: float, dpi: float = SCREEN_DPI) -> float:
     """PT → absolute pixels at the given DPI."""
     return pt * dpi / 72.0
-
-
-def px_to_pt(px: float, dpi: float = SCREEN_DPI) -> float:
-    """Absolute pixels → PT at the given DPI."""
-    return px * 72.0 / dpi
 
 
 def pt_to_emu(pt: float) -> int:
@@ -107,7 +101,6 @@ class LayoutItem:
     # Crop in IMAGE_PX presentation coordinates; None means use full image.
     # If geometry_transform is set, render geometry before applying this crop.
     image_crop_px: dict | None = None   # {"x", "y", "w", "h"}
-    image_lane_crops_px: list[dict] | None = None
     preserve_image_aspect: bool = False
     # Optional display transform captured from the source WB image viewer.
     image_transform: dict | None = None
@@ -721,15 +714,17 @@ class LayoutEngine:
                 saved_preview = (
                     slot.saved_preview_path
                     if slot.saved_preview_path
-                    and not slot.lane_crops
                     and Path(slot.saved_preview_path).exists()
                     else ""
                 )
-                crop = (
-                    None
-                    if saved_preview
-                    else slot.bounding_box.to_dict() if slot.bounding_box else None
-                )
+                if saved_preview:
+                    view = slot.saved_preview_view
+                    crop = (
+                        dict(zip(("x", "y", "w", "h"), (float(v) for v in view)))
+                        if view and len(view) == 4 else None
+                    )
+                else:
+                    crop = slot.bounding_box.to_dict() if slot.bounding_box else None
                 items.append(LayoutItem(
                     kind="blot",
                     x_pt=blot_origin_x,
@@ -738,16 +733,7 @@ class LayoutEngine:
                     h_pt=slot_blot_height_pt,
                     image_path=saved_preview or slot.source_image_path or None,
                     image_crop_px=crop,
-                    image_lane_crops_px=(
-                        None
-                        if saved_preview
-                        else [
-                            lane_crop.to_dict() for lane_crop in slot.lane_crops
-                        ] or None
-                    ),
-                    preserve_image_aspect=(
-                        slot.preserve_image_aspect or bool(slot.lane_crops)
-                    ),
+                    preserve_image_aspect=slot.preserve_image_aspect,
                     image_transform=(
                         {
                             "low": 0,

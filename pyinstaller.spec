@@ -39,6 +39,11 @@ datas = []
 vendor_dir = project_root / "vendor" / "wb_tiff_exporter"
 if vendor_dir.exists():
     datas.append((str(vendor_dir), "vendor/wb_tiff_exporter"))
+# The commit the build is made from (written by the build workflow), so that
+# an export can name the exact code that measured it.
+build_commit_file = project_root / "config" / "build_commit.txt"
+if build_commit_file.exists():
+    datas.append((str(build_commit_file), "config"))
 tutorial_assets_dir = project_root / "assets" / "tutorial"
 if tutorial_assets_dir.exists():
     datas.append((str(tutorial_assets_dir), "assets/tutorial"))

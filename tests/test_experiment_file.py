@@ -1,0 +1,542 @@
+"""An experiment saved as one file and opened again: the blots, the boxes, the names, the chart."""
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+from PySide6.QtCore import QRectF
+
+from core import experiment_file
+from core.experiment_file import ExperimentFileError
+from core.image_transform import ImageTransformParams
+from core.normalization import ERROR_SEM
+from core.quant_session import ROLE_LOADING, ROLE_TARGET, QuantSession, protein_id
+from gui.main_window import MainWindow
+from gui.main_window_experiment import RecentExperimentsDialog
+from test_lane_auto_detect import _synthetic_blot
+from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self._folder.cleanup)
+        self.folder = Path(self._folder.name)
+
+    def test_the_file_holds_the_state_and_the_images_byte_for_byte(self) -> None:
+        blot = self.folder / "blot.scn"
+        blot.write_bytes(b"raw image lab bytes" * 500)
+        name = experiment_file.archive_name(1, blot.name)
+        target = experiment_file.write_experiment(
+            self.folder / "run.wbexp", {"images": [{"file": name}]}, [(name, blot)]
+        )
+
+        manifest = experiment_file.read_manifest(target)
+        extracted = experiment_file.extract_images(target, self.folder / "out")
+
+        self.assertEqual(name, "images/01_blot.scn")
+        self.assertEqual((manifest["format"], manifest["version"]), ("wb_analyzer_experiment", 1))
+        self.assertEqual(extracted[name].name, "blot.scn")
+        self.assertEqual(extracted[name].read_bytes(), blot.read_bytes())
+        self.assertEqual(
+            experiment_file.file_sha256(extracted[name]), experiment_file.file_sha256(blot)
+        )
+        self.assertEqual([p.name for p in self.folder.glob("*.partial")], [])
+
+    def test_two_files_with_one_name_stay_apart(self) -> None:
+        first, second = self.folder / "a" / "blot.tif", self.folder / "b" / "blot.tif"
+        for path, content in ((first, b"one"), (second, b"two")):
+            path.parent.mkdir()
+            path.write_bytes(content)
+        names = [experiment_file.archive_name(i, p.name) for i, p in enumerate((first, second), 1)]
+        target = experiment_file.write_experiment(
+            self.folder / "run.wbexp", {}, list(zip(names, (first, second)))
+        )
+
+        extracted = experiment_file.extract_images(target, self.folder / "out")
+
+        self.assertEqual([extracted[name].read_bytes() for name in names], [b"one", b"two"])
+        self.assertEqual({extracted[name].name for name in names}, {"blot.tif"})
+
+    def test_a_failed_save_leaves_the_earlier_file_alone(self) -> None:
+        target = self.folder / "run.wbexp"
+        blot = self.folder / "blot.tif"
+        blot.write_bytes(b"pixels")
+        experiment_file.write_experiment(target, {"note": "first"}, [("images/01_blot.tif", blot)])
+
+        with self.assertRaises(OSError):
+            experiment_file.write_experiment(
+                target, {"note": "second"}, [("images/01_gone.tif", self.folder / "gone.tif")]
+            )
+
+        self.assertEqual(experiment_file.read_manifest(target)["note"], "first")
+        self.assertEqual([p.name for p in self.folder.glob("*.partial")], [])
+
+    def test_other_files_are_refused_in_plain_words(self) -> None:
+        not_a_zip = self.folder / "notes.wbexp"
+        not_a_zip.write_text("hello")
+        other_zip = self.folder / "other.wbexp"
+        with zipfile.ZipFile(other_zip, "w") as archive:
+            archive.writestr("experiment.json", json.dumps({"format": "something else"}))
+        newer = self.folder / "newer.wbexp"
+        with zipfile.ZipFile(newer, "w") as archive:
+            archive.writestr("experiment.json", json.dumps(
+                {"format": experiment_file.FORMAT, "version": experiment_file.VERSION + 1}
+            ))
+
+        for path in (not_a_zip, other_zip, self.folder / "missing.wbexp"):
+            with self.assertRaisesRegex(ExperimentFileError, "not a WB Analyzer Pro experiment"):
+                experiment_file.read_manifest(path)
+        with self.assertRaisesRegex(ExperimentFileError, "newer version"):
+            experiment_file.read_manifest(newer)
+
+    def test_nothing_is_written_outside_the_folder(self) -> None:
+        target = self.folder / "odd.wbexp"
+        with zipfile.ZipFile(target, "w") as archive:
+            archive.writestr("experiment.json", json.dumps({"format": experiment_file.FORMAT}))
+            archive.writestr("images/../../escape.tif", b"x")
+            archive.writestr("../escape2.tif", b"x")
+            archive.writestr("images/01_ok.tif", b"ok")
+
+        extracted = experiment_file.extract_images(target, self.folder / "out")
+
+        self.assertEqual(list(extracted), ["images/01_ok.tif"])
+        self.assertFalse((self.folder / "escape.tif").exists())
+        self.assertFalse((self.folder / "escape2.tif").exists())
+
+    def test_the_extension_is_added_once(self) -> None:
+        self.assertEqual(experiment_file.with_extension("/x/run").name, "run.wbexp")
+        self.assertEqual(experiment_file.with_extension("/x/run.wbexp").name, "run.wbexp")
+        self.assertEqual(experiment_file.with_extension("/x/run.v2").name, "run.v2.wbexp")
+
+
+class SessionStateTests(unittest.TestCase):
+    @staticmethod
+    def _row(y: float) -> list[dict]:
+        return [
+            {"lane": lane, "IntDen": 100.0 * lane, "Net IntDen": 90.0 * lane, "Area": 50,
+             "box_x": 20.0 * lane, "box_y": y, "box_width": 16.0, "box_height": 8.0}
+            for lane in (1, 2, 3)
+        ]
+
+    def test_choices_come_back_under_the_new_image_keys(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("/old/a.tif", "a.tif", [self._row(10), self._row(40), self._row(70)])
+        session.set_role("/old/a.tif", 2, ROLE_TARGET)
+        session.set_role("/old/a.tif", 3, ROLE_LOADING)
+        for number, name in enumerate(["pERK", "ERK", "Vinculin"], start=1):
+            session.set_name("/old/a.tif", number, name)
+        session.set_reference(protein_id(ROLE_TARGET, "pERK"), protein_id(ROLE_TARGET, "ERK"))
+        saved = json.loads(json.dumps(session.export_state()))
+
+        reopened = QuantSession()
+        reopened.set_image_rows("/new/a.tif", "a.tif", [self._row(10), self._row(40), self._row(70)])
+        reopened.import_state(saved, {"/old/a.tif": "/new/a.tif"})
+
+        self.assertEqual(
+            [(row.name, row.role, row.divided_by) for row in reopened.rows()],
+            [(row.name, row.role, row.divided_by and ("/new/a.tif", row.divided_by[1]))
+             for row in session.rows()],
+        )
+        self.assertEqual(reopened.rows()[0].divided_by, ("/new/a.tif", 2))
+        # A row whose role was never chosen is not pinned by the file.
+        self.assertEqual(saved["images"]["/old/a.tif"]["roles"], {"2": ROLE_TARGET, "3": ROLE_LOADING})
+
+
+class ExperimentFlowTests(FlowCase):
+    """Save in one window, open in another, as a user would on another day."""
+
+    def _wait_opened(self, window: MainWindow) -> None:
+        deadline = time.time() + 30
+        while time.time() < deadline and (
+            window._pending_experiment is not None or window._experiment_path is None
+        ):
+            self._app.processEvents()
+            time.sleep(0.01)
+        self._pump(0.1)
+        self.assertIsNone(window._pending_experiment)
+
+    def _named_window(self, **how_to_open) -> MainWindow:
+        blot = _synthetic_blot(CENTRES, AMPLITUDES, rows=(24, 50, 76), shape=(100, 260))
+        window = self._open(blot, **how_to_open)
+        image = self._rows(window)[0].image_key
+        window.results_panel.roleChanged.emit(image, 2, ROLE_TARGET)
+        window.results_panel.roleChanged.emit(image, 3, ROLE_LOADING)
+        for index, name in enumerate(["pERK", "ERK", "Vinculin"]):
+            edit = window.results_panel.name_edit(index)
+            edit.setText(name)
+            edit.editingFinished.emit()
+        self._pump(0.05)
+        return window
+
+    def _folder(self) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return Path(folder.name)
+
+    def test_everything_comes_back_in_another_window(self) -> None:
+        window = self._named_window()
+        table = window._embedded_column_table
+        window.results_panel.reference_combo(0).setCurrentIndex(
+            window.results_panel.reference_combo(0).findText("ERK")
+        )
+        table._rename_group(0, "Control")
+        table._rename_group(3, "Drug 10 µM")
+        table._on_group_header_clicked(0)          # (starts a rename; committed below)
+        table._commit_header_edit()
+        table._negative_control_selection_mode = True
+        table._on_group_header_clicked(2)          # baseline: the third lane
+        table.set_error_kind(ERROR_SEM)
+        table._figure_style_config.title = "Phospho-ERK"
+        table._on_style_config_changed()
+        slot = window._loaded_slot_indices()[0]
+        canvas = window._image_panels[slot].canvas
+        canvas.set_image_transform_params(ImageTransformParams(low=500, high=30000, gamma=0.8))
+        self._pump(0.05)
+        before_rows = [
+            (row.name, row.role, row.replicate, row.divided_by and row.divided_by[1],
+             [round(v, 3) for v in row.values().values()])
+            for row in self._rows(window)
+        ]
+        before_cells = [[self._cell(window, r, g) for g in range(6)] for r in range(3)]
+        before_boxes = [
+            (m["box_x"], m["box_y"], m["box_width"], m["box_height"])
+            for row in self._rows(window) for m in row.measurements
+        ]
+        original = Path(self._rows(window)[0].image_key)
+
+        target = window.save_experiment(self._folder() / "erk_run")
+
+        self.assertEqual(target.suffix, ".wbexp")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+        self.assertIn("erk_run", window.windowTitle())
+        with zipfile.ZipFile(target) as archive:
+            self.assertEqual(archive.read("images/01_blot1.tif"), original.read_bytes())
+            manifest = json.loads(archive.read("experiment.json"))
+        self.assertEqual(manifest["images"][0]["original_path"], str(original))
+        self.assertEqual(manifest["images"][0]["sha256"], experiment_file.file_sha256(original))
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        self.assertEqual(
+            [
+                (row.name, row.role, row.replicate, row.divided_by and row.divided_by[1],
+                 [round(v, 3) for v in row.values().values()])
+                for row in self._rows(other)
+            ],
+            before_rows,
+        )
+        self.assertEqual(
+            [
+                (m["box_x"], m["box_y"], m["box_width"], m["box_height"])
+                for row in self._rows(other) for m in row.measurements
+            ],
+            before_boxes,
+        )
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened.group_names()[0], "Control")
+        self.assertEqual(reopened.group_names()[3], "Drug 10 µM")
+        self.assertEqual(reopened.baseline_group_name(), reopened.group_names()[2])
+        self.assertEqual(reopened.error_kind(), ERROR_SEM)
+        self.assertEqual(reopened._error_combo.currentText(), "SEM")
+        self.assertEqual(reopened.current_protein(), protein_id(ROLE_TARGET, "pERK"))
+        self.assertEqual(reopened._figure_style_config.title, "Phospho-ERK")
+        self.assertEqual(reopened._figure_style_config.y_title, "pERK / ERK (relative)")
+        self.assertEqual(
+            [[self._cell(other, r, g) for g in range(6)] for r in range(3)], before_cells
+        )
+        self.assertTrue(reopened.has_generated_figure())
+        other_slot = other._loaded_slot_indices()[0]
+        tone = other._image_panels[other_slot].canvas.get_image_transform_params()
+        self.assertEqual((tone.low, tone.high, round(tone.gamma, 2)), (500, 30000, 0.8))
+        self.assertEqual(other._image_panels[other_slot].filename_label.text(), "blot1.tif")
+        self.assertEqual(
+            [other.results_panel.name_edit(i).text() for i in range(3)], ["pERK", "ERK", "Vinculin"]
+        )
+        self.assertFalse(other._experiment_has_unsaved_changes())
+        self.assertIn("erk_run", other.windowTitle())
+
+        # The second protein kept the title typed for it (none) and its own axis.
+        reopened.select_protein(protein_id(ROLE_TARGET, "ERK"))
+        self.assertEqual(reopened._figure_style_config.title, "")
+        self.assertEqual(reopened._figure_style_config.y_title, "ERK / Vinculin (relative)")
+
+    def test_the_export_of_a_reopened_experiment_names_the_original_file(self) -> None:
+        window = self._named_window()
+        original = Path(self._rows(window)[0].image_key)
+        target = window.save_experiment(self._folder() / "run.wbexp")
+        other = self._open()
+        other.open_experiment(target)
+        self._wait_opened(other)
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = other.export_package(Path(parent))
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+
+        image = record["images"][0]
+        self.assertEqual(image["path"], str(original))
+        self.assertEqual(image["file"], "blot1.tif")
+        self.assertEqual(image["sha256"], experiment_file.file_sha256(original))
+        self.assertEqual(record["experiment_file"], str(target))
+
+    def test_several_blots_with_a_rotation_and_boxes_moved_by_hand(self) -> None:
+        window = self._open(
+            self._two_row_blot(),
+            _synthetic_blot(CENTRES, [a * 1.2 for a in AMPLITUDES], rows=(30, 62), seed=11),
+        )
+        first, second = window._loaded_slot_indices()
+        window._set_active_slot(second)
+        window._on_flip_image_requested(vertical=False)
+        self._pump(0.2)
+        state = window._quant_state(first)
+        moved = window._clone_auto_detections(state["detections"])
+        moved[0]["bands"][0]["band_rect"] = QRectF(
+            moved[0]["bands"][0]["band_rect"]
+        ).translated(2.0, 1.0)
+        window._image_panels[first].canvas.set_auto_detect_overlays(moved, quiet_lanes=True)
+        window._on_quant_boxes_edited(first, moved)
+        window._quant_measure_dirty_slots()
+        self._pump(0.2)
+        before = [
+            (row.image_name, row.role, row.replicate,
+             [(m["box_x"], m["box_y"]) for m in row.measurements],
+             [round(v, 3) for v in row.values().values()])
+            for row in self._rows(window)
+        ]
+
+        target = window.save_experiment(self._folder() / "two")
+        other = self._open()
+        other.open_experiment(target)
+        self._wait_opened(other)
+
+        self.assertEqual(
+            [
+                (row.image_name, row.role, row.replicate,
+                 [(m["box_x"], m["box_y"]) for m in row.measurements],
+                 [round(v, 3) for v in row.values().values()])
+                for row in self._rows(other)
+            ],
+            before,
+        )
+        slots = other._loaded_slot_indices()
+        self.assertEqual(len(slots), 2)
+        self.assertTrue(other._image_panels[slots[1]].canvas.get_geometry_transform().flip_x)
+        self.assertFalse(other._image_panels[slots[0]].canvas.get_geometry_transform().flip_x)
+        # The flip can still be undone after reopening.
+        self.assertEqual(len(other._slot_states[slots[1]]["image_operation_history"]), 1)
+        self.assertFalse(other._quant_state(slots[0])["whole_image"])
+
+    def test_opening_replaces_what_was_open(self) -> None:
+        window = self._named_window()
+        target = window.save_experiment(self._folder() / "run")
+        other = self._open(self._two_row_blot(), self._one_row_blot())
+        self.assertEqual(len(other._loaded_slot_indices()), 2)
+
+        other.open_experiment(target)
+        self._wait_opened(other)
+
+        self.assertEqual(len(other._loaded_slot_indices()), 1)
+        self.assertEqual(len(other._converted_documents), 1)
+        self.assertEqual([row.name for row in self._rows(other)], ["pERK", "ERK", "Vinculin"])
+
+    def test_a_blot_that_was_listed_but_not_open_comes_back_in_the_list_only(self) -> None:
+        window = self._open(self._two_row_blot(), self._one_row_blot())
+        first, second = window._loaded_slot_indices()
+        window._on_panel_remove_requested(second)
+        self._pump(0.1)
+        self.assertEqual(len(window._converted_documents), 2)
+
+        target = window.save_experiment(self._folder() / "run")
+        manifest = experiment_file.read_manifest(target)
+        self.assertEqual([(i["name"], i["open"]) for i in manifest["images"]],
+                         [("blot1.tif", True), ("blot2.tif", False)])
+        other = self._open()
+        with patch("gui.main_window_upload.MessageBox.information") as told:
+            other.open_experiment(target)
+            self._wait_opened(other)
+
+        told.assert_not_called()
+        self.assertEqual(len(other._loaded_slot_indices()), 1)
+        self.assertEqual(
+            sorted(entry["source"].name for entry in other._converted_documents.values()),
+            ["blot1.tif", "blot2.tif"],
+        )
+        self.assertEqual(len(self._rows(other)), 2)
+        self.assertFalse(other._experiment_has_unsaved_changes())
+
+    def test_opening_a_second_experiment_removes_the_copies_of_the_first(self) -> None:
+        window = self._named_window()
+        target = window.save_experiment(self._folder() / "run")
+        other = self._open()
+        other.open_experiment(target)
+        self._wait_opened(other)
+        first_copies = list(other._experiment_dirs)
+
+        other.open_experiment(target)
+        self._wait_opened(other)
+
+        self.assertEqual(len(other._experiment_dirs), 1)
+        self.assertFalse(first_copies[0].exists())
+        self.assertTrue(other._experiment_dirs[0].exists())
+        self.assertEqual([row.name for row in self._rows(other)], ["pERK", "ERK", "Vinculin"])
+
+    def test_a_file_that_is_not_an_experiment_changes_nothing(self) -> None:
+        window = self._named_window()
+        wrong = self._folder() / "notes.wbexp"
+        wrong.write_text("not a zip")
+
+        with patch("gui.main_window_experiment.MessageBox.warning") as warned:
+            self.assertFalse(window.open_experiment(wrong))
+
+        warned.assert_called_once()
+        self.assertEqual([row.name for row in self._rows(window)], ["pERK", "ERK", "Vinculin"])
+
+    def test_a_blot_that_was_moved_away_is_named_instead_of_saving_half_a_file(self) -> None:
+        # A compressed blot: one that is read straight from its file cannot be
+        # moved away on Windows while it is open.
+        window = self._named_window(tiff_compression="tiff_lzw")
+        Path(self._rows(window)[0].image_key).unlink()
+        target = self._folder() / "run.wbexp"
+
+        with self.assertRaisesRegex(ExperimentFileError, "blot1.tif is no longer where"):
+            window.save_experiment(target)
+
+        self.assertFalse(target.exists())
+
+
+class UnsavedWorkTests(FlowCase):
+    def test_nothing_measured_is_nothing_to_lose(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+    def test_measured_bands_are_unsaved_until_saved_and_again_after_a_change(self) -> None:
+        window = self._open(self._two_row_blot())
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+
+        window.save_experiment(Path(folder.name) / "run")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        # Picking another image, or looking at the chart, is not a change.
+        window._embedded_column_table.fit_figure_preview()
+        self._pump(0.2)
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        edit = window.results_panel.name_edit(0)
+        edit.setText("MEK")
+        edit.editingFinished.emit()
+        self.assertTrue(window._experiment_has_unsaved_changes())
+
+    def test_closing_asks_and_cancel_keeps_the_window_open(self) -> None:
+        window = self._open(self._two_row_blot())
+        window.ask_before_discarding = True
+        self.addCleanup(setattr, window, "ask_before_discarding", False)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="cancel") as asked:
+            self.assertFalse(window.close())
+        asked.assert_called_once()
+        self.assertTrue(window.isVisible())
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="discard"):
+            self.assertTrue(window.close())
+
+    def test_save_on_closing_writes_the_file_first(self) -> None:
+        window = self._open(self._two_row_blot())
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = Path(folder.name) / "kept.wbexp"
+        window.ask_before_discarding = True
+        self.addCleanup(setattr, window, "ask_before_discarding", False)
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                  return_value=(str(target), "")),
+        ):
+            self.assertTrue(window.close())
+
+        self.assertEqual(len(experiment_file.read_manifest(target)["images"]), 1)
+
+    def test_a_saved_window_closes_without_a_question(self) -> None:
+        window = self._open(self._two_row_blot())
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        window.save_experiment(Path(folder.name) / "run")
+        window.ask_before_discarding = True
+        self.addCleanup(setattr, window, "ask_before_discarding", False)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            self.assertTrue(window.close())
+        asked.assert_not_called()
+
+
+class RecentExperimentsTests(FlowCase):
+    def _window_with_config(self):
+        """A window whose settings live in a folder of this test."""
+        from utils.persistence import AppPersistence
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        window = self._open(self._two_row_blot())
+        window._persistence = AppPersistence(Path(folder.name) / "settings")
+        return window, Path(folder.name)
+
+    def test_saved_files_are_listed_newest_first_and_missing_ones_drop_out(self) -> None:
+        window, folder = self._window_with_config()
+        first = window.save_experiment(folder / "first")
+        second = window.save_experiment(folder / "second")
+
+        self.assertEqual(window._persistence.recent_experiments(), [second, first])
+        dialog = RecentExperimentsDialog(window)
+        self.assertEqual(dialog.paths(), [second, first])
+
+        first.unlink()
+        self.assertEqual(window._persistence.recent_experiments(), [second])
+
+    def test_moving_to_the_trash_asks_first_and_removes_the_file_itself(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        window, folder = self._window_with_config()
+        saved = window.save_experiment(folder / "run")
+        dialog = RecentExperimentsDialog(window)
+
+        with (
+            patch("gui.main_window_experiment.MessageBox.question",
+                  return_value=QMessageBox.StandardButton.No),
+            patch("gui.main_window_experiment.QFile.moveToTrash") as trashed,
+        ):
+            dialog._trash_selected()
+        trashed.assert_not_called()
+        self.assertEqual(dialog.paths(), [saved])
+
+        def to_trash(path: str) -> bool:
+            Path(path).unlink()
+            return True
+
+        with (
+            patch("gui.main_window_experiment.MessageBox.question",
+                  return_value=QMessageBox.StandardButton.Yes),
+            patch("gui.main_window_experiment.QFile.moveToTrash", side_effect=to_trash) as trashed,
+        ):
+            dialog._trash_selected()
+
+        trashed.assert_called_once_with(str(saved))
+        self.assertEqual(dialog.paths(), [])
+        self.assertEqual(window._persistence.recent_experiments(), [])
+        # What is open stays, as work that is not saved anywhere any more.
+        self.assertIsNone(window._experiment_path)
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        self.assertEqual(len(window._loaded_slot_indices()), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -69,6 +69,30 @@ def _zoom_icon(*, zoom_in: bool, size: int = 18) -> QIcon:
     return QIcon(pixmap)
 
 
+def _remove_circle_icon(size: int = 10) -> QIcon:
+    """A small cross inside a circle: remove this line from a list."""
+    # Drawn at twice the size so the thin lines stay sharp on a Retina screen.
+    ratio = 2
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(theming.color("#8A4A3A"), 1.0)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    painter.setPen(pen)
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    edge = 0.75
+    painter.drawEllipse(QRectF(edge, edge, size - 2 * edge, size - 2 * edge))
+    arm = size * 0.19
+    centre = size / 2.0
+    painter.drawLine(QPointF(centre - arm, centre - arm), QPointF(centre + arm, centre + arm))
+    painter.drawLine(QPointF(centre + arm, centre - arm), QPointF(centre - arm, centre + arm))
+    painter.end()
+    return QIcon(pixmap)
+
+
 def _image_operation_icon(operation: str, size: int = 18) -> QIcon:
     """Draw compact, font-independent arrows for the image operation menu."""
     pixmap = QPixmap(size, size)

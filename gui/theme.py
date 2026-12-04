@@ -13,8 +13,6 @@ from config.settings import (
     COLOR_RESULTS_HD,
     COLOR_SURFACE,
     COLOR_TEXT,
-    COLOR_TEXT_HINT,
-    COLOR_TOOLBAR,
 )
 
 APP_STYLESHEET = f"""

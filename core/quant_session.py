@@ -1,0 +1,835 @@
+"""The band rows measured in one session and how they fill the data table.
+
+Every image contributes its band rows (one row = one protein across the
+lanes).  Each row has a role: target, loading control or ignored, and may be
+given the name of its protein.  Rows of one protein are numbered as replicates
+in the order they appear (rows without a name count as one protein per role),
+each target protein says what it is divided by, and the data table of a
+protein is rebuilt from the rows whenever anything changes, so the table can
+never disagree with the boxes on the images.
+
+This module knows nothing about Qt.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+ROLE_TARGET = "target"
+ROLE_LOADING = "loading"
+ROLE_IGNORE = "ignore"
+ROLES = (ROLE_TARGET, ROLE_LOADING, ROLE_IGNORE)
+
+# What goes into the data table and the chart.
+METRIC_NET = "net"   # band volume minus local background (default)
+METRIC_RAW = "raw"   # band volume as measured
+METRICS = (METRIC_NET, METRIC_RAW)
+_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
+
+BACKGROUND_METHOD = (
+    "Local: median of the strips directly above and below each box; where the two differ "
+    "by more than twice their noise, the strip with less signal alone, or the level midway "
+    "between them where strips beyond show the membrane itself to slope across the box"
+)
+
+# "Divide by" of a target protein that is reported as measured.
+REFERENCE_NONE = "none"
+
+
+def name_key(name: str) -> str:
+    """Two spellings of one protein name ("pERK ", "perk") are the same protein."""
+    return " ".join(str(name or "").split()).casefold()
+
+
+def protein_id(role: str, name: str = "") -> str:
+    """What a protein is known by in the session: its role and its name."""
+    return f"{role}:{name_key(name)}"
+
+
+def lane_ranges(lanes: list[int]) -> str:
+    """Lane numbers as short text: [1, 2, 3, 5] → "1–3, 5"."""
+    parts: list[str] = []
+    ordered = sorted(set(int(lane) for lane in lanes))
+    start = previous = None
+    for lane in ordered + [None]:
+        if start is None:
+            start = previous = lane
+        elif lane is not None and lane == previous + 1:
+            previous = lane
+        else:
+            parts.append(str(start) if start == previous else f"{start}–{previous}")
+            start = previous = lane
+    return ", ".join(parts)
+
+
+def _span(measurements: list[dict[str, Any]]) -> tuple[float, float, float, float] | None:
+    """Left, top, right and bottom of the boxes of one row, or None when unknown."""
+    boxes = [
+        (float(m["box_x"]), float(m["box_y"]), float(m["box_width"]), float(m["box_height"]))
+        for m in measurements
+        if m.get("box_width") and m.get("box_height") and m.get("box_x") is not None
+        and m.get("box_y") is not None
+    ]
+    if not boxes:
+        return None
+    return (
+        min(x for x, _y, _w, _h in boxes), min(y for _x, y, _w, _h in boxes),
+        max(x + w for x, _y, w, _h in boxes), max(y + h for _x, y, _w, h in boxes),
+    )
+
+
+def _side_by_side(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> bool:
+    """True when two rows of boxes sit next to each other at the same height."""
+    a, b = _span(first), _span(second)
+    if a is None or b is None:
+        return False
+    shared = min(a[3], b[3]) - max(a[1], b[1])
+    if shared < 0.5 * min(a[3] - a[1], b[3] - b[1]):
+        return False
+    return a[2] <= b[0] + 1e-6 or b[2] <= a[0] + 1e-6
+
+
+def _overlap(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> float:
+    """How much two rows of boxes cover the same place: 0 (apart) to 1 (the same)."""
+    a, b = _span(first), _span(second)
+    if a is None or b is None:
+        return 0.0
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    if width <= 0 or height <= 0 or smaller <= 0:
+        return 0.0
+    return width * height / smaller
+
+
+def net_range_percent(measurement: dict[str, Any]) -> float | None:
+    """Half the spread of the net volume under small box changes, in percent of it."""
+    net, low, high = (measurement.get(key) for key in ("Net IntDen", "Net low", "Net high"))
+    if net is None or low is None or high is None or float(net) <= 0:
+        return None
+    return round((float(high) - float(low)) / 2.0 / float(net) * 100.0, 1)
+
+
+@dataclass
+class BandRow:
+    """One row of bands on one image, with its place in the experiment."""
+
+    image_key: str
+    image_name: str
+    row_number: int                      # 1-based: Detect Band counts from the top, drawn rows in drawing order
+    measurements: list[dict[str, Any]]   # one dict per box, left to right
+    role: str = ROLE_TARGET
+    replicate: int | None = None         # None for ignored rows
+    name: str = ""                       # the protein, as typed ("" until named)
+    divided_by: tuple[str, int] | None = None   # key of the row this target is divided by
+
+    @property
+    def key(self) -> tuple[str, int]:
+        return self.image_key, self.row_number
+
+    @property
+    def protein(self) -> str:
+        """The protein this row belongs to (see ``protein_id``); "" when ignored."""
+        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name)
+
+    @property
+    def lane_count(self) -> int:
+        return len(self.measurements)
+
+    @property
+    def band_numbers(self) -> list[int]:
+        """The "#N" numbers shown above the boxes of this row on the image."""
+        numbers: list[int] = []
+        for m in self.measurements:
+            label = str(m.get("band") or "")
+            if label.startswith("#") and label[1:].isdigit():
+                numbers.append(int(label[1:]))
+        return numbers
+
+    @property
+    def band_span(self) -> str:
+        """Those numbers as short text: "#1–#9", "#5", or "" when unknown."""
+        numbers = self.band_numbers
+        if not numbers:
+            return ""
+        first, last = min(numbers), max(numbers)
+        return f"#{first}" if first == last else f"#{first}–#{last}"
+
+    @property
+    def saturated_lanes(self) -> list[int]:
+        """Lane numbers whose box holds at least one saturated pixel."""
+        return [
+            int(m.get("lane", index))
+            for index, m in enumerate(self.measurements, start=1)
+            if int(m.get("Saturated") or 0) > 0
+        ]
+
+    @property
+    def empty_bands(self) -> list[str]:
+        """The boxes ("#7") in which no band stands out of the background."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("band_seen") is False
+        ]
+
+    @property
+    def cut_bands(self) -> list[str]:
+        """The boxes ("#7") whose band reaches past the top and bottom of the box."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Cuts band") and m.get("band_seen") is not False
+        ]
+
+    def unusable_lanes(self, metric: str = METRIC_NET) -> list[int]:
+        """Lanes of this row that nothing can be divided by.
+
+        A box in which no band is seen measures noise, and so does one whose
+        value is zero or below: dividing by it gives a huge or negative
+        ratio that means nothing.
+        """
+        values = self.values(metric)
+        out: list[int] = []
+        for index, m in enumerate(self.measurements, start=1):
+            lane = int(m.get("lane", index))
+            value = values.get(lane)
+            if m.get("band_seen") is False or (value is not None and value <= 0):
+                out.append(lane)
+        return out
+
+    def values(self, metric: str = METRIC_NET) -> dict[int, float | None]:
+        """Lane number → value of the chosen metric (None when unavailable)."""
+        column = _METRIC_COLUMN.get(metric, _METRIC_COLUMN[METRIC_NET])
+        out: dict[int, float | None] = {}
+        for index, m in enumerate(self.measurements, start=1):
+            value = m.get(column)
+            out[int(m.get("lane", index))] = None if value is None else float(value)
+        return out
+
+
+@dataclass
+class Protein:
+    """The rows of one protein, in the order they appear (one row per replicate)."""
+
+    role: str
+    name: str                            # as typed on its first row, "" when unnamed
+    rows: list[BandRow] = field(default_factory=list)
+
+    @property
+    def id(self) -> str:
+        return protein_id(self.role, self.name)
+
+
+@dataclass
+class _ImageEntry:
+    key: str
+    name: str
+    order: float
+    rows: list[list[dict[str, Any]]] = field(default_factory=list)
+
+
+class QuantSession:
+    """Band rows of all open images, their roles and the resulting table."""
+
+    def __init__(self) -> None:
+        self._images: dict[str, _ImageEntry] = {}
+        self._role_overrides: dict[tuple[str, int], str] = {}
+        self._names: dict[tuple[str, int], str] = {}
+        # Target protein → what it is divided by (a protein id or REFERENCE_NONE).
+        self._references: dict[str, str] = {}
+        self.metric = METRIC_NET
+
+    # ── Images ────────────────────────────────────────────────────────────────
+
+    def set_image_rows(
+        self,
+        image_key: str,
+        image_name: str,
+        rows: list[list[dict[str, Any]]],
+        *,
+        order: float = 0.0,
+    ) -> None:
+        """Replace the measured band rows of one image (top row first)."""
+        entry = self._images.get(image_key)
+        if entry is None:
+            entry = _ImageEntry(image_key, image_name, float(order))
+            self._images[image_key] = entry
+        entry.name = image_name
+        entry.order = float(order)
+        new_rows = [list(row) for row in rows if row]
+        self._keep_roles_through_renumbering(image_key, new_rows)
+        entry.rows = new_rows
+        self._drop_stale_keys(image_key, len(entry.rows))
+
+    def _keep_roles_through_renumbering(
+        self, image_key: str, new_rows: list[list[dict[str, Any]]]
+    ) -> None:
+        """Roles and names stay with the bands when the rows of an image are renumbered.
+
+        A row that gets another number (the rows of the image were detected
+        again, or one was added in between) keeps the role and name it showed,
+        and a new row takes the role that is still missing (a loading control
+        for a target, or the other way round) instead of whatever its place in
+        the list would give it.
+        """
+        shown = self._numbered_rows()
+        old_rows = [row for row in shown if row.image_key == image_key]
+        if not old_rows or not new_rows:
+            return
+        # Best overlap first; between equals, the row that kept its number.
+        pairs = sorted(
+            (
+                (-_overlap(old.measurements, new), abs(old_index - new_index), old_index, new_index)
+                for old_index, old in enumerate(old_rows)
+                for new_index, new in enumerate(new_rows)
+            ),
+        )
+        old_of: dict[int, int] = {}
+        taken: set[int] = set()
+        for negative_score, _moved, old_index, new_index in pairs:
+            if -negative_score < 0.5:
+                break
+            if new_index not in old_of and old_index not in taken:
+                old_of[new_index] = old_index
+                taken.add(old_index)
+        if not old_of:
+            return   # a fresh detection: nothing of the old rows is left
+        if len(new_rows) == len(old_rows) and all(
+            old_of.get(index) == index for index in range(len(new_rows))
+        ):
+            return   # same rows in the same places
+        kept = [row for row in shown if row.image_key != image_key]
+        kept += [old_rows[old_index] for old_index in old_of.values()]
+        targets = sum(1 for row in kept if row.role == ROLE_TARGET)
+        loadings = sum(1 for row in kept if row.role == ROLE_LOADING)
+        roles: dict[int, str] = {
+            new_index: old_rows[old_index].role for new_index, old_index in old_of.items()
+        }
+        for new_index, measurements in enumerate(new_rows):
+            if new_index in roles:
+                continue
+            beside = next(
+                (
+                    roles[other] for other in sorted(roles)
+                    if roles[other] != ROLE_IGNORE
+                    and _side_by_side(new_rows[other], measurements)
+                ),
+                None,
+            )
+            role = beside or (ROLE_TARGET if targets <= loadings else ROLE_LOADING)
+            roles[new_index] = role
+            targets += role == ROLE_TARGET
+            loadings += role == ROLE_LOADING
+        for store in (self._role_overrides, self._names):
+            for key in [k for k in store if k[0] == image_key]:
+                del store[key]
+        for new_index, role in roles.items():
+            self._role_overrides[(image_key, new_index + 1)] = role
+            old_index = old_of.get(new_index)
+            if old_index is not None and old_rows[old_index].name:
+                self._names[(image_key, new_index + 1)] = old_rows[old_index].name
+
+    def remove_image(self, image_key: str) -> None:
+        self._images.pop(image_key, None)
+        self._drop_stale_keys(image_key, 0)
+
+    def clear(self) -> None:
+        self._images.clear()
+        self._role_overrides.clear()
+        self._names.clear()
+        self._references.clear()
+
+    def _drop_stale_keys(self, image_key: str, row_count: int) -> None:
+        for store in (self._role_overrides, self._names):
+            for key in [k for k in store if k[0] == image_key and k[1] > row_count]:
+                del store[key]
+
+    # ── Saved with an experiment ──────────────────────────────────────────────
+
+    def export_state(self) -> dict[str, Any]:
+        """What the user chose, apart from the measurements: for an experiment file.
+
+        Per image, the role and name given to its rows; and what each target
+        protein is divided by.  Rows whose role was never chosen are left
+        out, so they still follow the usual order after reopening.
+        """
+        images: dict[str, dict[str, dict[str, str]]] = {}
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+            for (image_key, row_number), value in store.items():
+                if image_key in self._images:
+                    images.setdefault(image_key, {"roles": {}, "names": {}})[label][
+                        str(row_number)
+                    ] = value
+        return {
+            "metric": self.metric,
+            "references": dict(self._references),
+            "images": images,
+        }
+
+    def import_state(self, state: dict[str, Any], image_keys: dict[str, str] | None = None) -> None:
+        """Take back what ``export_state`` gave; the images must be measured already.
+
+        ``image_keys`` maps the image keys of the saved state to the keys the
+        images have now (they are opened from another place).
+        """
+        image_keys = image_keys or {}
+        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+            self.metric = state["metric"]
+        for saved_key, chosen in (state.get("images") or {}).items():
+            image_key = image_keys.get(saved_key, saved_key)
+            entry = self._images.get(image_key)
+            if entry is None:
+                continue
+            for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+                for key in [k for k in store if k[0] == image_key]:
+                    del store[key]
+                for row_number, value in (chosen.get(label) or {}).items():
+                    number = int(row_number)
+                    if not 1 <= number <= len(entry.rows):
+                        continue
+                    if label == "roles" and value not in ROLES:
+                        continue
+                    store[(image_key, number)] = str(value)
+        self._references = {
+            str(target): str(reference)
+            for target, reference in (state.get("references") or {}).items()
+        }
+
+    def choices(self, image_key: str) -> dict[str, Any]:
+        """Roles and names chosen for one image, and every "Divide by": for Undo."""
+        return {
+            "roles": {key[1]: value for key, value in self._role_overrides.items()
+                      if key[0] == image_key},
+            "names": {key[1]: value for key, value in self._names.items()
+                      if key[0] == image_key},
+            "references": dict(self._references),
+        }
+
+    def restore_choices(self, image_key: str, choices: dict[str, Any]) -> None:
+        """Take back what ``choices`` gave, once the image is measured again.
+
+        A "Divide by" picked since then stays as it is; one that went with a
+        row that was deleted comes back.
+        """
+        entry = self._images.get(image_key)
+        row_count = len(entry.rows) if entry is not None else 0
+        for store, label in ((self._role_overrides, "roles"), (self._names, "names")):
+            for key in [k for k in store if k[0] == image_key]:
+                del store[key]
+            for row_number, value in (choices.get(label) or {}).items():
+                if 1 <= int(row_number) <= row_count:
+                    store[(image_key, int(row_number))] = value
+        self._references = {**(choices.get("references") or {}), **self._references}
+
+    # ── Roles and names ───────────────────────────────────────────────────────
+
+    def set_role(self, image_key: str, row_number: int, role: str) -> None:
+        if role not in ROLES:
+            raise ValueError(f"Unknown role: {role}")
+        self._role_overrides[(image_key, int(row_number))] = role
+
+    def set_name(self, image_key: str, row_number: int, name: str) -> None:
+        """Name the protein of one band row ("" takes the name away)."""
+        name = " ".join(str(name).split())
+        key = (image_key, int(row_number))
+        before = next((row for row in self._numbered_rows() if row.key == key), None)
+        if name:
+            self._names[key] = name
+        else:
+            self._names.pop(key, None)
+        if before is None or before.role == ROLE_IGNORE:
+            return
+        old_id, new_id = before.protein, protein_id(before.role, name)
+        if old_id == new_id or any(row.protein == old_id for row in self._numbered_rows()):
+            return
+        # The protein was renamed as a whole: what was said about it stays true.
+        if old_id in self._references:
+            self._references.setdefault(new_id, self._references.pop(old_id))
+        for target, reference in list(self._references.items()):
+            if reference == old_id:
+                self._references[target] = new_id
+
+    def set_reference(self, target: str, reference: str | None) -> None:
+        """What a target protein is divided by.
+
+        ``target`` and ``reference`` are protein ids; ``REFERENCE_NONE`` reports
+        the target as measured, and None goes back to the usual choice (the
+        loading control on the same image).
+        """
+        if reference is None:
+            self._references.pop(target, None)
+        else:
+            self._references[target] = str(reference)
+
+    def remove_row(self, image_key: str, row_number: int) -> bool:
+        """Drop one band row of an image.  False when there is no such row.
+
+        The rows after it keep the role and name they showed: without that, a
+        loading control would turn into a target once the target above it goes.
+        """
+        entry = self._images.get(image_key)
+        number = int(row_number)
+        if entry is None or not 1 <= number <= len(entry.rows):
+            return False
+        following = False
+        for row in self.rows():
+            if row.key == (image_key, number):
+                following = True
+            elif following:
+                self._role_overrides.setdefault(row.key, row.role)
+        del entry.rows[number - 1]
+        for store in (self._role_overrides, self._names):
+            store.pop((image_key, number), None)
+            for key in sorted(k for k in store if k[0] == image_key and k[1] > number):
+                store[(image_key, key[1] - 1)] = store.pop(key)
+        return True
+
+    # ── Rows ──────────────────────────────────────────────────────────────────
+
+    def rows(self) -> list[BandRow]:
+        """All band rows in order, with roles, replicate numbers and partners.
+
+        A row without a chosen role alternates: it is a target unless a target
+        is still waiting for its loading control.  That reads two rows on one
+        blot, or a target image followed by its loading image, correctly.
+        Groups of bands that sit side by side on one image (two sets of
+        samples, replicates) take the same role and count as replicates.
+
+        Replicates are counted per protein: rows with the same name (and all
+        rows of a role that have no name) are replicates of one protein.  Each
+        target row is paired with the row it is divided by.
+        """
+        rows = self._numbered_rows()
+        partners = self._partners(rows)
+        for row in rows:
+            row.divided_by = partners.get(row.key)
+        return rows
+
+    def _numbered_rows(self) -> list[BandRow]:
+        """Rows with their roles and replicate numbers, not yet paired."""
+        out: list[BandRow] = []
+        targets = 0
+        loadings = 0
+        for entry in sorted(self._images.values(), key=lambda e: (e.order, e.key)):
+            beside_role: str | None = None
+            previous: list[dict[str, Any]] | None = None
+            for number, measurements in enumerate(entry.rows, start=1):
+                key = (entry.key, number)
+                role = self._role_overrides.get(key)
+                if role is None and previous is not None and _side_by_side(previous, measurements):
+                    # A second group of bands on the same line shows the same protein.
+                    role = beside_role
+                if role is None:
+                    role = ROLE_TARGET if targets <= loadings else ROLE_LOADING
+                previous = measurements
+                beside_role = role if role != ROLE_IGNORE else None
+                targets += role == ROLE_TARGET
+                loadings += role == ROLE_LOADING
+                out.append(BandRow(
+                    image_key=entry.key,
+                    image_name=entry.name,
+                    row_number=number,
+                    measurements=measurements,
+                    role=role,
+                    name=self._names.get(key, ""),
+                ))
+        counted: dict[str, int] = {}
+        for row in out:
+            if row.role != ROLE_IGNORE:
+                counted[row.protein] = counted.get(row.protein, 0) + 1
+                row.replicate = counted[row.protein]
+        return out
+
+    # ── Proteins ──────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _proteins_of(rows: list[BandRow]) -> dict[str, Protein]:
+        proteins: dict[str, Protein] = {}
+        for row in rows:
+            if row.role == ROLE_IGNORE:
+                continue
+            protein = proteins.get(row.protein)
+            if protein is None:
+                protein = proteins[row.protein] = Protein(row.role, row.name)
+            protein.rows.append(row)
+        return proteins
+
+    def proteins(self, role: str | None = None) -> list[Protein]:
+        """The proteins of the session in the order they first appear."""
+        found = self._proteins_of(self.rows()).values()
+        return [protein for protein in found if role is None or protein.role == role]
+
+    def _reference_of(self, target: Protein, proteins: dict[str, Protein]) -> str | None:
+        """The protein id a target is divided by, or None when it is not divided."""
+        chosen = self._references.get(target.id)
+        if chosen == REFERENCE_NONE:
+            return None
+        if chosen and chosen != target.id and chosen in proteins:
+            return chosen
+        # The usual choice: a loading control on the same image, else the first one.
+        loadings = [protein for protein in proteins.values() if protein.role == ROLE_LOADING]
+        images = {row.image_key for row in target.rows}
+        for loading in loadings:
+            if any(row.image_key in images for row in loading.rows):
+                return loading.id
+        return loadings[0].id if loadings else None
+
+    def reference(self, target: str) -> str | None:
+        """What the target protein ``target`` is divided by (a protein id), or None."""
+        proteins = self._proteins_of(self._numbered_rows())
+        protein = proteins.get(target)
+        if protein is None or protein.role != ROLE_TARGET:
+            return None
+        return self._reference_of(protein, proteins)
+
+    def reference_choices(self, target: str) -> list[Protein]:
+        """Everything a target protein can be divided by: loading controls, then other targets."""
+        proteins = self._proteins_of(self._numbered_rows())
+        others = [protein for protein in proteins.values() if protein.id != target]
+        return (
+            [protein for protein in others if protein.role == ROLE_LOADING]
+            + [protein for protein in others if protein.role == ROLE_TARGET]
+        )
+
+    def _partners(self, rows: list[BandRow]) -> dict[tuple[str, int], tuple[str, int]]:
+        """Target row → the row it is divided by.
+
+        A target row takes the row of its reference protein on the same image
+        (the first with the first, when an image holds several groups).  Rows
+        left without one take, in order, the reference rows of images that
+        show no row of the target: a target image followed by its loading image.
+        """
+        proteins = self._proteins_of(rows)
+        partners: dict[tuple[str, int], tuple[str, int]] = {}
+        for target in proteins.values():
+            if target.role != ROLE_TARGET:
+                continue
+            reference = self._reference_of(target, proteins)
+            if reference is None:
+                continue
+            candidates = proteins[reference].rows
+            used: set[tuple[str, int]] = set()
+            met: dict[str, int] = {}
+            waiting: list[BandRow] = []
+            for row in target.rows:
+                here = [other for other in candidates if other.image_key == row.image_key]
+                position = met.get(row.image_key, 0)
+                met[row.image_key] = position + 1
+                if position < len(here):
+                    partners[row.key] = here[position].key
+                    used.add(here[position].key)
+                else:
+                    waiting.append(row)
+            elsewhere = [
+                other for other in candidates
+                if other.key not in used and other.image_key not in met
+            ]
+            for row, other in zip(waiting, elsewhere):
+                partners[row.key] = other.key
+        return partners
+
+    def has_rows(self) -> bool:
+        return any(entry.rows for entry in self._images.values())
+
+    # ── Data table ────────────────────────────────────────────────────────────
+
+    def table(self, protein: str | None = None) -> dict[str, Any]:
+        """Values for the data table of one target protein (the first by default).
+
+        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...]}``
+        where each list has ``r`` entries, each a list of ``n`` values (None
+        for a lane without a usable value) or None when that row is missing.
+        "loading" holds the rows the target is divided by, whatever they are.
+        """
+        rows = self.rows()
+        by_key = {row.key: row for row in rows}
+        proteins = self._proteins_of(rows)
+        targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
+        chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
+        if chosen is not None and chosen.role == ROLE_TARGET:
+            pairs = [(row, by_key.get(row.divided_by)) for row in chosen.rows]
+            if not protein:
+                # Loading rows nothing is divided by are still shown, as before.
+                taken = {row.divided_by for row in chosen.rows}
+                reference = self._reference_of(chosen, proteins)
+                spare = [
+                    row for row in (proteins[reference].rows if reference else [])
+                    if row.key not in taken
+                ]
+                pairs += [(None, row) for row in spare]
+        else:
+            loadings = [p for p in proteins.values() if p.role == ROLE_LOADING]
+            pairs = [(None, row) for row in (loadings[0].rows if loadings else [])]
+        used = [row for pair in pairs for row in pair if row is not None]
+        lanes = max(
+            (max(row.values(self.metric), default=0) for row in used), default=0
+        )
+
+        def line(row: BandRow | None, *, reference: bool = False) -> list[float | None] | None:
+            if row is None:
+                return None
+            values = row.values(self.metric)
+            # A reference without a band is left empty: no ratio is made from it.
+            unusable = set(row.unusable_lanes(self.metric)) if reference else set()
+            return [
+                None if lane in unusable else values.get(lane) for lane in range(1, lanes + 1)
+            ]
+
+        return {
+            "lanes": lanes,
+            "replicates": len(pairs),
+            "target": [line(row) for row, _partner in pairs],
+            "loading": [
+                line(partner, reference=row is not None) for row, partner in pairs
+            ],
+        }
+
+    def describe(self, protein: str | None = None) -> dict[str, Any]:
+        """Names for the data table of one target protein (the first by default).
+
+        ``{"id", "name", "reference", "reference_name", "reference_role",
+        "unnormalized"}``; "reference" is None when there is nothing to divide
+        by, and "unnormalized" is True when that was chosen (Divide by: Nothing).
+        """
+        proteins = self._proteins_of(self._numbered_rows())
+        targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
+        chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
+        if chosen is None or chosen.role != ROLE_TARGET:
+            return {"id": None, "name": "", "reference": None, "reference_name": "",
+                    "reference_role": None, "unnormalized": False}
+        reference = self._reference_of(chosen, proteins)
+        other = proteins.get(reference) if reference else None
+        return {
+            "id": chosen.id,
+            "name": chosen.name,
+            "reference": reference,
+            "reference_name": other.name if other else "",
+            "reference_role": other.role if other else None,
+            "unnormalized": self._references.get(chosen.id) == REFERENCE_NONE,
+        }
+
+    def warnings(self) -> list[tuple[str, dict[str, Any]]]:
+        """Cautions about the current rows as ``(code, details)`` pairs.
+
+        Codes: ``"saturated"`` (image, row, lanes); ``"no_band"`` (image, row,
+        bands): boxes in which no band stands out of the background;
+        ``"lane_mismatch"``
+        (replicate, and protein when it has a name): a target row and the row
+        it is divided by have different numbers of lanes; ``"separate_images"``
+        (the same details): the two were measured on different image files;
+        ``"no_partner"`` (image, row, and protein when named): a target row
+        with nothing to divide it by although its protein is divided;
+        ``"cut_band"`` (image, row, bands): boxes whose band reaches past
+        their top and bottom; ``"no_ratio"`` (image, row, lanes): lanes of a
+        row something is divided by that hold no band or measure zero or
+        less, so no ratio is calculated for them.
+        """
+        notes: list[tuple[str, dict[str, Any]]] = []
+        rows = self.rows()
+        by_key = {row.key: row for row in rows}
+        for row in rows:
+            if row.role == ROLE_IGNORE:
+                continue
+            lanes = row.saturated_lanes
+            if lanes:
+                notes.append(("saturated", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "lanes": lane_ranges(lanes),
+                }))
+            empty = row.empty_bands
+            if empty:
+                notes.append(("no_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(empty),
+                }))
+            cut = row.cut_bands
+            if cut:
+                notes.append(("cut_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(cut),
+                }))
+        proteins = self._proteins_of(rows)
+        for target in proteins.values():
+            if target.role != ROLE_TARGET:
+                continue
+            divided = self._reference_of(target, proteins) is not None
+            for row in target.rows:
+                details: dict[str, Any] = {"replicate": row.replicate}
+                if target.name:
+                    details["protein"] = target.name
+                partner = by_key.get(row.divided_by) if row.divided_by else None
+                if partner is None:
+                    if divided:
+                        missing: dict[str, Any] = {"image": row.image_name, "row": row.row_number}
+                        if target.name:
+                            missing["protein"] = target.name
+                        notes.append(("no_partner", missing))
+                    continue
+                unusable = partner.unusable_lanes(self.metric)
+                entry = ("no_ratio", {
+                    "image": partner.image_name,
+                    "row": partner.row_number,
+                    "lanes": lane_ranges(unusable),
+                })
+                if unusable and entry not in notes:
+                    notes.append(entry)
+                if row.lane_count != partner.lane_count:
+                    notes.append(("lane_mismatch", dict(details)))
+                if row.image_key != partner.image_key:
+                    notes.append(("separate_images", dict(details)))
+        return notes
+
+    # ── Export ────────────────────────────────────────────────────────────────
+
+    def records(self) -> list[dict[str, Any]]:
+        """One flat record per measured box, traceable back to its image."""
+        out: list[dict[str, Any]] = []
+        role_names = {ROLE_TARGET: "Target", ROLE_LOADING: "Loading control", ROLE_IGNORE: "Ignored"}
+        rows = self.rows()
+        by_key = {row.key: row for row in rows}
+        divided_by: dict[tuple[str, int], str] = {}
+        for row in rows:
+            partner = by_key.get(row.divided_by) if row.divided_by else None
+            if partner is not None:
+                where = f"row {partner.row_number}"
+                if partner.image_key != row.image_key:
+                    where += f" of {partner.image_name}"
+                divided_by[row.key] = f"{partner.name} ({where})" if partner.name else where.capitalize()
+        for row in rows:
+            for index, m in enumerate(row.measurements, start=1):
+                out.append({
+                    "Image": row.image_name,
+                    "Row": row.row_number,
+                    "Protein": row.name,
+                    "Role": role_names[row.role],
+                    "Divided by": divided_by.get(row.key, ""),
+                    "Replicate": row.replicate,
+                    "Lane": int(m.get("lane", index)),
+                    "Box x": m.get("box_x"),
+                    "Box y": m.get("box_y"),
+                    "Box width": m.get("box_width"),
+                    "Box height": m.get("box_height"),
+                    "Area (px)": m.get("Area"),
+                    "Mean": m.get("Mean"),
+                    "Min": m.get("Min"),
+                    "Max": m.get("Max"),
+                    "Raw volume (IntDen)": m.get("IntDen"),
+                    "Background (per px)": m.get("Background"),
+                    "Background from": m.get("Background from") or "",
+                    "Net volume (Net IntDen)": m.get("Net IntDen"),
+                    "Net volume low": m.get("Net low"),
+                    "Net volume high": m.get("Net high"),
+                    "Net volume range (±%)": net_range_percent(m),
+                    "Saturated pixels": m.get("Saturated"),
+                    "Band seen": "" if m.get("band_seen") is None else (
+                        "yes" if m.get("band_seen") else "no"
+                    ),
+                    "Box cuts band": "" if m.get("Cuts band") is None else (
+                        "yes" if m.get("Cuts band") else "no"
+                    ),
+                })
+        return out

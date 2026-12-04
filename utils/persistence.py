@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +16,7 @@ class AppPersistence:
     """
     Owns lightweight app persistence:
     - stable per-user data folder (see config/paths.py)
-    - minimal config.json for app/debug/UI state
+    - minimal config.json for app and UI state
     - remembered defaults for user-triggered exports
     """
 
@@ -70,9 +69,6 @@ class AppPersistence:
                 "sidebar_collapsed": False,
                 "language": "en",
             },
-            "debug": {
-                "last_analysis": None,
-            },
         }
 
     def _ensure_config_exists(self) -> None:
@@ -99,7 +95,7 @@ class AppPersistence:
             encoding="utf-8",
         )
 
-    def update_config(self, *, paths: dict[str, Any] | None = None, ui: dict[str, Any] | None = None, debug: dict[str, Any] | None = None) -> None:
+    def update_config(self, *, paths: dict[str, Any] | None = None, ui: dict[str, Any] | None = None) -> None:
         data = self.read_config()
         data.setdefault("app", {})
         data["app"]["name"] = APP_NAME
@@ -115,9 +111,9 @@ class AppPersistence:
         if ui:
             data["ui"].update(ui)
 
-        data.setdefault("debug", {})
-        if debug:
-            data["debug"].update(debug)
+        # Earlier versions kept the last analysis here; the analysis record of
+        # an export replaces it.
+        data.pop("debug", None)
 
         self.write_config(data)
 
@@ -161,18 +157,37 @@ class AppPersistence:
         if ui_payload:
             self.update_config(ui=ui_payload)
 
-    def remember_analysis_debug(self, *, image_path: str, mode: str, lane_count: int, band_count: int) -> None:
-        self.update_config(
-            debug={
-                "last_analysis": {
-                    "timestamp_utc": datetime.now(timezone.utc).isoformat(),
-                    "image_path": image_path,
-                    "mode": mode,
-                    "lane_count": int(lane_count),
-                    "band_count": int(band_count),
-                }
-            }
-        )
+    # ── Recent experiment files ───────────────────────────────────────────────
+
+    _RECENT_EXPERIMENTS = 12
+
+    def recent_experiments(self) -> list[Path]:
+        """Experiment files saved or opened lately, newest first (those still there)."""
+        raw = self.read_config().get("recent_experiments")
+        out: list[Path] = []
+        for value in raw if isinstance(raw, list) else []:
+            if isinstance(value, str) and value.strip():
+                path = Path(value).expanduser()
+                if path.is_file() and path not in out:
+                    out.append(path)
+        return out
+
+    def remember_experiment(self, path: Path) -> None:
+        self._write_recent_experiments([path, *self.recent_experiments()])
+
+    def forget_experiment(self, path: Path) -> None:
+        gone = Path(path).expanduser()
+        self._write_recent_experiments([p for p in self.recent_experiments() if p != gone])
+
+    def _write_recent_experiments(self, paths: list[Path]) -> None:
+        kept: list[str] = []
+        for path in paths:
+            text = str(Path(path).expanduser())
+            if text not in kept:
+                kept.append(text)
+        data = self.read_config()
+        data["recent_experiments"] = kept[: self._RECENT_EXPERIMENTS]
+        self.write_config(data)
 
     def _path_from_config(self, key: str) -> Path:
         payload = self.read_config()

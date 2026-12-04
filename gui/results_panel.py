@@ -1,216 +1,105 @@
-"""Bottom results panel — single horizontal comparison table + export."""
+"""Band rows panel: what each measured row of bands is, with its numbers.
+
+One table.  Every band row on the open images has the name of its protein,
+typed here once and used by the chart, the figure and the exports; its role
+(target, loading control or ignore); what a target is divided by, shown as
+soon as there is more than one answer; and its replicate.  The cross in front
+of a row removes the row and its boxes.  Beside that stands one line per box
+with everything that was measured in it.  The table scrolls sideways when the
+panel is narrower than its columns.
+"""
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import pandas as pd
-from PySide6.QtCore import Qt, Signal, QRect
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QSize, Qt, Signal
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
-    QPushButton, QLabel, QFileDialog, QMessageBox, QHeaderView,
+    QComboBox, QHeaderView, QLabel, QLineEdit, QStyledItemDelegate,
+    QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
 )
+
 from config.settings import (
-    COLOR_ACCENT,
-    COLOR_ACCENT_LIGHT,
-    COLOR_ACCENT_TEXT,
     COLOR_BORDER,
     COLOR_BORDER_LIGHT,
     COLOR_RESULTS_HD,
-    COLOR_ROW_ALT,
     COLOR_SURFACE,
     COLOR_TEXT,
-    COLOR_TEXT_HINT,
     COLOR_TEXT_MUTED,
 )
+from core.quant_session import (
+    QuantSession, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET,
+)
 from gui import theming
+from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
 
-_COLS = ["Run", "Band", "Lane", "Area", "Mean", "Min", "Max", "IntDen", "RawIntDen"]
-_METRICS = ["Area", "Mean", "Min", "Max", "IntDen", "RawIntDen"]
-# Extra rows shown only when a run carries local-background values
-# (auto-detected band boxes).  "Net" = raw value minus local background.
-_BACKGROUND_METRICS = ["Background", "Net Mean", "Net IntDen"]
-_ODD_RUN_BG = QColor(239, 244, 248, 235)      # neutral blue
-_EVEN_RUN_BG = QColor(212, 237, 228, 220)     # soft green, clearly visible
-_ODD_RUN_HEADER_TINT = QColor(220, 233, 243)
-_EVEN_RUN_HEADER_TINT = QColor(206, 234, 221)
+_ROLE_LABELS = (
+    (ROLE_TARGET, "Target"),
+    (ROLE_LOADING, "Loading"),
+    (ROLE_IGNORE, "Ignore"),
+)
+_DELETE_COLUMN = 0
+_ROW_COLUMN = 1
+_PROTEIN_COLUMN = 2
+_ROLE_COLUMN = 3
+_REFERENCE_COLUMN = 4
+_REPLICATE_COLUMN = 5
+_BAND_COLUMN = 6
+# What was measured in each box: column title, and its key in a measurement.
+_VALUE_COLUMNS = (
+    ("Area (px)", "Area"),
+    ("Mean", "Mean"),
+    ("Min", "Min"),
+    ("Max", "Max"),
+    ("Raw volume", "IntDen"),
+    ("Background", "Background"),
+    ("Net volume", "Net IntDen"),
+    ("Saturated pixels", "Saturated"),
+)
+_FIRST_VALUE_COLUMN = _BAND_COLUMN + 1
+_HEADERS = (
+    ["", "Band row", "Protein", "Role", "Divide by", "Replicate", "Band"]
+    + [title for title, _key in _VALUE_COLUMNS]
+)
+_LINE_HEIGHT = 24
+_WARNING_COLOR = "#B4532A"
 
 
-class _BandHeaderView(QHeaderView):
-    deleteRequested = Signal(int)
-    checkboxToggled = Signal(int, bool)
+class _WholeCellDelegate(QStyledItemDelegate):
+    """Gives a cell's widget the whole cell, not the cell minus the text padding."""
 
-    def __init__(self, orientation: Qt.Orientation, parent=None) -> None:
-        super().__init__(orientation, parent)
-        self._section_tints: dict[int, QColor] = {}
-        self._checked_sections: set[int] = set()
-        self._band_sections: set[int] = set()
-
-    def set_section_tints(self, tints: dict[int, QColor]) -> None:
-        self._section_tints = dict(tints)
-        self.viewport().update()
-
-    def set_band_sections(self, sections: set[int]) -> None:
-        self._band_sections = set(sections)
-        self.viewport().update()
-
-    def set_checked_sections(self, sections: set[int]) -> None:
-        self._checked_sections = set(sections)
-        self.viewport().update()
-
-    def clear_checked_sections(self) -> None:
-        self._checked_sections.clear()
-        self.viewport().update()
-
-    def checked_sections(self) -> set[int]:
-        return set(self._checked_sections)
-
-    def _section_rect(self, logical_index: int) -> QRect:
-        x = self.sectionViewportPosition(logical_index)
-        w = self.sectionSize(logical_index)
-        return QRect(x, 0, w, self.height())
-
-    def _checkbox_rect(self, section_rect: QRect) -> QRect:
-        box = 12
-        margin = 6
-        return QRect(
-            section_rect.left() + margin,
-            section_rect.center().y() - (box // 2),
-            box,
-            box,
-        )
-
-    def _delete_icon_rect(self, section_rect: QRect) -> QRect:
-        size = 14
-        margin = 6
-        return QRect(
-            section_rect.right() - margin - size,
-            section_rect.center().y() - (size // 2),
-            size,
-            size,
-        )
-
-    def mousePressEvent(self, event) -> None:
-        logical = self.logicalIndexAt(event.pos())
-        if logical < 0 or logical not in self._band_sections:
-            super().mousePressEvent(event)
-            return
-
-        rect = self._section_rect(logical)
-        checkbox_rect = self._checkbox_rect(rect)
-        delete_rect = self._delete_icon_rect(rect)
-
-        if checkbox_rect.contains(event.pos()):
-            checked = logical not in self._checked_sections
-            if checked:
-                self._checked_sections.add(logical)
-            else:
-                self._checked_sections.discard(logical)
-            self.checkboxToggled.emit(logical, checked)
-            self.viewport().update(rect)
-            event.accept()
-            return
-
-        if delete_rect.contains(event.pos()):
-            self.deleteRequested.emit(logical)
-            event.accept()
-            return
-
-        super().mousePressEvent(event)
-
-    def paintSection(self, painter: QPainter, rect, logicalIndex: int) -> None:
-        super().paintSection(painter, rect, logicalIndex)
-        tint = self._section_tints.get(logicalIndex)
-        painter.save()
-        if tint is not None:
-            painter.fillRect(rect, tint)
-
-        if logicalIndex == 0:
-            painter.restore()
-            return
-
-        checkbox_rect = self._checkbox_rect(rect)
-        delete_rect = self._delete_icon_rect(rect)
-
-        # Checkbox: small white box with subtle border.
-        painter.setPen(QPen(theming.color(QColor("#8FA1AE")), 1))
-        painter.setBrush(theming.color(QColor("#FFFFFF")))
-        painter.drawRect(checkbox_rect)
-
-        if logicalIndex in self._checked_sections:
-            painter.setPen(QPen(theming.color(QColor(COLOR_ACCENT_TEXT)), 1.6))
-            painter.drawLine(
-                checkbox_rect.left() + 2,
-                checkbox_rect.center().y(),
-                checkbox_rect.left() + 5,
-                checkbox_rect.bottom() - 2,
-            )
-            painter.drawLine(
-                checkbox_rect.left() + 5,
-                checkbox_rect.bottom() - 2,
-                checkbox_rect.right() - 2,
-                checkbox_rect.top() + 2,
-            )
-
-        # Delete icon: gray x in subtle circle (ⓧ style).
-        painter.setPen(QPen(theming.color(QColor("#9AA9B4")), 1))
-        painter.setBrush(theming.color(QColor(245, 248, 250, 235)))
-        painter.drawEllipse(delete_rect)
-        painter.setPen(QPen(theming.color(QColor("#8A98A3")), 1.3))
-        painter.drawLine(delete_rect.left() + 4, delete_rect.top() + 4, delete_rect.right() - 4, delete_rect.bottom() - 4)
-        painter.drawLine(delete_rect.right() - 4, delete_rect.top() + 4, delete_rect.left() + 4, delete_rect.bottom() - 4)
-
-        # Redraw centered text between checkbox and delete icon.
-        text = str(self.model().headerData(logicalIndex, self.orientation(), Qt.ItemDataRole.DisplayRole) or "")
-        text_rect = QRect(
-            checkbox_rect.right() + 6,
-            rect.top(),
-            max(0, delete_rect.left() - checkbox_rect.right() - 12),
-            rect.height(),
-        )
-        painter.setPen(theming.color(QColor("#5C6F7D")))
-        painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignHCenter, text)
-        painter.restore()
-
-
-class _ResultsTableWidget(QTableWidget):
-    returnPressed = Signal()
-
-    def keyPressEvent(self, event) -> None:
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self.returnPressed.emit()
-            event.accept()
-            return
-        super().keyPressEvent(event)
+    def updateEditorGeometry(self, editor, option, index) -> None:
+        editor.setGeometry(option.rect)
 
 
 class ResultsPanel(QWidget):
-    meanAutofillRequested = Signal(list)
+    """The measured band rows: their roles, and every value measured in their boxes."""
 
-    def __init__(
-        self,
-        parent=None,
-        *,
-        default_export_dir_provider: Callable[[], Path] | None = None,
-        export_dir_changed: Callable[[Path], None] | None = None,
-    ) -> None:
+    roleChanged = Signal(str, int, str)   # image key, row number, role
+    nameChanged = Signal(str, int, str)   # image key, row number, protein name
+    referenceChanged = Signal(str, str)   # target protein id, protein id or REFERENCE_NONE
+    rowDeleteRequested = Signal(str, int)  # image key, row number
+
+    def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._language = LANG_EN
-        self._default_export_dir_provider = default_export_dir_provider
-        self._export_dir_changed = export_dir_changed
-        self._all_rows: list[dict[str, Any]] = []   # one entry per measured ROI
-        self._run_counter: int = 0
-        self._next_entry_id: int = 1
-        self._visible_entry_ids: list[int] = []
-        self._run_column_ranges: dict[int, tuple[int, int]] = {}
-        self._checked_entry_ids: set[int] = set()
+        self._records: list[dict[str, Any]] = []
+        self._row_keys: list[tuple[str, int]] = []
+        self._row_proteins: list[str] = []    # per band row: the id of its protein
+        self._first_lines: list[int] = []     # per band row: its first line in the table
+        self._holders: list[QWidget] = []     # the cell widgets now in the table
+        self._warnings: list[tuple[str, dict[str, Any]]] = []
+        self._session: QuantSession | None = None
+        self._updating = False
         self._build_ui()
-        theming.on_change(self._refresh_table)
+        theming.on_change(self._on_theme_changed)
+
+    # ── Build ──────────────────────────────────────────────────────────────────
 
     def _build_ui(self) -> None:
-        # The whole panel is one rounded card (it used to paint only its children).
         self.setObjectName("results_panel_card")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
@@ -226,14 +115,13 @@ class ResultsPanel(QWidget):
             }}
             QTableWidget {{
                 background-color: {COLOR_SURFACE};
-                alternate-background-color: {COLOR_ROW_ALT};
                 gridline-color: {COLOR_BORDER_LIGHT};
                 border: none;
                 font-size: 13px;
                 color: {COLOR_TEXT};
             }}
             QTableWidget::item {{
-                padding: 4px 12px;
+                padding: 3px 7px;
                 border-bottom: 1px solid {COLOR_BORDER_LIGHT};
             }}
             QHeaderView::section {{
@@ -241,30 +129,34 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT_MUTED};
                 font-size: 12px;
                 font-weight: 600;
-                padding: 5px 12px;
+                padding: 5px 10px;
                 border: none;
                 border-bottom: 1px solid {COLOR_BORDER};
                 border-right: 1px solid {COLOR_BORDER_LIGHT};
             }}
-            QPushButton#export_btn {{
-                background-color: {COLOR_ACCENT_LIGHT};
-                border: 1px solid {COLOR_ACCENT};
-                border-radius: 8px;
-                color: {COLOR_ACCENT_TEXT};
-                padding: 6px 12px;
-                font-size: 12px;
-            }}
-            QPushButton#export_btn:hover {{
-                background-color: {COLOR_ACCENT};
-                color: {COLOR_SURFACE};
-            }}
-            QPushButton#clear_btn {{
+            QComboBox {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
-                border-radius: 8px;
-                color: #3B4A43;
-                padding: 6px 12px;
+                border-radius: 6px;
+                padding: 2px 8px;
                 font-size: 12px;
+                color: {COLOR_TEXT};
+            }}
+            QLineEdit#row_protein_edit {{
+                background-color: {COLOR_SURFACE};
+                border: 1px solid {COLOR_BORDER};
+                border-radius: 6px;
+                padding: 2px 6px;
+                font-size: 12px;
+                color: {COLOR_TEXT};
+            }}
+            QToolButton#row_delete_btn {{
+                background: transparent;
+                border: none;
+                border-radius: 8px;
+            }}
+            QToolButton#row_delete_btn:hover {{
+                background-color: #F3DDD5;
             }}
         """)
 
@@ -272,359 +164,436 @@ class ResultsPanel(QWidget):
         root.setContentsMargins(12, 10, 12, 10)
         root.setSpacing(8)
 
-        bar = QHBoxLayout()
-        self._title = QLabel("Results")
+        self._title = QLabel("Band rows")
         self._title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {COLOR_TEXT};")
-        bar.addWidget(self._title)
-        bar.addStretch()
+        root.addWidget(self._title)
 
-        self._delete_btn = QPushButton("Delete")
-        self._delete_btn.setObjectName("clear_btn")
-        self._delete_btn.setEnabled(False)
-        self._delete_btn.clicked.connect(self._delete_selected_columns)
-        bar.addWidget(self._delete_btn)
+        self._empty_label = QLabel()
+        self._empty_label.setWordWrap(True)
+        self._empty_label.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 6px 2px;")
+        root.addWidget(self._empty_label)
 
-        self._export_btn = QPushButton("Export Results")
-        self._export_btn.setObjectName("export_btn")
-        self._export_btn.setEnabled(False)
-        self._export_btn.clicked.connect(self._export)
-        bar.addWidget(self._export_btn)
-
-        self._clear_btn = QPushButton("Clear")
-        self._clear_btn.setObjectName("clear_btn")
-        self._clear_btn.setEnabled(False)
-        self._clear_btn.clicked.connect(self.clear)
-        bar.addWidget(self._clear_btn)
-
-        root.addLayout(bar)
-
-        # Single continuous wide table; horizontal scrolling is the main navigation.
-        self._table = _ResultsTableWidget()
-        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self._table.setAlternatingRowColors(False)
-        self._table.verticalHeader().setVisible(False)
-        self._table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self._table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self._table.returnPressed.connect(self._on_results_return_pressed)
-        header = _BandHeaderView(Qt.Orientation.Horizontal, self._table)
-        header.setSectionsClickable(True)
+        self._rows_table = QTableWidget(0, len(_HEADERS))
+        self._rows_table.setObjectName("band_rows_table")
+        self._rows_table.verticalHeader().setVisible(False)
+        self._rows_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self._rows_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._rows_table.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self._rows_table.setWordWrap(False)
+        # Wider than the panel: it scrolls sideways, a little at a time.
+        self._rows_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
+        header = self._rows_table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        header.setMinimumSectionSize(92)
-        header.deleteRequested.connect(self._on_header_delete_requested)
-        header.checkboxToggled.connect(self._on_header_checkbox_toggled)
-        self._table.setHorizontalHeader(header)
-        root.addWidget(self._table)
+        # The delete column is only as wide as its button needs.
+        self._rows_table.setItemDelegateForColumn(
+            _DELETE_COLUMN, _WholeCellDelegate(self._rows_table)
+        )
+        # Before the widths: a column cannot be set narrower than this minimum.
+        header.setMinimumSectionSize(20)
+        for column, width in (
+            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
+            (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
+        ):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+            self._rows_table.setColumnWidth(column, width)
+        self._rows_table.setVisible(False)
+        root.addWidget(self._rows_table, 1)
 
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self._title.setText(tr("Results", language))
-        self._delete_btn.setText(tr("Delete", language))
-        self._export_btn.setText(tr("Export Results", language))
-        self._clear_btn.setText(tr("Clear", language))
-        if self._all_rows:
-            self._refresh_table()
-        self._update_panel_state()
+        self._warning_label = QLabel()
+        self._warning_label.setObjectName("band_rows_warning")
+        self._warning_label.setWordWrap(True)
+        self._warning_label.setVisible(False)
+        root.addWidget(self._warning_label)
+        root.addStretch(0)
+
+        self._refresh_warning_style()
+        self.set_language(self._language)
+
+    def _refresh_warning_style(self) -> None:
+        self._warning_label.setStyleSheet(
+            f"color: {theming.color(_WARNING_COLOR).name()}; font-size: 12px; padding: 2px;"
+        )
+
+    def _on_theme_changed(self) -> None:
+        self._refresh_warning_style()
+        icon = _remove_circle_icon()
+        for index in range(self._rows_table.rowCount()):
+            button = self._delete_button(index)
+            if button is not None:
+                button.setIcon(icon)
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
-    def show_results(self, df: pd.DataFrame) -> None:
-        """Append one analysis run as new columns on the right."""
-        self._run_counter += 1
-        run_label = f"Run {self._run_counter}"
-        run_index = self._run_counter
+    def set_language(self, language: str) -> None:
+        self._language = language
+        self._title.setText(tr("Band rows", language))
+        self._empty_label.setText(tr(
+            "Open a blot, select it and click Detect Band. Each row of bands that is found appears here.",
+            language,
+        ))
+        self._rows_table.setHorizontalHeaderLabels([tr(text, language) for text in _HEADERS])
+        if self._session is not None:
+            self.show_session(self._session)
 
-        for _, row in df.iterrows():
-            entry: dict[str, Any] = {
-                "_id": self._next_entry_id,
-                "_run_index": run_index,
-                "Run": run_label,
-            }
-            self._next_entry_id += 1
-            for col in (
-                "Band", "Lane", "Area", "Mean", "Min", "Max", "IntDen", "RawIntDen",
-                *_BACKGROUND_METRICS,
-            ):
-                entry[col] = row[col] if col in df.columns else None
-            self._all_rows.append(entry)
+    def show_session(self, session: QuantSession) -> None:
+        """Rebuild the table from the session's current rows."""
+        self._session = session
+        rows = session.rows()
+        self._records = session.records()
+        self._warnings = session.warnings()
+        self._row_keys = [row.key for row in rows]
+        self._row_proteins = [row.protein for row in rows]
+        self._first_lines = []
+        several_images = len({row.image_key for row in rows}) > 1
+        # "Divide by" is a question only when there is more than one answer.
+        proteins = session.proteins()
+        choosing = (
+            sum(protein.role == ROLE_TARGET for protein in proteins) > 1
+            or sum(protein.role == ROLE_LOADING for protein in proteins) > 1
+        )
+        name_tip = tr(
+            "The protein in this row. Rows with the same name are replicates of one protein.",
+            self._language,
+        )
+        table = self._rows_table
+        self._updating = True
+        try:
+            replaced, self._holders = self._holders, []
+            table.clearSpans()
+            table.setRowCount(sum(max(1, len(row.measurements)) for row in rows))
+            table.ensurePolished()
+            label_width = 0
+            delete_icon = _remove_circle_icon()
+            delete_tip = tr(
+                "Delete this band row: its boxes are removed from the image.", self._language
+            )
+            line = 0
+            for row in rows:
+                first = line
+                lines = max(1, len(row.measurements))
+                self._first_lines.append(first)
 
-        self._refresh_table()
-        self._update_panel_state()
+                # What belongs to the whole band row stands once, beside its boxes.
+                self._set_text(first, _DELETE_COLUMN, "")
+                button = QToolButton()
+                button.setObjectName("row_delete_btn")
+                button.setIcon(delete_icon)
+                button.setIconSize(QSize(10, 10))
+                button.setFixedSize(16, 16)
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                button.setToolTip(delete_tip)
+                button.setAccessibleName(delete_tip)
+                # A bound method, for the same reason as the role combo below.
+                button.clicked.connect(self._on_delete_clicked)
+                table.setCellWidget(first, _DELETE_COLUMN, self._at_the_top(button))
+                self._holders.append(table.cellWidget(first, _DELETE_COLUMN))
+
+                # Just "Row 1": the boxes beside it say where on the image it is.
+                # The file is named only when rows of several images are listed.
+                label = tr("Row {row}", self._language, row=row.row_number)
+                if several_images:
+                    label = f"{label} · {Path(row.image_name).stem}"
+                bands = row.band_span
+                tip = tr(
+                    "{image}: the boxes numbered {bands} on the image", self._language,
+                    image=row.image_name, bands=bands,
+                ) if bands else row.image_name
+                self._set_text(first, _ROW_COLUMN, label, top=True).setToolTip(tip)
+                label_width = max(label_width, table.fontMetrics().horizontalAdvance(label))
+
+                edit = QLineEdit(row.name)
+                edit.setObjectName("row_protein_edit")
+                edit.setPlaceholderText(tr("name", self._language))
+                edit.setToolTip(name_tip)
+                edit.setAccessibleName(tr("Protein", self._language))
+                # A bound method, for the same reason as the role combo below.
+                edit.editingFinished.connect(self._on_name_typed)
+                table.setCellWidget(
+                    first, _PROTEIN_COLUMN, self._at_the_top(edit, margin=2, fill=True)
+                )
+                self._holders.append(table.cellWidget(first, _PROTEIN_COLUMN))
+
+                combo = QComboBox()
+                for role, role_label in _ROLE_LABELS:
+                    combo.addItem(tr(role_label, self._language), role)
+                combo.setCurrentIndex([role for role, _ in _ROLE_LABELS].index(row.role))
+                # A bound method, not a lambda: Qt deletes these combos itself when
+                # rows go, and a closure over the panel would outlive them.
+                combo.currentIndexChanged.connect(self._on_role_picked)
+                table.setCellWidget(first, _ROLE_COLUMN, self._at_the_top(combo, margin=2))
+                self._holders.append(table.cellWidget(first, _ROLE_COLUMN))
+
+                self._set_text(first, _REFERENCE_COLUMN, "")
+                if choosing and row.role == ROLE_TARGET:
+                    reference = QComboBox()
+                    for other in session.reference_choices(row.protein):
+                        reference.addItem(self._protein_label(other.role, other.name), other.id)
+                    reference.addItem(tr("Nothing", self._language), REFERENCE_NONE)
+                    current = session.reference(row.protein) or REFERENCE_NONE
+                    reference.setCurrentIndex(max(0, reference.findData(current)))
+                    reference.setToolTip(tr(
+                        "What this protein is divided by in the data table and the chart.",
+                        self._language,
+                    ))
+                    reference.currentIndexChanged.connect(self._on_reference_picked)
+                    table.setCellWidget(
+                        first, _REFERENCE_COLUMN, self._at_the_top(reference, margin=2)
+                    )
+                    self._holders.append(table.cellWidget(first, _REFERENCE_COLUMN))
+                self._set_text(
+                    first, _REPLICATE_COLUMN,
+                    "" if row.replicate is None else str(row.replicate), centre=True, top=True,
+                )
+                if lines > 1:
+                    for column in range(_DELETE_COLUMN, _BAND_COLUMN):
+                        table.setSpan(first, column, lines, 1)
+
+                # One line per box, with everything measured in it.
+                for position, measurement in enumerate(row.measurements, start=1):
+                    band = str(measurement.get("band") or measurement.get("lane", position))
+                    self._set_text(line, _BAND_COLUMN, band, centre=True)
+                    for offset, (_title, key) in enumerate(_VALUE_COLUMNS):
+                        value = measurement.get(key)
+                        item = self._set_text(
+                            line, _FIRST_VALUE_COLUMN + offset, self._value_text(value), centre=True
+                        )
+                        if key == "Saturated" and value:
+                            item.setForeground(theming.color(_WARNING_COLOR))
+                    table.setRowHeight(line, _LINE_HEIGHT)
+                    line += 1
+                if not row.measurements:
+                    for column in range(_BAND_COLUMN, len(_HEADERS)):
+                        self._set_text(line, column, "")
+                    table.setRowHeight(line, _LINE_HEIGHT)
+                    line += 1
+            # The choosers and crosses of the list as it was: Qt deletes them
+            # only later, and until then they would show through the new ones.
+            for holder in replaced:
+                if isValid(holder):
+                    holder.hide()
+            # A cell that runs down several lines is not counted when Qt fits
+            # a column to its contents: the name column is given its width here.
+            header = table.horizontalHeader()
+            table.setColumnWidth(_ROW_COLUMN, max(
+                header.sectionSizeHint(_ROW_COLUMN), label_width + 24,
+            ))
+            table.setColumnHidden(_REFERENCE_COLUMN, not choosing)
+        finally:
+            self._updating = False
+        has_rows = bool(rows)
+        self._empty_label.setVisible(not has_rows)
+        table.setVisible(has_rows)
+        self._show_warnings()
 
     def clear(self) -> None:
-        self._all_rows.clear()
-        self._run_counter = 0
-        self._next_entry_id = 1
-        self._visible_entry_ids = []
-        self._run_column_ranges = {}
-        self._checked_entry_ids.clear()
-        self._table.clear()
-        self._table.setRowCount(0)
-        self._table.setColumnCount(0)
-        header = self._table.horizontalHeader()
-        if isinstance(header, _BandHeaderView):
-            header.set_section_tints({})
-            header.set_band_sections(set())
-            header.clear_checked_sections()
-        self._update_panel_state()
+        self.show_session(QuantSession())
+        self._session = None
 
-    # ── Internal helpers ───────────────────────────────────────────────────────
+    def row_count(self) -> int:
+        return len(self._row_keys)
 
-    @staticmethod
-    def _normalize_band_name(entry: dict[str, Any], fallback_index: int) -> str:
-        band = entry.get("Band")
-        if band is None or (isinstance(band, float) and pd.isna(band)):
-            return f"#{fallback_index}"
-        text = str(band).strip()
-        return text or f"#{fallback_index}"
+    # ── Internals ──────────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _format_cell(val: Any) -> str:
-        if val is None or (isinstance(val, float) and pd.isna(val)):
-            return ""
-        return str(val)
+    def _protein_label(self, role: str, name: str) -> str:
+        """A protein as it is offered under "Divide by": its name, or what it is."""
+        if name:
+            return name
+        return tr("Loading control" if role == ROLE_LOADING else "Target", self._language)
 
-    @staticmethod
-    def _run_colors(run_index: int) -> tuple[QColor, QColor]:
-        # Keep each run's color fixed by run order so older groups do not change
-        # when a new analysis is appended.
-        if run_index % 2 == 0:
-            return theming.color(_EVEN_RUN_BG), theming.color(_EVEN_RUN_HEADER_TINT)
-        return theming.color(_ODD_RUN_BG), theming.color(_ODD_RUN_HEADER_TINT)
-
-    def _refresh_table(self) -> None:
-        self._table.clear()
-        if not self._all_rows:
-            self._visible_entry_ids = []
-            self._run_column_ranges = {}
-            self._checked_entry_ids.clear()
-            header = self._table.horizontalHeader()
-            if isinstance(header, _BandHeaderView):
-                header.set_section_tints({})
-                header.set_band_sections(set())
-                header.clear_checked_sections()
-            self._table.setRowCount(0)
-            self._table.setColumnCount(0)
-            return
-
-        visible_entries = list(self._all_rows)  # preserve append order across runs
-        self._visible_entry_ids = [int(entry["_id"]) for entry in visible_entries]
-        self._run_column_ranges = self._compute_run_column_ranges(visible_entries)
-        self._checked_entry_ids.intersection_update(self._visible_entry_ids)
-
-        metrics = self._visible_metrics()
-        self._table.setRowCount(len(metrics))
-        self._table.setColumnCount(1 + len(visible_entries))
-
-        metric_header = QTableWidgetItem(tr("Metric", self._language))
-        metric_header.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._table.setHorizontalHeaderItem(0, metric_header)
-
-        header_tints: dict[int, QColor] = {}
-        checked_sections: set[int] = set()
-        for col_idx, entry in enumerate(visible_entries, start=1):
-            band_name = self._normalize_band_name(entry, col_idx)
-            header_item = QTableWidgetItem(band_name)
-            header_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            run_index = int(entry.get("_run_index", 0) or 0)
-            run_bg, header_tint = self._run_colors(run_index)
-            header_item.setBackground(run_bg)
-            header_tints[col_idx] = header_tint
-            self._table.setHorizontalHeaderItem(col_idx, header_item)
-            if int(entry["_id"]) in self._checked_entry_ids:
-                checked_sections.add(col_idx)
-
-        for row_idx, metric in enumerate(metrics):
-            metric_item = QTableWidgetItem(tr(metric, self._language))
-            metric_item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-            self._table.setItem(row_idx, 0, metric_item)
-
-            for col_idx, entry in enumerate(visible_entries, start=1):
-                val_item = QTableWidgetItem(self._format_cell(entry.get(metric)))
-                val_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                run_index = int(entry.get("_run_index", 0) or 0)
-                run_bg, _ = self._run_colors(run_index)
-                val_item.setBackground(run_bg)
-                self._table.setItem(row_idx, col_idx, val_item)
-
-        header = self._table.horizontalHeader()
-        if isinstance(header, _BandHeaderView):
-            header.set_section_tints(header_tints)
-            header.set_band_sections(set(range(1, 1 + len(visible_entries))))
-            header.set_checked_sections(checked_sections)
-
-    def _compute_run_column_ranges(
-        self,
-        visible_entries: list[dict[str, Any]],
-    ) -> dict[int, tuple[int, int]]:
-        ranges: dict[int, list[int]] = {}
-        for col_idx, entry in enumerate(visible_entries, start=1):
-            run_index = int(entry.get("_run_index", 0) or 0)
-            if run_index not in ranges:
-                ranges[run_index] = [col_idx, col_idx]
-            else:
-                ranges[run_index][1] = col_idx
-        return {run: (bounds[0], bounds[1]) for run, bounds in ranges.items()}
-
-    def _on_header_checkbox_toggled(self, column_index: int, checked: bool) -> None:
-        if column_index <= 0:
-            return
-        entry_id = self._entry_id_for_column(column_index)
-        if entry_id is None:
-            return
-        if checked:
-            self._checked_entry_ids.add(entry_id)
-        else:
-            self._checked_entry_ids.discard(entry_id)
-        self._update_panel_state()
-
-    def _on_header_delete_requested(self, column_index: int) -> None:
-        if column_index <= 0:
-            return
-        target_id = self._entry_id_for_column(column_index)
-        if target_id is None:
-            return
-
-        target_entry = next((entry for entry in self._all_rows if int(entry.get("_id", -1)) == target_id), None)
-        if target_entry is None:
-            return
-
-        # The × on a column removes it straight away, without a confirmation
-        # dialog; the bulk Delete button still asks first.
-        self._delete_entry_ids({target_id})
-
-    def _entry_id_for_column(self, column_index: int) -> int | None:
-        offset = column_index - 1
-        if offset < 0 or offset >= len(self._visible_entry_ids):
+    def name_edit(self, row_index: int) -> QLineEdit | None:
+        """The protein name field of the band row at ``row_index`` in the list."""
+        if not 0 <= row_index < len(self._first_lines):
             return None
-        return self._visible_entry_ids[offset]
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _PROTEIN_COLUMN)
+        return holder.findChild(QLineEdit) if holder is not None else None
 
-    def _delete_selected_columns(self) -> None:
-        if not self._checked_entry_ids:
-            QMessageBox.information(self, "Delete", "No band selected.")
-            return
+    def reference_combo(self, row_index: int) -> QComboBox | None:
+        """The "Divide by" chooser of the band row at ``row_index`` (None when it has none)."""
+        if not 0 <= row_index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _REFERENCE_COLUMN)
+        return holder.findChild(QComboBox) if holder is not None else None
 
-        confirm = QMessageBox.question(
-            self,
-            "Delete Selected Bands",
-            f"Delete {len(self._checked_entry_ids)} selected band column(s)?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-        self._delete_entry_ids(set(self._checked_entry_ids))
+    def role_combo(self, row_index: int) -> QComboBox | None:
+        """The role chooser of the band row at ``row_index`` in the list."""
+        if not 0 <= row_index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[row_index], _ROLE_COLUMN)
+        return holder.findChild(QComboBox) if holder is not None else None
 
-    def _delete_entry_ids(self, entry_ids: set[int]) -> None:
-        if not entry_ids:
-            return
-        self._all_rows = [
-            entry for entry in self._all_rows if int(entry.get("_id", -1)) not in entry_ids
-        ]
-        # Requirement: clear all checkbox states after deletion.
-        self._checked_entry_ids.clear()
-        self._refresh_table()
-        self._update_panel_state()
+    def row_label(self, row_index: int) -> str:
+        """The name shown for the band row at ``row_index`` in the list."""
+        item = self._rows_table.item(self._first_lines[row_index], _ROW_COLUMN)
+        return item.text() if item is not None else ""
 
-    def _update_panel_state(self) -> None:
-        total = len(self._all_rows)
-        has_rows = total > 0
-        has_checked = bool(self._checked_entry_ids)
-        self._export_btn.setEnabled(has_rows)
-        self._clear_btn.setEnabled(has_rows)
-        self._delete_btn.setEnabled(has_rows and has_checked)
-        if has_rows:
-            self._title.setText(
-                tr(
-                    "Results — {total} row(s) across {runs} run(s)",
-                    self._language,
-                    total=total,
-                    runs=self._run_counter,
-                )
+    def first_line(self, row_index: int) -> int:
+        """The line of the table where the band row at ``row_index`` begins."""
+        return self._first_lines[row_index]
+
+    @staticmethod
+    def _at_the_top(widget: QWidget, *, margin: int = 5, fill: bool = False) -> QWidget:
+        """A holder that keeps ``widget`` on the first line of a band row.
+
+        The cell runs down beside all the boxes of the row; a role chooser
+        stretched over that height, or centred far from the row's name, would
+        be hard to read.  ``fill`` gives the widget the whole width of the cell
+        (a text field), instead of its own width in the middle (a chooser).
+        """
+        holder = QWidget()
+        holder.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(holder)
+        layout.setContentsMargins(2, margin, 2, 0)
+        layout.setSpacing(0)
+        across = Qt.AlignmentFlag(0) if fill else Qt.AlignmentFlag.AlignHCenter
+        layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignTop | across)
+        layout.addStretch(1)
+        return holder
+
+    @staticmethod
+    def _value_text(value: Any) -> str:
+        if value is None or (isinstance(value, float) and pd.isna(value)):
+            return ""
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value)
+
+    def _set_text(
+        self, row: int, column: int, text: str, *, centre: bool = False, top: bool = False,
+    ) -> QTableWidgetItem:
+        item = QTableWidgetItem(text)
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        horizontal = Qt.AlignmentFlag.AlignHCenter if centre else Qt.AlignmentFlag.AlignLeft
+        vertical = Qt.AlignmentFlag.AlignTop if top else Qt.AlignmentFlag.AlignVCenter
+        item.setTextAlignment(horizontal | vertical)
+        self._rows_table.setItem(row, column, item)
+        return item
+
+    def _show_warnings(self) -> None:
+        """One short caution line per kind of problem, under the list."""
+        saturated = [
+            tr(
+                "{image} row {row} (lanes {lanes})"
+                if any(mark in details["lanes"] for mark in "–,")
+                else "{image} row {row} (lane {lanes})",
+                self._language, **details,
             )
-        else:
-            self._title.setText(tr("Results", self._language))
+            for code, details in self._warnings if code == "saturated"
+        ]
+        def replicate(details: dict[str, Any]) -> str:
+            protein = details.get("protein")
+            return f"{protein} {details['replicate']}" if protein else str(details["replicate"])
 
-    def _has_background_values(self) -> bool:
-        return any(
-            entry.get(metric) is not None and not pd.isna(entry.get(metric))
-            for entry in self._all_rows
-            for metric in _BACKGROUND_METRICS
-        )
+        mismatched = [replicate(d) for code, d in self._warnings if code == "lane_mismatch"]
+        apart = [replicate(d) for code, d in self._warnings if code == "separate_images"]
+        alone = [
+            tr("{image} row {row}", self._language, image=d["image"], row=d["row"])
+            for code, d in self._warnings if code == "no_partner"
+        ]
+        empty = [
+            tr("{image} row {row} ({bands})", self._language, **d)
+            for code, d in self._warnings if code == "no_band"
+        ]
+        cut = [
+            tr("{image} row {row} ({bands})", self._language, **d)
+            for code, d in self._warnings if code == "cut_band"
+        ]
+        no_ratio = [
+            tr(
+                "{image} row {row} (lanes {lanes})"
+                if any(mark in d["lanes"] for mark in "–,")
+                else "{image} row {row} (lane {lanes})",
+                self._language, **d,
+            )
+            for code, d in self._warnings if code == "no_ratio"
+        ]
+        lines: list[str] = []
+        if empty:
+            lines.append(tr(
+                "No band is seen in {where}. If a lane is empty that is as it should be; "
+                "otherwise move the box onto its band, or delete the row.",
+                self._language, where="; ".join(empty),
+            ))
+        if saturated:
+            lines.append(tr(
+                "Saturated pixels in {where}. A saturated band is underestimated: "
+                "use a shorter exposure for quantification.",
+                self._language, where="; ".join(saturated),
+            ))
+        if cut:
+            lines.append(tr(
+                "The band reaches past its box in {where}. Part of the band is then "
+                "subtracted as background: make the box taller.",
+                self._language, where="; ".join(cut),
+            ))
+        if no_ratio:
+            lines.append(tr(
+                "No ratio is calculated for {where}: there is no band to divide by.",
+                self._language, where="; ".join(no_ratio),
+            ))
+        if mismatched:
+            lines.append(tr(
+                "Replicate {replicates}: the target row and its loading control have "
+                "different numbers of lanes.",
+                self._language, replicates=", ".join(mismatched),
+            ))
+        if alone:
+            lines.append(tr(
+                "{where}: nothing to divide this target by. If it is another protein, "
+                "type the protein names; a target without a loading control can be set "
+                "to Divide by: Nothing.",
+                self._language, where="; ".join(alone),
+            ))
+        if apart:
+            lines.append(tr(
+                "Replicate {replicates}: the target and what it is divided by are on "
+                "different images. A loading control should come from the same membrane.",
+                self._language, replicates=", ".join(apart),
+            ))
+        self._warning_label.setText("\n".join(lines))
+        self._warning_label.setVisible(bool(lines))
 
-    def _visible_metrics(self) -> list[str]:
-        if self._has_background_values():
-            return [*_METRICS, *_BACKGROUND_METRICS]
-        return list(_METRICS)
+    def _delete_button(self, index: int) -> QToolButton | None:
+        """The cross of the band row at ``index`` in the list."""
+        if not 0 <= index < len(self._first_lines):
+            return None
+        holder = self._rows_table.cellWidget(self._first_lines[index], _DELETE_COLUMN)
+        return holder.findChild(QToolButton) if holder is not None else None
 
-    def _to_dataframe(self) -> pd.DataFrame:
-        columns = list(_COLS)
-        if self._has_background_values():
-            columns += _BACKGROUND_METRICS
-        return pd.DataFrame(self._all_rows, columns=columns)
-
-    def selected_mean_values(self) -> list[str]:
-        if self._table.rowCount() <= 0:
-            return []
-        metrics = self._visible_metrics()
-        try:
-            mean_row = metrics.index("Mean")
-        except ValueError:
-            return []
-        selected = self._table.selectedIndexes()
-        # Selecting cells in the background-subtracted "Net Mean" row autofills
-        # those values instead of the raw Mean.
-        if "Net Mean" in metrics:
-            net_row = metrics.index("Net Mean")
-            if any(idx.row() == net_row and idx.column() > 0 for idx in selected) and not any(
-                idx.row() == mean_row and idx.column() > 0 for idx in selected
-            ):
-                mean_row = net_row
-        selected_cols = sorted(
-            {
-                idx.column()
-                for idx in selected
-                if idx.row() == mean_row and idx.column() > 0
-            }
-        )
-        values: list[str] = []
-        for col in selected_cols:
-            item = self._table.item(mean_row, col)
-            values.append(item.text() if item is not None else "")
-        return values
-
-    def _on_results_return_pressed(self) -> None:
-        self.meanAutofillRequested.emit(self.selected_mean_values())
-
-    # ── Export ─────────────────────────────────────────────────────────────────
-
-    def _export(self) -> None:
-        if not self._all_rows:
+    def _on_delete_clicked(self) -> None:
+        if self._updating:
             return
-        default_dir = (
-            self._default_export_dir_provider()
-            if self._default_export_dir_provider is not None
-            else Path.home()
-        )
-        default_target = str(default_dir / "WB_results")
-        path, selected_filter = QFileDialog.getSaveFileName(
-            self, "Export Results", default_target,
-            "Excel (*.xlsx);;CSV (*.csv);;All files (*)"
-        )
-        if not path:
-            return
+        button = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self._delete_button(index) is button:
+                self.rowDeleteRequested.emit(key[0], key[1])
+                return
 
-        df = self._to_dataframe()
-        try:
-            if path.endswith(".xlsx") or "Excel" in selected_filter:
-                if not path.endswith(".xlsx"):
-                    path += ".xlsx"
-                df.to_excel(path, index=False, engine="openpyxl")
-            else:
-                if not path.endswith(".csv"):
-                    path += ".csv"
-                df.to_csv(path, index=False)
-            if self._export_dir_changed is not None:
-                self._export_dir_changed(Path(path).expanduser().resolve().parent)
-            QMessageBox.information(self, "Exported", f"Saved to:\n{path}")
-        except Exception as e:
-            QMessageBox.critical(self, "Export Error", str(e))
+    def _on_name_typed(self) -> None:
+        if self._updating:
+            return
+        edit = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self.name_edit(index) is edit:
+                name = " ".join(edit.text().split())
+                shown = self._session.rows()[index].name if self._session is not None else ""
+                if name != shown:
+                    self.nameChanged.emit(key[0], key[1], name)
+                return
+
+    def _on_reference_picked(self, picked: int) -> None:
+        if self._updating or picked < 0:
+            return
+        combo = self.sender()
+        for index, protein in enumerate(self._row_proteins):
+            if self.reference_combo(index) is combo:
+                self.referenceChanged.emit(protein, str(combo.itemData(picked)))
+                return
+
+    def _on_role_picked(self, picked: int) -> None:
+        if self._updating or not 0 <= picked < len(_ROLE_LABELS):
+            return
+        combo = self.sender()
+        for index, key in enumerate(self._row_keys):
+            if self.role_combo(index) is combo:
+                self.roleChanged.emit(key[0], key[1], _ROLE_LABELS[picked][0])
+                return
