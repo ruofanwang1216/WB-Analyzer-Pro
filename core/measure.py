@@ -458,6 +458,79 @@ def box_cuts_band(background: dict[str, Any], box_mean: float, *, light_on_dark:
     return height > 0 and all(rise > needed for rise in rises)
 
 
+# Robustness range: the box is measured again a little moved and a little
+# larger or smaller, as another person might have drawn it.
+ROBUST_SHIFT_PX = 2   # moved left/right and up/down by this much
+ROBUST_GROW_PX = 1    # every side moved out, or in, by this much
+
+
+def robustness_boxes(
+    rect: tuple[float, float, float, float],
+    image_size: tuple[float, float],
+) -> list[tuple[float, float, float, float]]:
+    """The 26 boxes a little beside ``rect``: 9 places times 3 sizes, less itself.
+
+    A box that would leave the image, or be under 3 px wide or high, is left out.
+    """
+    x, y, width, height = rect
+    image_w, image_h = image_size
+    out: list[tuple[float, float, float, float]] = []
+    for grow in (0, ROBUST_GROW_PX, -ROBUST_GROW_PX):
+        for dy in (0, -ROBUST_SHIFT_PX, ROBUST_SHIFT_PX):
+            for dx in (0, -ROBUST_SHIFT_PX, ROBUST_SHIFT_PX):
+                if not (grow or dx or dy):
+                    continue
+                box = (x + dx - grow, y + dy - grow, width + 2 * grow, height + 2 * grow)
+                if box[2] < 3 or box[3] < 3:
+                    continue
+                if box[0] < 0 or box[1] < 0 or box[0] + box[2] > image_w or box[1] + box[3] > image_h:
+                    continue
+                out.append(box)
+    return out
+
+
+def _background_level(
+    raw_image: np.ndarray, geometry: dict[str, Any], light_on_dark: bool,
+) -> tuple[float | None, dict[str, Any] | None]:
+    """Background per pixel of one box, and how it was found (new boxes only)."""
+    if "background_profile" in geometry:
+        background = local_background(
+            raw_image, geometry["background_profile"], light_on_dark=light_on_dark
+        )
+        return background["level"], background
+    return (
+        local_background_level(raw_image, geometry["background_rois"], light_on_dark=light_on_dark),
+        None,
+    )
+
+
+def _net_volume_range(
+    raw_image: np.ndarray,
+    net_volume: float | None,
+    variants: list[dict[str, Any]],
+    light_on_dark: bool,
+) -> tuple[float | None, float | None]:
+    """Lowest and highest net volume of a box and the boxes a little beside it.
+
+    A variant with no free background strip is left out, like the box itself
+    would be; with no net volume for the box there is no range.
+    """
+    if net_volume is None:
+        return None, None
+    sign = 1.0 if light_on_dark else -1.0
+    values = [float(net_volume)]
+    for variant in variants:
+        level, _background = _background_level(raw_image, variant, light_on_dark)
+        if level is None:
+            continue
+        selected = roi_pixels(raw_image, variant)
+        if selected.size == 0:
+            continue
+        total = float(np.sum(selected, dtype=np.float64))
+        values.append(round(sign * (total - level * selected.size), 3))
+    return min(values), max(values)
+
+
 def measure_all_lanes(
     image_path: str,
     band_rois: list,
@@ -501,18 +574,11 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
         if isinstance(geometry, dict) and (
             "background_profile" in geometry or "background_rois" in geometry
         ):
-            if "background_profile" in geometry:
-                background = local_background(
-                    raw_image, geometry["background_profile"], light_on_dark=light_on_dark
-                )
-                level = background["level"]
+            level, background = _background_level(raw_image, geometry, light_on_dark)
+            if background is not None:
                 row["Background from"] = background["source"]
                 row["Cuts band"] = box_cuts_band(
                     background, float(row["Mean"]), light_on_dark=light_on_dark
-                )
-            else:
-                level = local_background_level(
-                    raw_image, geometry["background_rois"], light_on_dark=light_on_dark
                 )
             if level is None:
                 # No usable background next to this box: report it instead of guessing.
@@ -526,6 +592,12 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 row["Net IntDen"] = round(
                     sign * (float(row["IntDen"]) - level * float(row["Area"])), 3
                 )
+            if "robustness" in geometry:
+                low, high = _net_volume_range(
+                    raw_image, row["Net IntDen"], geometry["robustness"], light_on_dark
+                )
+                row["Net low"] = low
+                row["Net high"] = high
         results.append(row)
         log.info("Lane %d: %s", lane_index, row)
     return results

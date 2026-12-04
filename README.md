@@ -112,6 +112,15 @@ The app warns, in a line under the **Band rows** list and in the export, when
   by holds no band or measures zero or less. The lane is left empty in the
   data table and does not count as a replicate.
 
+For every box the workbook also gives a **robustness range**: the columns
+**Net volume low**, **Net volume high** and **Net volume range (±%)**. The
+box is measured again at 26 places beside the drawn one (moved by 2 px left,
+right, up and down, and with every side 1 px further out or in, each with its
+own background strips), and the lowest and highest net volume are reported.
+A band well inside its box changes by a few percent; a fuzzy, cut or
+saturated band changes far more, and its number depends on where exactly the
+box was drawn. The net volume itself is not changed by this.
+
 An 8-bit or colour picture is an export made for display, not the detector's
 data: the methods text of the export says so when one was measured.
 

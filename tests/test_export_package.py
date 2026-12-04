@@ -206,6 +206,14 @@ class ExportPackageTests(FlowCase):
         self.assertIn("numpy", method["Libraries"])
         self.assertIn("Background from", method)
         self.assertIn("Box cuts band", sheets["Band measurements"].columns)
+        # How far each net volume depends on where its box was drawn.
+        bands = sheets["Band measurements"]
+        self.assertIn("Net volume low / high", method)
+        self.assertTrue((bands["Net volume low"] <= bands["Net volume (Net IntDen)"]).all())
+        self.assertTrue((bands["Net volume (Net IntDen)"] <= bands["Net volume high"]).all())
+        self.assertIn("Net volume range (±%)", bands.columns)
+        self.assertEqual(box["net_volume_range"], [bands["Net volume low"][0], bands["Net volume high"][0]])
+        self.assertEqual(record["settings"]["net_volume_range_shift_px"], 2)
         self.assertIn("Background from", sheets["Band measurements"].columns)
 
     def test_package_adds_the_blot_figure_once_one_exists(self) -> None:

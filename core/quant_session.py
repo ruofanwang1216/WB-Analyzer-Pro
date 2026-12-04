@@ -102,6 +102,14 @@ def _overlap(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> float
     return width * height / smaller
 
 
+def net_range_percent(measurement: dict[str, Any]) -> float | None:
+    """Half the spread of the net volume under small box changes, in percent of it."""
+    net, low, high = (measurement.get(key) for key in ("Net IntDen", "Net low", "Net high"))
+    if net is None or low is None or high is None or float(net) <= 0:
+        return None
+    return round((float(high) - float(low)) / 2.0 / float(net) * 100.0, 1)
+
+
 @dataclass
 class BandRow:
     """One row of bands on one image, with its place in the experiment."""
@@ -813,6 +821,9 @@ class QuantSession:
                     "Background (per px)": m.get("Background"),
                     "Background from": m.get("Background from") or "",
                     "Net volume (Net IntDen)": m.get("Net IntDen"),
+                    "Net volume low": m.get("Net low"),
+                    "Net volume high": m.get("Net high"),
+                    "Net volume range (±%)": net_range_percent(m),
                     "Saturated pixels": m.get("Saturated"),
                     "Band seen": "" if m.get("band_seen") is None else (
                         "yes" if m.get("band_seen") else "no"

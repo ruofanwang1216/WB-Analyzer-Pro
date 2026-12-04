@@ -697,7 +697,7 @@ class QuantifyMixin:
 
     def _quant_band_rois(self, slot_index: int) -> list[dict]:
         """Band boxes of one image in "#N" order, ready to measure."""
-        from core.measure import background_profile
+        from core.measure import background_profile, robustness_boxes
 
         canvas = self._image_panels[slot_index].canvas
         size = canvas.image_scene_size()
@@ -707,12 +707,24 @@ class QuantifyMixin:
         rows = canvas.ordered_auto_band_rows()
         boxes = [_snapped(rect) for row in rows for rect, _lane in row]
         rois: list[dict] = []
+        image_size = (size.width(), size.height())
+
+        def strips(rect: tuple, others: list) -> list[dict]:
+            # Already mapped to raw-image space for the measurement.
+            return [
+                {
+                    "roi": canvas.map_canvas_roi_to_raw(QRectF(*entry["rect"])),
+                    "offset": entry["offset"],
+                    "near": entry["near"],
+                }
+                for entry in background_profile(rect, others, image_size)
+            ]
+
         for row_number, row in enumerate(rows, start=1):
             for _rect, lane in row:
                 position = len(rois)
                 box = boxes[position]
                 others = boxes[:position] + boxes[position + 1:]
-                profile = background_profile(box, others, (size.width(), size.height()))
                 rois.append({
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
@@ -723,13 +735,15 @@ class QuantifyMixin:
                     # box and the ones beyond them (which tell a sloped membrane
                     # from signal beside the box), already mapped to raw-image
                     # space for the measurement.
-                    "background_profile": [
-                        {
-                            "roi": canvas.map_canvas_roi_to_raw(QRectF(*entry["rect"])),
-                            "offset": entry["offset"],
-                            "near": entry["near"],
-                        }
-                        for entry in profile
+                    "background_profile": strips(box, others),
+                    # The same box a little moved, larger and smaller: how far
+                    # its net volume depends on where exactly it was drawn.
+                    "robustness": [
+                        canvas.map_canvas_roi_to_raw({
+                            "x": near[0], "y": near[1], "width": near[2], "height": near[3],
+                            "background_profile": strips(near, others),
+                        })
+                        for near in robustness_boxes(box, image_size)
                     ],
                     "light_on_dark": light_on_dark,
                 })
@@ -828,6 +842,7 @@ class QuantifyMixin:
 
         from config.settings import APP_NAME, VERSION
         from core import provenance
+        from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
         from core.quant_session import BACKGROUND_METHOD, METRIC_NET
 
         from core.normalization import error_label
@@ -866,6 +881,13 @@ class QuantifyMixin:
                                 "another box"),
             ("Box cuts band", "yes: the band reaches past the top and bottom of its box, so the "
                               "background strips lie on the band and the net volume is too low"),
+            ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
+                                      f"moved by {ROBUST_SHIFT_PX} px left, right, up and down and "
+                                      f"with every side {ROBUST_GROW_PX} px further out or in "
+                                      f"(26 boxes beside the drawn one, each with its own "
+                                      f"background strips)"),
+            ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
+                                      "far the number depends on where exactly the box was drawn"),
             ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
                                  "holds no band or measures zero or less"),
             ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "

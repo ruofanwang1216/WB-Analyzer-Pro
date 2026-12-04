@@ -222,6 +222,9 @@ class ExportMixin:
                         "background_from": m.get("Background from"),
                         "box_cuts_band": m.get("Cuts band"),
                         "net_volume": m.get("Net IntDen"),
+                        "net_volume_range": (
+                            None if m.get("Net low") is None else [m.get("Net low"), m.get("Net high")]
+                        ),
                         "saturated_px": m.get("Saturated"),
                         "band_seen": m.get("band_seen"),
                     }
@@ -276,6 +279,8 @@ class ExportMixin:
                 "slope_step_share": [measure.SLOPE_STEP, 1.0 / measure.SLOPE_STEP],
                 "slope_strips_even_within": measure.SLOPE_EVEN,
                 "box_cuts_band_share": measure.CUT_SHARE,
+                "net_volume_range_shift_px": measure.ROBUST_SHIFT_PX,
+                "net_volume_range_grow_px": measure.ROBUST_GROW_PX,
                 "band_seen_contrast": band_clarity.SEEN_CONTRAST,
                 "band_seen_faint_significance": band_clarity.FAINT_SIGNIFICANCE,
                 "band_seen_faint_share": band_clarity.FAINT_SHARE,
