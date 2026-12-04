@@ -76,6 +76,11 @@ def _fit_background_plane(img: np.ndarray) -> np.ndarray:
         if mask.sum() < 8:
             break
         coeffs, *_ = np.linalg.lstsq(design[mask], values[mask], rcond=None)
+        # The last digits of a least-squares fit differ between computers
+        # (the linear algebra library is not the same everywhere), and a
+        # difference of 1e-12 here moved whole boxes on some blots.  Nine
+        # digits are far more than the plane needs and the same everywhere.
+        coeffs = np.array([float(f"{value:.9g}") for value in coeffs])
         resid = values - design @ coeffs
         mask = resid <= np.percentile(resid, 40)
     return (design @ coeffs).reshape(h, w)

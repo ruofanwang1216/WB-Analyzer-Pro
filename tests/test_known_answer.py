@@ -408,3 +408,29 @@ class KnownAnswerInTheWindow(FlowCase):
             folds.append(net[-1] / net[0])
             window.close()
         self.assertAlmostEqual(folds[0], folds[1], delta=0.05 * folds[0])
+
+
+# ── The same boxes on every computer ─────────────────────────────────────────
+
+
+def test_last_digit_noise_in_the_background_fit_does_not_change_the_plane():
+    # The linear algebra library differs between computers in the last digits
+    # of a least-squares fit.  On the raw sample blots that moved whole boxes
+    # (Detect Band on samples 14 and 18) until the fit was rounded.
+    from unittest.mock import patch
+
+    from core import lane_auto_detect
+
+    image, _boxes, _truth = known_blot(slope=4.0)
+    pixels = image.astype(np.float64)
+    plain = lane_auto_detect._fit_background_plane(pixels)
+    exact = np.linalg.lstsq
+    for seed in range(1, 6):
+        rng = np.random.default_rng(seed)
+
+        def noisy(a, b, rcond=None, _rng=rng):
+            solution, *rest = exact(a, b, rcond=rcond)
+            return (solution * (1.0 + _rng.normal(0.0, 1e-12, solution.shape)), *rest)
+
+        with patch.object(np.linalg, "lstsq", noisy):
+            assert np.array_equal(lane_auto_detect._fit_background_plane(pixels), plain)
