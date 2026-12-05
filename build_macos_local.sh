@@ -5,14 +5,14 @@
 # their end, everything is bundled into the .app.
 #
 # The actual PyInstaller build output is written to a temp folder outside
-# ~/Documents on purpose: if ~/Documents is synced by iCloud Drive, the sync
-# daemon keeps re-attaching Finder/resource-fork metadata to files while
+# the project folder on purpose: if the project sits in a folder synced by
+# iCloud Drive (such as ~/Documents), the sync daemon keeps re-attaching Finder/resource-fork metadata to files while
 # they're being written, which makes `codesign` fail with "resource fork,
 # Finder information, or similar detritus not allowed". Building outside the
 # synced folder avoids that entirely. Only the final .dmg is copied back.
 #
 # Usage:
-#   cd ~/Documents/WB-analyzer
+#   cd <the WB-analyzer project folder>
 #   ./build_macos_local.sh
 #
 # Output: dist_installer/WBAnalyzerPro-Setup-macOS.dmg
@@ -49,7 +49,7 @@ echo "==> Installing/verifying dependencies (requirements.txt + pyinstaller)..."
 "$SELECTED_PYTHON" -m pip install -q -r requirements.txt
 "$SELECTED_PYTHON" -m pip install -q pyinstaller
 
-# Build outside ~/Documents (see note above) so iCloud sync can't interfere.
+# Build outside the project folder (see note above) so iCloud sync can't interfere.
 BUILD_ROOT="/tmp/wb-analyzer-pro-build"
 echo "==> Using build directory outside iCloud sync: $BUILD_ROOT"
 rm -rf "$BUILD_ROOT"

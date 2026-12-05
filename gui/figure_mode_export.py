@@ -10,13 +10,13 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QLabel,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
 
 from core.export_engine import PPTX_AVAILABLE, PDFExporter, PPTXExporter, TIFFExporter
 from core.layout_engine import LayoutResult
+from gui.localization import MessageBox
 
 
 class FigureExportMixin:
@@ -45,6 +45,55 @@ class FigureExportMixin:
             canvas_height_pt=base.canvas_height_pt,
         )
 
+    # ── Used by the app-wide Export ───────────────────────────────────────────
+
+    def figure_crops(self) -> list[dict]:
+        """Every placed blot: its image file, its label and the cropped region."""
+        crops: list[dict] = []
+        if self._project is None:
+            return crops
+        for panel in self._project.panels:
+            for slot in panel.blot_slots:
+                box = slot.bounding_box
+                if not slot.source_image_path or box is None:
+                    continue
+                crops.append({
+                    "image_path": slot.source_image_path,
+                    "label": slot.label,
+                    "box": (float(box.x), float(box.y), float(box.w), float(box.h)),
+                })
+        return crops
+
+    def has_figure(self) -> bool:
+        """True once the layout holds at least one blot."""
+        return bool(self._layout_result and self._layout_result.items and self.figure_crops())
+
+    def export_figure_files(self, folder: Path, stem: str = "figure") -> list[Path]:
+        """Write the figure as PDF, TIFF and editable PPTX into ``folder``; the files written."""
+        if not self.has_figure():
+            return []
+        layout = self._layout_with_annotations()
+        pdf_path = folder / f"{stem}.pdf"
+        PDFExporter().export_image(
+            self._canvas.render_page_image(scale=4.0),
+            layout.canvas_width_pt,
+            layout.canvas_height_pt,
+            str(pdf_path),
+        )
+        tiff_path = folder / f"{stem}.tiff"
+        TIFFExporter().export_image(
+            self._canvas.render_page_image(
+                scale=TIFFExporter.render_scale_for_dpi(), include_overflow=True
+            ),
+            str(tiff_path),
+        )
+        written = [pdf_path, tiff_path]
+        if PPTX_AVAILABLE:
+            pptx_path = folder / f"{stem}.pptx"
+            PPTXExporter().export(layout, str(pptx_path))
+            written.append(pptx_path)
+        return written
+
     def _on_export_pdf(self) -> None:
         if not self._check_export_ready():
             return
@@ -63,9 +112,9 @@ class FigureExportMixin:
                 layout.canvas_height_pt,
                 path,
             )
-            QMessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
+            MessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
         except Exception as exc:
-            QMessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")
+            MessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")
 
     def _on_export_tiff(self) -> None:
         if not self._check_export_ready():
@@ -86,13 +135,13 @@ class FigureExportMixin:
                 include_overflow=True,
             )
             TIFFExporter().export_image(snapshot, path)
-            QMessageBox.information(self, "Export TIFF", f"Saved to:\n{path}")
+            MessageBox.information(self, "Export TIFF", f"Saved to:\n{path}")
         except Exception as exc:
-            QMessageBox.critical(self, "Export TIFF", f"Export failed:\n{exc}")
+            MessageBox.critical(self, "Export TIFF", f"Export failed:\n{exc}")
 
     def _on_export_pptx(self) -> None:
         if not PPTX_AVAILABLE:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "PPTX Unavailable",
                 "python-pptx is not installed.\n\nRun:  pip install python-pptx",
@@ -139,9 +188,9 @@ class FigureExportMixin:
                 return
             try:
                 PPTXExporter().export(layout, path)
-                QMessageBox.information(self, "Export PPTX", f"Saved to:\n{path}")
+                MessageBox.information(self, "Export PPTX", f"Saved to:\n{path}")
             except Exception as exc:
-                QMessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
+                MessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
         else:
             existing, _ = QFileDialog.getOpenFileName(
                 self, "Select Existing PPTX", str(Path.home()),
@@ -151,15 +200,15 @@ class FigureExportMixin:
                 return
             try:
                 PPTXExporter().export_append_slide(layout, existing)
-                QMessageBox.information(self, "Export PPTX", f"Slide appended to:\n{existing}")
+                MessageBox.information(self, "Export PPTX", f"Slide appended to:\n{existing}")
             except Exception as exc:
-                QMessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
+                MessageBox.critical(self, "Export PPTX", f"Export failed:\n{exc}")
 
     def _check_export_ready(self) -> bool:
         if self._layout_result is None or not self._layout_result.items:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self, "Nothing to Export",
-                "Complete Step 1: Choose Layout before exporting the Figure.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
         return True

@@ -1,4 +1,4 @@
-"""gui/figure_mode_window.py — WB Plot Figure Generation main container.
+"""gui/figure_mode_window.py — Figure Layout workspace.
 
 This widget fills stack[1] of the MainWindow mode-switcher.  It is
 completely independent of the densitometry pipeline:
@@ -31,26 +31,29 @@ from pathlib import Path
 from statistics import median
 from typing import Callable
 
-from PySide6.QtCore import Qt, QRectF, QSize, QSizeF, Signal, QTimer
+from PySide6.QtCore import Qt, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
-    QAction, QKeySequence, QShortcut,
+    QFont, QFontMetricsF, QKeySequence, QShortcut,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox,
-    QCheckBox, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-    QFileDialog,  # noqa: F401 - used by the mixins; kept importable from here
-    QInputDialog, QListWidget, QListWidgetItem,
-    QComboBox, QRadioButton, QScrollArea, QSizePolicy, QSplitter, QSpinBox, QDoubleSpinBox, QStackedWidget,
-    QToolButton, QToolTip, QVBoxLayout, QWidget,
+    QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QCheckBox,
+    QHBoxLayout, QLabel, QMessageBox, QPushButton, QInputDialog,
+    QListWidget, QListWidgetItem, QComboBox,
+    QScrollArea, QSizePolicy, QSplitter, QSpinBox, QToolButton, QToolTip, QVBoxLayout,
+    QWidget,
 )
 
 from config.paths import blot_files_dir
 from core.export_engine import (
     PPTX_AVAILABLE,
 )
-from core.band_auto_fit import calculate_band_auto_fit, equalize_strip_heights
+from core.band_auto_fit import (
+    DEFAULT_AUTO_FIT_MARGIN_PX,
+    calculate_band_auto_fit,
+    equalize_strip_heights,
+)
 from core.image_transform import geometry_transform_from_dict
-from core.condition_template import even_lane_group_ranges, make_condition_table
+from core.condition_template import make_condition_table
 from core.figure_project import (
     BlotSlot, ConditionTable, FigureProject,
     GlobalLayout, ImageBBox, LaneROI, Panel, SourceRef,
@@ -68,11 +71,10 @@ from gui.condition_template_dialog import (
     request_custom_lane_ranges,
 )
 from gui.figure_canvas import FigureCanvas
-from utils.i18n import LANG_EN, LANG_ZH_CN, tr, tr_display
+from utils.i18n import LANG_EN, LANG_ZH_CN, tr
 from gui.figure_mode_styles import (
     _APPLY_BTN_STYLE,
     _SECONDARY_EXPORT_BTN_STYLE,
-    _SMALL_BTN_STYLE,
 )
 from gui.figure_mode_widgets import (
     _CollapseGroup,
@@ -85,8 +87,14 @@ from gui.figure_mode_templates import TemplateLibraryMixin
 from gui.figure_mode_toolbar import CanvasToolbarMixin
 from gui.figure_mode_structure import FigureStructureMixin
 from gui.figure_mode_export import FigureExportMixin
+from gui.localization import MessageBox, translate_widget_tree
 
 _FIXED_ROI_NAME_ROLE = int(Qt.ItemDataRole.UserRole) + 1
+
+# Lane names under a blot: the usual size, and the smallest one a long name is
+# shrunk to so that neighbouring names do not run into each other.
+_DEFAULT_CONDITION_FONT_PT = GlobalLayout().condition_table_font_size_pt
+_SMALLEST_LANE_NAME_PT = 6.0
 USER_BLOT_FILES_DIR: Path = blot_files_dir()
 
 
@@ -95,9 +103,8 @@ USER_BLOT_FILES_DIR: Path = blot_files_dir()
 # ── Main window widget ────────────────────────────────────────────────────────
 
 class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMixin, TemplateLibraryMixin, QWidget):
-    """Container for the WB Plot Figure Generation mode."""
+    """The Figure Layout workspace."""
 
-    workflowEvent = Signal(str)
 
     # The workflow panel needs enough room for the two-column detection and
     # template controls without clipping.  It remains substantially narrower
@@ -114,35 +121,33 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._active_image_provider: Callable[[], dict[str, object]] | None = None
         self._auto_fit_detection_handler: Callable[[int | None, bool], dict[str, object]] | None = None
         self._auto_fit_overlay_handler: Callable[[QRectF | None], None] | None = None
-        self._fixed_roi_requested: Callable[[], QSizeF | None] | None = None
-        self._fixed_roi_cancel_requested: Callable[[], None] | None = None
-        self._fixed_roi_size_selected: Callable[[QSizeF], None] | None = None
+        self._same_size_crops_handler: Callable[[bool], None] | None = None
+        self._measured_rows_provider: Callable[[], dict] | None = None
         self._focus_requested: Callable[[], None] | None = None
         self._context_controls_widget: QWidget | None = None
         self._template_preview_canvas: FigureCanvas | None = None
         self._template_browser_dialog: QDialog | None = None
         self._text_style_overrides: dict[tuple, dict] = {}
-        self._fixed_roi_sizes: list[tuple[str, QSizeF]] = []
         self._active_slot_ref: SourceRef | None = None
         self._active_template_id: str | None = None
         self._active_blot_file_id: str | None = None
         self._active_table_style: str = "none"
         self._canvas_undo_stack: list[dict] = []
+        self._measured_figure_offered = False
+        self._fit_when_shown = False
         self._restoring_canvas_undo = False
         self._canvas_undo_queued = False
         self._roi_fill_mode = "auto"
         self._auto_fit_review_pending = False
-        self._tutorial_mode = False
-        self._tutorial_saved_roi_fill_mode: str | None = None
         self._language = language if language in {LANG_EN, LANG_ZH_CN} else LANG_EN
         self._current_step = 1
 
         # Dynamic sidebar sub-widgets rebuilt when project structure changes
-        self._step4_slot_widgets: list[QWidget] = []
+        self._fill_slot_widgets: list[QWidget] = []
 
         self._build_ui()
         # Build directly in the requested display language. This prevents a
-        # lazily-created WB Figure workspace from falling back to English.
+        # lazily-created Figure Layout workspace from falling back to English.
         self.set_language(self._language)
         self._undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self._undo_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
@@ -163,14 +168,220 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     ) -> None:
         self._auto_fit_overlay_handler = handler
 
-    def set_fixed_roi_request_handler(self, handler: Callable[[], QSizeF | None]) -> None:
-        self._fixed_roi_requested = handler
+    def set_same_size_crops_handler(self, handler: Callable[[bool], None]) -> None:
+        """``handler(enabled)`` makes every hand-drawn crop box the same size."""
+        self._same_size_crops_handler = handler
 
-    def set_fixed_roi_cancel_handler(self, handler: Callable[[], None]) -> None:
-        self._fixed_roi_cancel_requested = handler
+    def set_measured_rows_provider(self, provider: Callable[[], dict]) -> None:
+        """``provider()`` → ``{"rows": [...], "lane_names": [...]}`` from Quantify & Plot.
 
-    def set_fixed_roi_size_selected_handler(self, handler: Callable[[QSizeF], None]) -> None:
-        self._fixed_roi_size_selected = handler
+        Each row: ``image_path``, ``name``, ``boxes``
+        (QRectF per lane, in the image as shown), ``image_size``,
+        ``image_transform``, ``geometry_transform``.
+        """
+        self._measured_rows_provider = provider
+
+    # ── Figure from the measured band rows ────────────────────────────────
+
+    def _on_use_measured_bands(self) -> None:
+        measured = self._measured_rows_provider() if self._measured_rows_provider else {}
+        rows = list(measured.get("rows") or [])
+        if not rows:
+            MessageBox.information(
+                self,
+                tr("Use Measured Bands", self._language),
+                tr(
+                    "There are no measured band rows yet. In Quantify & Plot, "
+                    "select a blot and click Detect Band: the boxes it places "
+                    "become the strips of the figure.",
+                    self._language,
+                ),
+            )
+            return
+        self.build_from_measured_rows(rows, list(measured.get("lane_names") or []))
+
+    def build_from_measured_rows(self, rows: list[dict], lane_names: list[str]) -> bool:
+        """One blot strip per measured row, cropped the way Auto fill crops.
+
+        Each strip runs from its own first box to its last one, so every row
+        fills its frame and the lanes of the rows sit under each other, also
+        when the rows come from separately cut strips of membrane.  The height
+        is set by the bands themselves (``band_spans``), not by the roomier
+        measuring boxes.  The H and V margins are added round that.
+        """
+        rows = rows[: self._blots_spin.maximum()]
+        if not rows:
+            return False
+        lane_count = max(len(row["boxes"]) for row in rows)
+        lane_count = max(self._lanes_spin.minimum(), min(self._lanes_spin.maximum(), lane_count))
+        if self._project is not None:
+            self._remember_canvas_undo_state()
+        self._panels_spin.setValue(1)
+        self._blots_spin.setValue(len(rows))
+        self._lanes_spin.setValue(lane_count)
+        self._on_apply_structure(confirm=False)
+        if self._project is None or not self._project.panels:
+            return False
+        panel = self._project.panels[0]
+
+        h_margin = float(self._auto_fit_h_margin.value())
+        v_margin = float(self._auto_fit_v_margin.value())
+        frame_width_pt = 0.0
+        for slot_index, (slot, row) in enumerate(zip(panel.blot_slots, rows)):
+            size = row.get("image_size")
+            image_w = float(size.width()) if size is not None else float("inf")
+            image_h = float(size.height()) if size is not None else float("inf")
+            spans = row.get("band_spans") or [(box.top(), box.bottom()) for box in row["boxes"]]
+            left = min(box.left() for box in row["boxes"])
+            right = max(box.right() for box in row["boxes"])
+            top = min(span[0] for span in spans)
+            bottom = max(span[1] for span in spans)
+            left = max(0.0, left - h_margin)
+            top = max(0.0, top - v_margin)
+            right = min(image_w, right + h_margin)
+            bottom = min(image_h, bottom + v_margin)
+            if right - left < 1.0 or bottom - top < 1.0:
+                continue
+            crop = ImageBBox(left, top, right - left, bottom - top)
+            geometry = row.get("geometry_transform")
+            geometry = dict(geometry) if isinstance(geometry, dict) else None
+            if geometry_transform_from_dict(geometry).is_identity():
+                geometry = None
+            transform = row.get("image_transform")
+            slot.source_image_path = str(row["image_path"])
+            slot.bounding_box = crop
+            slot.fit_box = crop
+            slot.image_transform = dict(transform) if isinstance(transform, dict) else None
+            slot.geometry_transform = geometry
+            slot.preserve_image_aspect = True
+            slot.saved_preview_path = ""
+            if len(row["boxes"]) == lane_count:
+                # Lane names sit over the measured lanes, also when they are unevenly spaced.
+                slot.lane_rois = self._lane_rois_for_crop(
+                    tuple(sorted(box.center().x() for box in row["boxes"])), crop
+                )
+            if row.get("name"):
+                slot.label = str(row["name"])
+            # No size marks until "kDa Marks" is switched on.
+            slot.mw_marker = ""
+            frame = self._canvas._blot_frames.get(
+                SourceRef(panel_idx=0, slot_idx=slot_index, field="blot").key()
+            )
+            if frame is not None:
+                frame_width_pt = scene_to_pt(frame.rect().width())
+                slot.display_height_pt = frame_width_pt / (crop.w / crop.h)
+        if frame_width_pt > 0:
+            self._level_strip_heights(frame_width_pt)
+        self._project.global_layout.show_mw_labels = False
+        self._sync_size_marks_button()
+
+        if lane_names:
+            # One row of lane names above the strips, the same names as the chart.
+            names = [str(name) for name in lane_names[:lane_count]]
+            names += [""] * (lane_count - len(names))
+            panel.condition_table = ConditionTable(
+                headers=[f"Lane {index + 1}" for index in range(lane_count)],
+                rows=[[""] + names],
+            )
+            self._active_table_style = "custom"
+            layout = self._project.global_layout
+            layout.show_condition_table = True
+            layout.condition_table_row_height_pt = 13.0
+            layout.condition_table_font_size_pt = self._lane_name_font_size_pt(
+                names, panel.blot_slots[0], frame_width_pt, layout.font_family
+            )
+
+        self._rebuild_fill_step()
+        self._recompute_and_refresh(fit_view=False)
+        self._canvas.fit_frame_content_to_view()
+        self.go_to_step(2)
+        return True
+
+    def build_from_measured_rows_once(self) -> bool:
+        """Build the figure from the measured rows the first time the workspace opens.
+
+        Only when nothing is on the page yet, and only once: after Reset the
+        page stays empty for a figure made from scratch.
+        """
+        if self._measured_figure_offered or self._project is not None:
+            return False
+        measured = self._measured_rows_provider() if self._measured_rows_provider else {}
+        rows = list(measured.get("rows") or [])
+        if not rows:
+            return False
+        self._measured_figure_offered = True
+        return self.build_from_measured_rows(rows, list(measured.get("lane_names") or []))
+
+    def fit_figure_to_view(self) -> None:
+        if self._project is not None:
+            self._canvas.fit_frame_content_to_view()
+
+    def fit_figure_if_waiting(self) -> None:
+        """Fit a figure that was put on the page while the workspace was not shown."""
+        if self._fit_when_shown:
+            self._fit_when_shown = False
+            self.fit_figure_to_view()
+
+    def forget_measured_figure_offer(self) -> None:
+        """Another experiment is open: its figure may be built on entry again."""
+        self._measured_figure_offered = False
+
+    # ── Size marks ────────────────────────────────────────────────────────
+
+    def _sync_size_marks_button(self) -> None:
+        shown = self._project is not None and bool(self._project.global_layout.show_mw_labels)
+        self._size_marks_btn.blockSignals(True)
+        self._size_marks_btn.setChecked(shown)
+        self._size_marks_btn.blockSignals(False)
+
+    def _on_size_marks_toggled(self, shown: bool) -> None:
+        """"kDa Marks": a size mark to the left of every strip, or none."""
+        if self._project is None or not self._project.panels:
+            self._sync_size_marks_button()
+            MessageBox.information(
+                self,
+                tr("kDa Marks", self._language),
+                tr(
+                    "Build the figure first: choose Use Measured Bands or New Blot Frames.",
+                    self._language,
+                ),
+            )
+            return
+        self._remember_canvas_undo_state()
+        self._project.global_layout.show_mw_labels = bool(shown)
+        if shown:
+            for panel in self._project.panels:
+                for slot in panel.blot_slots:
+                    if not slot.mw_marker.strip():
+                        # Something to double-click: the size is typed in its place.
+                        slot.mw_marker = "kDa"
+        self._recompute_and_refresh(fit_view=False)
+        self._canvas.fit_frame_content_to_view()
+
+    @staticmethod
+    def _lane_name_font_size_pt(names: list[str], slot, frame_width_pt: float, family: str) -> float:
+        """The largest lane-name size at which neighbouring names do not run together.
+
+        Eight lanes named "Group A" to "Group H" do not fit over a strip at the
+        usual size; rather than print them over each other they are set smaller.
+        """
+        usual = _DEFAULT_CONDITION_FONT_PT
+        names = [name for name in names if name]
+        if not names or frame_width_pt <= 0:
+            return usual
+        centres = sorted(lane.x_offset + lane.width / 2.0 for lane in slot.lane_rois)
+        if len(centres) >= 2:
+            pitch = min(b - a for a, b in zip(centres, centres[1:])) * frame_width_pt
+        else:
+            pitch = frame_width_pt / max(1, len(names))
+        font = QFont(family or "Arial")
+        font.setPixelSize(100)
+        metrics = QFontMetricsF(font)
+        widest_per_pt = max(metrics.horizontalAdvance(name) for name in names) / 100.0
+        if widest_per_pt <= 0 or pitch <= 0:
+            return usual
+        fitting = 0.9 * pitch / widest_per_pt   # a tenth of the lane stays free between names
+        return max(_SMALLEST_LANE_NAME_PT, min(usual, int(fitting * 2) / 2.0))
 
     def set_focus_request_handler(self, handler: Callable[[], None]) -> None:
         self._focus_requested = handler
@@ -183,26 +394,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._context_controls_widget = widget
         if widget is not None:
             self._sidebar_layout.insertWidget(1, widget)
-
-    def set_tutorial_mode(self, enabled: bool) -> None:
-        """Enable tutorial-only dialog defaults without changing normal defaults."""
-        enabled = bool(enabled)
-        if enabled and not self._tutorial_mode:
-            self._tutorial_saved_roi_fill_mode = self._roi_fill_mode
-            # The tutorial demonstrates an exact user-drawn crop. Manual mode
-            # preserves that ROI instead of replacing it with Auto-Fit's much
-            # tighter band-only crop, which can make bands look oversized.
-            self._manual_detect_radio.setChecked(True)
-            self._roi_fill_mode = "manual"
-        elif not enabled and self._tutorial_mode:
-            restore = self._tutorial_saved_roi_fill_mode or "auto"
-            if restore == "manual":
-                self._manual_detect_radio.setChecked(True)
-            else:
-                self._auto_detect_radio.setChecked(True)
-            self._roi_fill_mode = restore
-            self._tutorial_saved_roi_fill_mode = None
-        self._tutorial_mode = enabled
 
     def set_language(self, language: str) -> None:
         """Refresh the WB image-layout workspace without touching project data."""
@@ -229,35 +420,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._refresh_step_panel_texts()
 
     def _retranslate_widget_tree(self, root: QWidget) -> None:
-        """Translate an existing WB Figure widget tree in either direction."""
-        widgets = [root, *root.findChildren(QWidget)]
-        for widget in widgets:
-            if widget.windowTitle():
-                widget.setWindowTitle(tr_display(widget.windowTitle(), self._language))
-
-        for label in root.findChildren(QLabel):
-            label.setText(tr_display(label.text(), self._language))
-            label.setToolTip(tr_display(label.toolTip(), self._language))
-        for button_type in (QPushButton, QToolButton, QRadioButton, QCheckBox):
-            for button in root.findChildren(button_type):
-                button.setText(tr_display(button.text(), self._language))
-                button.setToolTip(tr_display(button.toolTip(), self._language))
-        for group_box in root.findChildren(QGroupBox):
-            group_box.setTitle(tr_display(group_box.title(), self._language))
-        for combo in root.findChildren(QComboBox):
-            for index in range(combo.count()):
-                combo.setItemText(
-                    index,
-                    tr_display(combo.itemText(index), self._language),
-                )
-            combo.setToolTip(tr_display(combo.toolTip(), self._language))
-        for spin_type in (QSpinBox, QDoubleSpinBox):
-            for spin in root.findChildren(spin_type):
-                spin.setSuffix(tr_display(spin.suffix(), self._language))
-                spin.setToolTip(tr_display(spin.toolTip(), self._language))
-        for action in root.findChildren(QAction):
-            action.setText(tr_display(action.text(), self._language))
-            action.setToolTip(tr_display(action.toolTip(), self._language))
+        """Translate an existing widget tree in either direction."""
+        translate_widget_tree(root, self._language)
 
     def _localized_template_name(self, name: str, _is_user_template: bool) -> str:
         if self._language != "zh_CN":
@@ -279,6 +443,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._canvas.on_text_rotation_changed = self._on_canvas_text_rotation_changed
         self._canvas.on_blot_resized = self._on_canvas_blot_resized
         self._canvas.on_blot_selected = self._on_canvas_blot_selected
+        self._canvas.on_blot_clear_requested = self._on_canvas_blot_clear_requested
         self._canvas.on_blot_selection_cleared = self._on_canvas_blot_selection_cleared
         self._canvas.on_view_interacted = self._on_canvas_view_interacted
         self._canvas.on_state_about_to_change = self._remember_canvas_undo_state
@@ -329,15 +494,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         panel_outer.setContentsMargins(1, 1, 1, 1)
         panel_outer.setSpacing(0)
 
-        self._grp1 = self._build_step1()
-        self._grp4 = self._build_apply_roi_step()
-        self._grp5 = self._build_saved_blot_files_step()
-        self._grp6 = self._build_step6()
-        for grp in (self._grp1, self._grp4, self._grp5, self._grp6):
+        self._layout_group = self._build_layout_step()
+        self._fill_group = self._build_apply_roi_step()
+        self._saved_blots_group = self._build_saved_blot_files_step()
+        self._export_group = self._build_export_step()
+        for grp in (self._layout_group, self._fill_group, self._saved_blots_group, self._export_group):
             grp.set_flat(True)
         # Saved Blot Files open from a button, like Saved Templates.
-        self._grp5.setParent(self)
-        self._grp5.hide()
+        self._saved_blots_group.setParent(self)
+        self._saved_blots_group.hide()
 
         # The Fill how-to lives behind a "?" next to the heading, like the
         # ROI card in Quantify & Plot.  The hidden label only holds the text.
@@ -357,7 +522,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         self._fill_help_btn.clicked.connect(self._show_fill_help)
         # The hint above already says it; drop the repeated wording.
-        for label in self._grp4.findChildren(QLabel):
+        for label in self._fill_group.findChildren(QLabel):
             if label.text() in {"Detection", "select then hit Enter/Return"}:
                 label.setParent(self)
                 label.hide()
@@ -374,9 +539,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._step_badges: list[QLabel] = []
         self._step_pages: list[QWidget] = []
         section_contents: list[list[QWidget]] = [
-            [self._grp1],
-            [self._grp4],
-            [self._grp6, self._save_panel],
+            [self._layout_group],
+            [self._fill_group],
+            [self._export_group, self._save_panel],
         ]
         for number, widgets in enumerate(section_contents, start=1):
             section = QWidget()
@@ -462,7 +627,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._step_scroll.ensureWidgetVisible(self._step_pages[number - 1], 0, 12)
 
     def reveal_widget(self, widget: QWidget | None) -> None:
-        """Scroll to the stage that holds a control (used by the tutorial)."""
+        """Scroll to the stage that holds a control."""
         if widget is None:
             return
         for index, section in enumerate(self._step_pages, start=1):
@@ -505,9 +670,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         splitter.setHandleWidth(7)
 
         self._blot_file_list.setMaximumHeight(16777215)
-        self._grp5.setParent(splitter)
-        splitter.addWidget(self._grp5)
-        self._grp5.show()
+        self._saved_blots_group.setParent(splitter)
+        splitter.addWidget(self._saved_blots_group)
+        self._saved_blots_group.show()
 
         preview_panel = QWidget()
         preview_layout = QVBoxLayout(preview_panel)
@@ -554,8 +719,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._blot_file_list.currentItemChanged.disconnect(preview_on_select)
             self._blot_file_preview_canvas = None
             # Hand the list back before the dialog is destroyed.
-            self._grp5.setParent(self)
-            self._grp5.hide()
+            self._saved_blots_group.setParent(self)
+            self._saved_blots_group.hide()
             self._blot_file_dialog = None
             dialog.deleteLater()
 
@@ -628,12 +793,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(18)
         form.setVerticalSpacing(10)
-        panels_default = 1 if self._tutorial_mode else self._panels_spin.value()
-        blots_default = 2 if self._tutorial_mode else self._blots_spin.value()
-        lanes_default = 3 if self._tutorial_mode else self._lanes_spin.value()
-        panels_spin = self._make_structure_spin(1, 15, panels_default)
-        blots_spin = self._make_structure_spin(1, 15, blots_default)
-        lanes_spin = self._make_structure_spin(2, 12, lanes_default)
+        panels_spin = self._make_structure_spin(1, 15, self._panels_spin.value())
+        blots_spin = self._make_structure_spin(1, 15, self._blots_spin.value())
+        lanes_spin = self._make_structure_spin(2, 12, self._lanes_spin.value())
         panels_spin.setObjectName("frameTemplatePanelsSpin")
         blots_spin.setObjectName("frameTemplateBlotsSpin")
         lanes_spin.setObjectName("frameTemplateLanesSpin")
@@ -677,17 +839,12 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         outer.addWidget(buttons)
 
         self._retranslate_widget_tree(dialog)
-        if self._tutorial_mode:
-            self.workflowEvent.emit("frame_template_dialog_opened")
         dialog_result = dialog.exec()
         if dialog_result == QDialog.DialogCode.Accepted:
             self._panels_spin.setValue(panels_spin.value())
             self._blots_spin.setValue(blots_spin.value())
             self._lanes_spin.setValue(lanes_spin.value())
             self._on_apply_structure()
-            self.workflowEvent.emit("frame_template_applied")
-        elif self._tutorial_mode:
-            self.workflowEvent.emit("frame_template_dialog_cancelled")
 
     def _current_condition_targets(self) -> list[tuple[int, int]]:
         if self._project is None:
@@ -702,7 +859,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         """Open the condition-template workflow and apply its model result."""
         targets = self._current_condition_targets()
         if not targets:
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Create Blot Condition Template",
                 "No Western panel with detected lanes is available.",
@@ -714,29 +871,16 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             targets,
             self._project,
             self._language,
-            self._tutorial_mode,
             preview_factory=_ConditionPreviewWidget,
             make_spin=self._make_structure_spin,
             request_custom_ranges=self._request_custom_lane_ranges,
             retranslate=self._retranslate_widget_tree,
         )
-        if self._tutorial_mode:
-            self.workflowEvent.emit("condition_template_dialog_opened")
         result = controller.exec()
         if result is None:
-            if self._tutorial_mode:
-                self.workflowEvent.emit("condition_template_dialog_cancelled")
             return
 
         self._apply_condition_templates_to_panels(result)
-        self.workflowEvent.emit("condition_template_applied")
-
-    @staticmethod
-    def _even_lane_group_ranges(
-        lane_count: int, group_count: int
-    ) -> list[tuple[int, int]]:
-        """Compatibility wrapper for the extracted grouping service."""
-        return even_lane_group_ranges(lane_count, group_count)
 
     def _request_custom_lane_ranges(
         self,
@@ -793,31 +937,13 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._active_table_style = "custom"
         self._project.global_layout.show_condition_table = True
         self._project.global_layout.condition_table_row_height_pt = 13.0
-        self._rebuild_step4()
+        # Lane names from the measured bands may have been set smaller to fit.
+        self._project.global_layout.condition_table_font_size_pt = _DEFAULT_CONDITION_FONT_PT
+        self._rebuild_fill_step()
         # Preserve the user's current zoom/pan while the horizontal layout
         # aligns every blot stack below the tallest condition table.
         self._recompute_and_refresh(fit_view=False)
         self._canvas.restore_blot_view_state(blot_view_state)
-
-    def _apply_condition_template(
-        self,
-        *,
-        attach_current: bool,
-        target_panel_idx: int | None,
-        lane_count: int,
-        condition_rows: int,
-        group_ranges: object,
-    ) -> None:
-        if not attach_current or target_panel_idx is None:
-            return
-        self._apply_condition_templates_to_panels([
-            (
-                target_panel_idx,
-                lane_count,
-                condition_rows,
-                group_ranges,
-            )
-        ])
 
     # ── Draw band with ROI ────────────────────────────────────────────────
 
@@ -884,7 +1010,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         options_layout.setVerticalSpacing(2)
         self._auto_fit_h_margin = QSpinBox()
         self._auto_fit_h_margin.setRange(0, 200)
-        self._auto_fit_h_margin.setValue(4)
+        self._auto_fit_h_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
         self._auto_fit_h_margin.setSingleStep(1)
         self._auto_fit_h_margin.setAccelerated(True)
         self._auto_fit_h_margin.setSuffix(" px")
@@ -894,22 +1020,20 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             "border-radius:4px; padding:1px 3px; font-size:12px; }"
         )
         self._auto_fit_h_margin.setToolTip(
-            "Original-image background retained to the left and right of each "
-            "detected lane crop. Arrow buttons adjust 4 px per step; type a "
-            "value for 1 px precision."
+            "Membrane kept to the left and right of the bands in each strip, "
+            "in pixels of the original image."
         )
         self._auto_fit_v_margin = QSpinBox()
         self._auto_fit_v_margin.setRange(0, 200)
-        self._auto_fit_v_margin.setValue(4)
+        self._auto_fit_v_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
         self._auto_fit_v_margin.setSingleStep(1)
         self._auto_fit_v_margin.setAccelerated(True)
         self._auto_fit_v_margin.setSuffix(" px")
         self._auto_fit_v_margin.setFixedHeight(28)
         self._auto_fit_v_margin.setStyleSheet(self._auto_fit_h_margin.styleSheet())
         self._auto_fit_v_margin.setToolTip(
-            "Original-image background retained above and below each aligned "
-            "band crop. Arrow buttons adjust 4 px per step; type a value for "
-            "1 px precision."
+            "Membrane kept above and below the bands in each strip, "
+            "in pixels of the original image."
         )
         self._auto_fit_alignment = QComboBox()
         self._auto_fit_alignment.addItem("Auto (Smear-resistant)", "auto")
@@ -934,53 +1058,36 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         # The H/V margins are adjusted often enough to be shown from the start.
         self._auto_disclosure.set_expanded(True)
 
-        self._fixed_roi_disclosure = _InlineDisclosure("Fix ROI")
-        self._fixed_roi_disclosure.setVisible(False)
-        grp.body_layout().addWidget(self._fixed_roi_disclosure)
-
-        fixed_row = QHBoxLayout()
-        fixed_row.setContentsMargins(0, 0, 0, 0)
-        fixed_row.setSpacing(6)
-
-        fix_btn = QPushButton("Fix ROI")
-        fix_btn.setStyleSheet(_SMALL_BTN_STYLE)
-        fix_btn.setFixedHeight(30)
-        fix_btn.setToolTip("Capture the current ROI size, or arm the next drawn ROI as the fixed size.")
-        fix_btn.clicked.connect(self._on_add_fixed_roi_clicked)
-        fixed_row.addWidget(fix_btn)
-
-        cancel_btn = QPushButton("Cancel Fixed ROI")
-        cancel_btn.setStyleSheet(_SMALL_BTN_STYLE)
-        cancel_btn.setFixedHeight(30)
-        cancel_btn.setToolTip("Return all WB image windows to freehand ROI drawing.")
-        cancel_btn.clicked.connect(self._on_cancel_fixed_roi_clicked)
-        fixed_row.addWidget(cancel_btn)
-        self._fixed_roi_disclosure.body_layout().addLayout(fixed_row)
-
-        self._fixed_roi_list = QListWidget()
-        self._fixed_roi_list.setMinimumHeight(54)
-        self._fixed_roi_list.setMaximumHeight(82)
-        self._fixed_roi_list.setStyleSheet(
-            "QListWidget { background:#FFFFFF; border:1px solid #CBD9D1; border-radius:6px; font-size:12px; }"
-            "QListWidget::item { padding:1px 3px; }"
-            "QListWidget::item:selected { background:#C9DED2; color:#1E3D2F; }"
+        # Manual: crops drawn by hand can all share the size of the first one,
+        # so every blot strip of the figure shows the same area.
+        self._same_size_check = QCheckBox("Same-size crops")
+        self._same_size_check.setObjectName("sameSizeCropsCheck")
+        self._same_size_check.setToolTip(
+            "Draw the first crop box; after that a click on any blot places a "
+            "box of exactly the same size."
         )
-        self._fixed_roi_list.itemClicked.connect(self._on_fixed_roi_item_selected)
-        self._fixed_roi_list.itemDoubleClicked.connect(self._on_fixed_roi_item_double_clicked)
-        self._fixed_roi_disclosure.body_layout().addWidget(self._fixed_roi_list)
+        self._same_size_check.setVisible(False)
+        self._same_size_check.toggled.connect(self._on_same_size_crops_toggled)
+        grp.body_layout().addWidget(self._same_size_check)
         return grp
 
     def _on_roi_fill_mode_changed(self, auto_enabled: bool) -> None:
         self._roi_fill_mode = "auto" if auto_enabled else "manual"
         self._auto_fit_review_pending = False
         self._auto_disclosure.setVisible(auto_enabled)
-        self._fixed_roi_disclosure.setVisible(not auto_enabled)
+        self._same_size_check.setVisible(not auto_enabled)
+        if auto_enabled and self._same_size_check.isChecked():
+            self._same_size_check.setChecked(False)
         if self._auto_fit_overlay_handler is not None:
             self._auto_fit_overlay_handler(None)
 
-    def _rebuild_step4(self) -> None:
+    def _on_same_size_crops_toggled(self, enabled: bool) -> None:
+        if self._same_size_crops_handler is not None:
+            self._same_size_crops_handler(bool(enabled))
+
+    def _rebuild_fill_step(self) -> None:
         """Refresh the active target label after project structure changes."""
-        self._step4_slot_widgets.clear()
+        self._fill_slot_widgets.clear()
         if self._project is None:
             self._active_slot_ref = None
         elif self._active_slot_ref is not None:
@@ -991,86 +1098,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             if slot is None:
                 self._active_slot_ref = None
         self._refresh_selected_slot_label()
-
-    def _on_add_fixed_roi_clicked(self) -> None:
-        if self._fixed_roi_requested is None:
-            return
-        size = self._fixed_roi_requested()
-        if size is None or size.width() <= 0 or size.height() <= 0:
-            return
-        name = self._next_fixed_roi_name()
-        self._fixed_roi_sizes.append((name, QSizeF(size)))
-        item = QListWidgetItem(name)
-        item.setSizeHint(QSize(0, 24))
-        item.setData(Qt.ItemDataRole.UserRole, QSizeF(size))
-        item.setData(_FIXED_ROI_NAME_ROLE, name)
-        item.setToolTip(f"{size.width():.0f} x {size.height():.0f} px")
-        self._fixed_roi_list.addItem(item)
-        self._install_fixed_roi_item_widget(item)
-        self._fixed_roi_list.setCurrentItem(item)
-        self._on_fixed_roi_item_selected(item)
-
-    def _on_cancel_fixed_roi_clicked(self) -> None:
-        self._fixed_roi_list.clearSelection()
-        if self._fixed_roi_cancel_requested is not None:
-            self._fixed_roi_cancel_requested()
-
-    def _on_fixed_roi_item_selected(self, item: QListWidgetItem) -> None:
-        size = item.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(size, QSizeF):
-            row = self._fixed_roi_list.row(item)
-            if 0 <= row < len(self._fixed_roi_sizes):
-                size = self._fixed_roi_sizes[row][1]
-        if isinstance(size, QSizeF) and self._fixed_roi_size_selected is not None:
-            self._fixed_roi_size_selected(QSizeF(size))
-
-    def _on_fixed_roi_item_double_clicked(self, item: QListWidgetItem) -> None:
-        old_name = str(item.data(_FIXED_ROI_NAME_ROLE) or item.text())
-        new_name, ok = QInputDialog.getText(self, "Rename Fixed ROI", "Name:", text=old_name)
-        if not ok:
-            return
-        new_name = new_name.strip() or old_name
-        row = self._fixed_roi_list.row(item)
-        if 0 <= row < len(self._fixed_roi_sizes):
-            _old_name, size = self._fixed_roi_sizes[row]
-            self._fixed_roi_sizes[row] = (new_name, size)
-        item.setText(new_name)
-        item.setData(_FIXED_ROI_NAME_ROLE, new_name)
-        self._install_fixed_roi_item_widget(item)
-
-    def _install_fixed_roi_item_widget(self, item: QListWidgetItem) -> None:
-        row_widget = QWidget()
-        layout = QHBoxLayout(row_widget)
-        layout.setContentsMargins(5, 0, 2, 0)
-        layout.setSpacing(3)
-        label = QLabel(str(item.data(_FIXED_ROI_NAME_ROLE) or item.text()))
-        label.setStyleSheet("font-size:12px; color:#2C4A3D;")
-        layout.addWidget(label, 1)
-        delete_btn = QToolButton()
-        delete_btn.setText("×")
-        delete_btn.setToolTip("Delete this fixed ROI size")
-        delete_btn.setFixedSize(20, 20)
-        delete_btn.setStyleSheet(
-            "QToolButton { border:1px solid #9EB3A8; border-radius:8px; background:#F7FAF8; color:#6A7A72; font-size:12px; }"
-            "QToolButton:hover { background:#F0D7D7; color:#8A3B3B; border-color:#C99595; }"
-        )
-        delete_btn.clicked.connect(lambda _checked=False, it=item: self._delete_fixed_roi_item(it))
-        layout.addWidget(delete_btn)
-        self._fixed_roi_list.setItemWidget(item, row_widget)
-
-    def _delete_fixed_roi_item(self, item: QListWidgetItem) -> None:
-        row = self._fixed_roi_list.row(item)
-        if row < 0:
-            return
-        was_current = item is self._fixed_roi_list.currentItem()
-        if 0 <= row < len(self._fixed_roi_sizes):
-            self._fixed_roi_sizes.pop(row)
-        self._fixed_roi_list.takeItem(row)
-        if was_current and self._fixed_roi_cancel_requested is not None:
-            self._fixed_roi_cancel_requested()
-
-    def _next_fixed_roi_name(self) -> str:
-        return f"Fixed ROI {len(self._fixed_roi_sizes) + 1}"
 
     # ── Saved blot files ─────────────────────────────────────────────────
 
@@ -1172,7 +1199,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except Exception as exc:
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Rename Blot File",
                 f"Failed to read the Blot File:\n{exc}",
@@ -1206,7 +1233,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             os.replace(staged_path, path)
         except Exception as exc:
             staged_path.unlink(missing_ok=True)
-            QMessageBox.critical(
+            MessageBox.critical(
                 self,
                 "Rename Blot File",
                 f"Failed to rename the Blot File:\n{exc}",
@@ -1233,7 +1260,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             name = str(data.get("name") or blot_file_id)
         except Exception:
             pass
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self,
             "Delete Blot File",
             f'Delete Blot File "{name}"?',
@@ -1253,12 +1280,12 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_open_blot_file(self) -> None:
         blot_file_id = self._current_blot_file_selection()
         if not blot_file_id:
-            QMessageBox.warning(self, "Open Blot File", "Select a saved Blot File first.")
+            MessageBox.warning(self, "Open Blot File", "Select a saved Blot File first.")
             return
         try:
             self._load_blot_file(blot_file_id)
         except Exception as exc:
-            QMessageBox.critical(self, "Open Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Open Blot File", f"Failed:\n{exc}")
 
     def _load_blot_file(self, blot_file_id: str) -> None:
         path = self._blot_file_path(blot_file_id)
@@ -1266,6 +1293,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if data.get("format") != "wb_blot_file":
             raise ValueError(f"Not a blot file: {blot_file_id!r}")
         self._project = self._project_from_blot_file_data(data.get("project", {}))
+        self._show_exact_crops_of_older_blot_file(self._project)
         self._active_blot_file_id = blot_file_id
         self._active_template_id = str(data.get("active_template_id") or self._project.template_type or "normal_wb")
         self._active_table_style = str(data.get("active_table_style") or "none")
@@ -1287,9 +1315,97 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 spin.setValue(val)
                 spin.blockSignals(False)
         self._active_slot_ref = None
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh()
         self._select_blot_file_id(blot_file_id)
+
+    # ── The figure inside an experiment file ──────────────────────────────
+
+    def saved_state(self) -> dict | None:
+        """The figure as plain data, for an experiment file; None when the page is empty."""
+        if self._project is None:
+            return None
+        return {
+            "active_template_id": self._active_template_id,
+            "active_table_style": self._active_table_style,
+            "project": asdict(self._project),
+            "canvas_state": self._canvas.state_snapshot(),
+            "text_style_overrides": TemplateEngine._encode_text_style_overrides(
+                self._text_style_overrides
+            ),
+        }
+
+    def restore_saved_state(self, state: dict | None) -> None:
+        """Show the figure ``saved_state`` gave (None: an empty page)."""
+        self._on_reset_figure()
+        if not isinstance(state, dict) or not isinstance(state.get("project"), dict):
+            return
+        self._project = self._project_from_blot_file_data(state["project"])
+        self._active_template_id = str(
+            state.get("active_template_id") or self._project.template_type or "normal_wb"
+        )
+        self._active_table_style = str(state.get("active_table_style") or "none")
+        self._text_style_overrides = TemplateEngine._decode_text_style_overrides(
+            state.get("text_style_overrides", [])
+        )
+        self._canvas.restore_state_snapshot(state.get("canvas_state", {}), repopulate_scene=False)
+        if self._project.panels:
+            slots = self._project.panels[0].blot_slots
+            for spin, value in (
+                (self._panels_spin, len(self._project.panels)),
+                (self._blots_spin, len(slots)),
+                (self._lanes_spin, slots[0].lane_count if slots else 4),
+            ):
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
+        # The figure of the experiment is there: nothing is built in its place.
+        self._measured_figure_offered = True
+        # Drawn while the workspace may be hidden: fitted when it is next shown.
+        self._fit_when_shown = True
+        self._rebuild_fill_step()
+        self._recompute_and_refresh()
+        if self._project.panels:
+            self.go_to_step(2)
+
+    @staticmethod
+    def _show_exact_crops_of_older_blot_file(project: FigureProject) -> None:
+        """Strips of a Blot File saved before 0.5 fill their frames again.
+
+        Those files hold each strip rounded to whole pixels, which no longer
+        has the proportions of its frame: the strip stood a little short of
+        the frame on two sides.  Where the saved image file still gives
+        exactly the saved pixels, the strip is drawn from the image file and
+        its crop box instead; the next save stores it in the new form.
+        """
+        from PySide6.QtGui import QImage
+
+        from core.export_engine import _crop_qimage
+
+        for panel in project.panels:
+            for slot in panel.blot_slots:
+                if (
+                    not slot.preserve_image_aspect
+                    or slot.saved_preview_view is not None
+                    or slot.bounding_box is None
+                    or not slot.saved_preview_path
+                    or not Path(slot.saved_preview_path).exists()
+                    or not slot.source_image_path
+                    or not Path(slot.source_image_path).exists()
+                ):
+                    continue
+                saved = QImage(slot.saved_preview_path)
+                again = _crop_qimage(
+                    slot.source_image_path,
+                    slot.bounding_box.to_dict(),
+                    slot.image_transform,
+                    geometry_transform=slot.geometry_transform,
+                )
+                if saved.isNull() or again.isNull():
+                    continue
+                gray = QImage.Format.Format_Grayscale8
+                if saved.convertToFormat(gray) == again.convertToFormat(gray):
+                    slot.saved_preview_path = ""
 
     def _select_blot_file_id(self, blot_file_id: str) -> None:
         for row in range(self._blot_file_list.count()):
@@ -1323,11 +1439,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                         for idx, lr in enumerate(bd.get("lane_rois", []))
                         if isinstance(lr, dict)
                     ],
-                    lane_crops=[
-                        ImageBBox.from_dict(lane_crop)
-                        for lane_crop in bd.get("lane_crops", [])
-                        if isinstance(lane_crop, dict)
-                    ],
+                    # Files saved by old versions marked Auto-Fit strips with
+                    # per-lane crops; they are shown from their one crop box now.
                     preserve_image_aspect=bool(
                         bd.get("preserve_image_aspect", bd.get("lane_crops"))
                     ),
@@ -1336,6 +1449,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                     image_transform=dict(bd.get("image_transform")) if isinstance(bd.get("image_transform"), dict) else None,
                     geometry_transform=dict(bd.get("geometry_transform")) if isinstance(bd.get("geometry_transform"), dict) else None,
                     saved_preview_path=str(bd.get("saved_preview_path", "")),
+                    saved_preview_view=(
+                        [float(value) for value in bd["saved_preview_view"]]
+                        if isinstance(bd.get("saved_preview_view"), list)
+                        and len(bd["saved_preview_view"]) == 4 else None
+                    ),
                 )
                 if not slot.lane_rois:
                     slot.reset_equal_lanes()
@@ -1386,8 +1504,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         has_floating_slot = bool(self._canvas.selected_overlay_blot_items())
         has_target = has_structured_slot or has_floating_slot
-        self._grp4.setVisible(True)
-        self._grp4.set_expanded(has_target)
+        self._fill_group.setVisible(True)
+        self._fill_group.set_expanded(has_target)
 
     def _on_canvas_blot_selected(self, ref: SourceRef) -> None:
         if ref.panel_idx is None or ref.slot_idx is None:
@@ -1398,8 +1516,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if self._current_step == 1:
             # Picking a frame is the start of filling it.
             self.go_to_step(2)
-        if self._tutorial_mode:
-            self.workflowEvent.emit("blot_frame_selected")
 
     def _on_canvas_blot_selection_cleared(self) -> None:
         self._active_slot_ref = None
@@ -1437,8 +1553,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             if self._auto_fit_overlay_handler is not None:
                 self._auto_fit_overlay_handler(None)
             applied = self._apply_manual_roi_to_selected_slot()
-        if applied:
-            self.workflowEvent.emit("blot_roi_applied")
         return applied
 
     def _apply_manual_roi_to_selected_slot(self) -> bool:
@@ -1451,7 +1565,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             refs = self._canvas.selected_blot_refs()
             ref = refs[0] if refs else None
         if ref is None or ref.panel_idx is None or ref.slot_idx is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Target",
                 "Select a Blot Frame in the preview before pressing Enter/Return.",
@@ -1475,7 +1589,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             refs = self._canvas.selected_blot_refs()
             ref = refs[0] if refs else None
         if ref is None or ref.panel_idx is None or ref.slot_idx is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Target",
                 "Select a Blot Frame in the preview before pressing Enter/Return.",
@@ -1483,10 +1597,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return None
         slot = self._get_slot(ref.panel_idx, ref.slot_idx)
         if slot is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Blot Frame",
-                "Complete Step 1: Choose Layout, then select a Blot Frame.",
+                "Build the figure first, then select a Blot Frame.",
             )
             return None
         return [], ref, max(1, int(slot.lane_count))
@@ -1497,7 +1611,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return False
         floating_blots, ref, expected_lane_count = target
         if self._auto_fit_detection_handler is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Band Auto-Fit",
                 "The active WB image detector is not connected.",
@@ -1510,7 +1624,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         )
         error = source.get("error")
         if error:
-            QMessageBox.warning(self, "Band Auto-Fit", str(error))
+            MessageBox.warning(self, "Band Auto-Fit", str(error))
             return False
 
         image_path = str(source.get("image_path", ""))
@@ -1527,11 +1641,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             detail = ""
             if isinstance(metadata, dict):
                 detail = str(metadata.get("message") or metadata.get("failure_stage") or "")
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Nothing Detected",
-                "No usable lanes or bands were found inside the rough ROI."
-                + (f"\n\n{detail}" if detail else ""),
+                f"No bands were found inside the box.\n\n{detail}" if detail
+                else "No bands were found inside the box.",
             )
             return False
 
@@ -1555,7 +1669,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 expected_lane_count=expected_lane_count,
             )
         except (TypeError, ValueError) as exc:
-            QMessageBox.warning(self, "Band Auto-Fit", str(exc))
+            MessageBox.warning(self, "Band Auto-Fit", str(exc))
             return False
 
         crop = result.crop_box
@@ -1566,7 +1680,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         reused_review = bool(source.get("reused")) and self._auto_fit_review_pending
         if result.low_confidence and not reused_review:
             self._auto_fit_review_pending = True
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "Low-confidence detection",
                 "Detection confidence is low. Review or resize the orange band boxes, "
@@ -1611,57 +1725,56 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             slot.fit_box = crop
             slot.image_transform = image_transform
             slot.geometry_transform = geometry_transform
-            slot.lane_crops = list(result.lane_crop_boxes)
             slot.preserve_image_aspect = True
             slot.saved_preview_path = ""
             frame = self._canvas._blot_frames.get(ref.key())
             if frame is not None:
                 frame_width_pt = scene_to_pt(frame.rect().width())
                 slot.display_height_pt = frame_width_pt / crop_aspect_ratio
-                # Strips of one panel are shown at one height: shorter crops
-                # are widened vertically to match the tallest strip.
-                self._equalize_panel_strip_heights(ref.panel_idx, frame_width_pt)
+                # The strips of the figure are shown at one height: shorter
+                # crops are widened vertically to match the tallest strip.
+                self._level_strip_heights(frame_width_pt)
             # Keep lane definitions and frame width unchanged. Only Auto-Fit
             # height follows the tight crop so contain-scaling fills the frame.
-            self._rebuild_step4()
+            self._rebuild_fill_step()
             self._recompute_and_refresh(fit_view=False)
             self._canvas.restore_blot_view_state(blot_view_state)
 
         self._auto_fit_review_pending = False
         if result.margin_clipped:
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Band Auto-Fit",
                 "The Blot Frame was filled successfully. Part of the requested margin "
                 "was clipped by the source-image boundary.",
             )
-        elif result.padding_required:
-            QMessageBox.information(
-                self,
-                "Band Auto-Fit",
-                "The Blot Frame was filled successfully. A lane crop crossed the "
-                "source-image edge, so background-value padding was added "
-                "without stretching or generating band pixels.",
-            )
         return True
 
-    def _equalize_panel_strip_heights(self, panel_idx: int, default_width_pt: float) -> None:
-        """Make every Auto-Fit strip in a panel the same height without stretching."""
-        if self._project is None or not (0 <= panel_idx < len(self._project.panels)):
+    def _level_strip_heights(self, default_width_pt: float) -> None:
+        """Give the blot frames of the whole figure one height, without stretching.
+
+        Every panel counts, not each panel for itself: in a figure of several
+        panels the frames stand side by side and are compared with each other.
+        The tallest filled strip sets the height.  Shorter strips get more
+        membrane above and below, and frames that are still empty take the
+        same height, so that all frames of the figure have one size.  A frame
+        filled by hand from a drawn region keeps the size it was given.
+        """
+        if self._project is None:
             return
+        every_slot = [slot for panel in self._project.panels for slot in panel.blot_slots]
         slots = [
             slot
-            for slot in self._project.panels[panel_idx].blot_slots
+            for slot in every_slot
             if slot.source_image_path
             and slot.bounding_box is not None
             and slot.preserve_image_aspect
-            and not slot.lane_crops
         ]
         if not slots:
             return
         strips = []
         for slot in slots:
-            # Always start from the crop as chosen, so the panel can also get
+            # Always start from the crop as chosen, so the figure can also get
             # shorter again when its tallest strip is re-fitted more tightly.
             box = slot.fit_box or slot.bounding_box
             strips.append({
@@ -1669,7 +1782,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 "frame_width": float(slot.display_width_pt or default_width_pt),
                 "image_height": self._presentation_image_height(slot),
             })
-        for slot, fitted in zip(slots, equalize_strip_heights(strips)):
+        fitted_strips = equalize_strip_heights(strips)
+        for slot, fitted in zip(slots, fitted_strips):
             x, y, w, h = fitted["crop"]
             current = slot.bounding_box
             if (
@@ -1678,8 +1792,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             ):
                 slot.bounding_box = ImageBBox(x, y, w, h)
                 slot.saved_preview_path = ""
-            if fitted["frame_height"] > 0:
-                slot.display_height_pt = fitted["frame_height"]
+        height = max(fitted["frame_height"] for fitted in fitted_strips)
+        if height <= 0:
+            return
+        fitted_ids = {id(slot) for slot in slots}
+        for slot in every_slot:
+            # A strip whose image is too short to be grown that far keeps its
+            # proportions inside the frame; the frame itself has the one height.
+            if id(slot) in fitted_ids or not slot.source_image_path:
+                slot.display_height_pt = height
 
     @staticmethod
     def _presentation_image_height(slot: BlotSlot) -> float | None:
@@ -1698,7 +1819,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             return None
 
     @staticmethod
-    def _lane_rois_for_auto_fit(
+    def _lane_rois_for_crop(
         source_centers_x: tuple[float, ...],
         crop: ImageBBox,
     ) -> list[LaneROI]:
@@ -1736,19 +1857,19 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self,
     ) -> tuple[str, dict[str, float], dict | None, dict | None] | None:
         if self._active_image_provider is None:
-            QMessageBox.warning(self, "No Active Image", "The main WB image viewer is not connected.")
+            MessageBox.warning(self, "No Active Image", "The main WB image viewer is not connected.")
             return None
 
         source = self._active_image_provider()
         error = source.get("error")
         if error:
-            QMessageBox.warning(self, "No Active ROI", str(error))
+            MessageBox.warning(self, "No Active ROI", str(error))
             return None
 
         image_path = str(source.get("image_path", ""))
         roi = source.get("roi")
         if not image_path or roi is None:
-            QMessageBox.warning(self, "No Active ROI", "Draw a lane ROI on the active WB image first.")
+            MessageBox.warning(self, "No Active ROI", "Draw a box on the blot image first.")
             return None
 
         image_transform = source.get("image_transform")
@@ -1788,10 +1909,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_use_active_image_roi(self, pi: int, si: int) -> bool:
         slot = self._get_slot(pi, si)
         if slot is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Blot Frame",
-                "Complete Step 1: Choose Layout, then select a Blot Frame.",
+                "Build the figure first, then select a Blot Frame.",
             )
             return False
         payload = self._active_image_roi_payload()
@@ -1801,7 +1922,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         blot_view_state = self._canvas.capture_blot_view_state()
         self._remember_canvas_undo_state()
-        was_auto_fitted = bool(slot.preserve_image_aspect) and not slot.lane_crops
+        was_auto_fitted = bool(slot.preserve_image_aspect)
         slot.source_image_path = image_path
         slot.bounding_box = ImageBBox(
             x=roi["x"],
@@ -1812,7 +1933,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         slot.fit_box = ImageBBox(x=roi["x"], y=roi["y"], w=roi["w"], h=roi["h"])
         slot.image_transform = image_transform
         slot.geometry_transform = geometry_transform
-        slot.lane_crops = []
         slot.saved_preview_path = ""
         # Preserve lane_count, lane_rois, display width and all canvas offsets.
         # A frame that still has its layout size keeps it: the selected ROI only
@@ -1825,18 +1945,18 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             frame_width_pt = scene_to_pt(frame.rect().width())
             slot.preserve_image_aspect = True
             slot.display_height_pt = frame_width_pt * roi["h"] / roi["w"]
-            self._equalize_panel_strip_heights(pi, frame_width_pt)
+            self._level_strip_heights(frame_width_pt)
         else:
             slot.preserve_image_aspect = False
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.restore_blot_view_state(blot_view_state)
         return True
 
     # ── Step 4: Export ────────────────────────────────────────────────────
 
-    def _build_step6(self) -> _CollapseGroup:
+    def _build_export_step(self) -> _CollapseGroup:
         grp = _CollapseGroup("Export Figure", step_number=4)
         bl = grp.body_layout()
 
@@ -1892,9 +2012,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _on_save_template(self) -> bool:
         if self._project is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self, "No Figure",
-                "Complete Step 1: Choose Layout before saving a Figure Template.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
         active_template_id = self._active_template_id
@@ -1957,13 +2077,13 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 text_style_overrides=self._text_style_overrides,
             )
             self._populate_template_list()
-            QMessageBox.information(
+            MessageBox.information(
                 self, "Figure Template Saved",
                 f'Figure Template \u201c{name}\u201d was added to Saved Templates.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
             return False
 
     def _save_to_current_template(self, template_id: str) -> bool:
@@ -1980,21 +2100,21 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             )
             self._populate_template_list()
             self._select_template_id(template_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self, "Figure Template Saved",
                 f'Figure Template \u201c{tmpl.display_name}\u201d updated.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Figure Template", f"Failed:\n{exc}")
             return False
 
     def _on_save_blot_file(self) -> bool:
         if self._project is None:
-            QMessageBox.warning(
+            MessageBox.warning(
                 self,
                 "No Figure",
-                "Complete Step 1: Choose Layout before saving a Blot File.",
+                "Build the figure first: choose Use Measured Bands or New Blot Frames.",
             )
             return False
 
@@ -2055,14 +2175,14 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._active_blot_file_id = blot_file_id
             self._populate_blot_file_list()
             self._select_blot_file_id(blot_file_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Blot File Saved",
                 f'Blot file "{name}" saved and added to the Saved Blot Files section.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
             return False
 
     def _save_to_current_blot_file(self, blot_file_id: str) -> bool:
@@ -2073,14 +2193,14 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._write_blot_file(blot_file_id, name, created=str(data.get("created", time.strftime("%Y-%m-%d"))))
             self._populate_blot_file_list()
             self._select_blot_file_id(blot_file_id)
-            QMessageBox.information(
+            MessageBox.information(
                 self,
                 "Blot File Saved",
                 f'Blot file "{name}" updated.',
             )
             return True
         except Exception as exc:
-            QMessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Save Blot File", f"Failed:\n{exc}")
             return False
 
     def _write_blot_file(
@@ -2217,6 +2337,9 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                         blot["saved_preview_path"] = str(
                             assets_dir / preview_name
                         )
+                        blot["saved_preview_view"] = self._canvas.blot_preview_view((
+                            panel_idx, slot_idx, None, None, None, "blot",
+                        ))
                     elif had_visible_source:
                         raise RuntimeError(
                             "Cannot save the Blot File because the visible "
@@ -2305,6 +2428,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                     live_slot.saved_preview_path = str(
                         saved_slot.get("saved_preview_path", "")
                     )
+                    live_slot.saved_preview_view = saved_slot.get("saved_preview_view")
 
         saved_overlay_blots = [
             item
@@ -2321,7 +2445,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             live_item.roi = dict(saved_item.get("roi") or {})
             live_item.transform = dict(saved_item.get("transform") or {})
 
-    def _on_reset_figure_generation(self) -> None:
+    def _on_reset_figure(self) -> None:
         self._project = None
         self._layout_result = None
         self._active_slot_ref = None
@@ -2337,16 +2461,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._auto_detect_radio.setChecked(True)
         self._auto_disclosure.setVisible(True)
         self._auto_disclosure.set_expanded(True)
-        self._fixed_roi_disclosure.setVisible(False)
-        self._fixed_roi_disclosure.set_expanded(False)
+        self._same_size_check.setChecked(False)
+        self._same_size_check.setVisible(False)
         if self._auto_fit_overlay_handler is not None:
             self._auto_fit_overlay_handler(None)
         self._canvas.clear_all()
-
-        self._fixed_roi_sizes.clear()
-        self._fixed_roi_list.clear()
-        if self._fixed_roi_cancel_requested is not None:
-            self._fixed_roi_cancel_requested()
 
         for spin, value in (
             (self._panels_spin, 1),
@@ -2359,7 +2478,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if self._template_list.count():
             self._template_list.setCurrentRow(0)
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
+        self._sync_size_marks_button()
         self._annot_undo_btn.setEnabled(False)
         self._on_canvas_selection_changed()
 
@@ -2368,6 +2488,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     # ── Live re-render ────────────────────────────────────────────────────
 
     def _recompute_and_refresh(self, *, fit_view: bool = True) -> None:
+        self._sync_size_marks_button()
         if self._project is None:
             return
         self._layout_result = self._layout_engine.compute(self._project)
@@ -2430,6 +2551,17 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _on_canvas_text_edited(self, ref: SourceRef, new_text: str) -> None:
         if self._project is not None:
             self._project.apply_edit(ref, new_text)
+        # The layout that is exported holds the text too: an edit that is not
+        # followed by a new layout would otherwise be missing from the PPTX.
+        if self._layout_result is not None:
+            key = ref.key()
+            for item in self._layout_result.items:
+                if (
+                    item.source_ref is not None
+                    and item.source_ref.key() == key
+                    and item.kind != "line"
+                ):
+                    item.text = new_text
 
     def _on_canvas_text_rotation_changed(self, styles: dict[tuple, dict]) -> None:
         """Persist a completed on-canvas rotation for built-in text items."""
@@ -2457,6 +2589,43 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             slot.display_width_pt = width_pt
             slot.display_height_pt = height_pt
         self._recompute_and_refresh()
+
+    def _on_canvas_blot_clear_requested(self, refs: list[SourceRef]) -> None:
+        """Delete on selected blot frames: take the strips out, keep the frames.
+
+        A frame filled with the wrong bands goes back to "no image", with its
+        label, its lanes and its place in the figure, ready to be filled again.
+        """
+        if self._project is None:
+            return
+        emptied = False
+        frame_width_pt = 0.0
+        for ref in refs:
+            if ref.panel_idx is None or ref.slot_idx is None:
+                continue
+            slot = self._project.get_slot(ref.panel_idx, ref.slot_idx)
+            if slot is None or not (slot.source_image_path or slot.saved_preview_path):
+                continue
+            frame = self._canvas._blot_frames.get(ref.key())
+            if frame is not None:
+                frame_width_pt = scene_to_pt(frame.rect().width())
+            slot.source_image_path = ""
+            slot.bounding_box = None
+            slot.fit_box = None
+            slot.image_transform = None
+            slot.geometry_transform = None
+            slot.preserve_image_aspect = False
+            slot.saved_preview_path = ""
+            slot.saved_preview_view = None
+            emptied = True
+        if not emptied:
+            return
+        blot_view_state = self._canvas.capture_blot_view_state()
+        if frame_width_pt > 0:
+            self._level_strip_heights(frame_width_pt)
+        self._rebuild_fill_step()
+        self._recompute_and_refresh(fit_view=False)
+        self._canvas.restore_blot_view_state(blot_view_state)
 
     # ── Export actions ────────────────────────────────────────────────────
 

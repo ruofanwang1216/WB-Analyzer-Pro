@@ -10,6 +10,19 @@ _LOG_MAX_BYTES = 2 * 1024 * 1024
 _LOG_BACKUP_COUNT = 2
 
 
+# What reaches the terminal; the log file always gets everything.
+_console_level = logging.DEBUG
+_console_handlers: list[logging.Handler] = []
+
+
+def set_console_level(level: int) -> None:
+    """Show only messages of ``level`` and above in the terminal (a batch run prints its own lines)."""
+    global _console_level
+    _console_level = level
+    for handler in _console_handlers:
+        handler.setLevel(level)
+
+
 def get_logger(name: str, level: int = logging.DEBUG) -> logging.Logger:
     logger = logging.getLogger(name)
     if logger.handlers:
@@ -18,6 +31,8 @@ def get_logger(name: str, level: int = logging.DEBUG) -> logging.Logger:
 
     ch = logging.StreamHandler()
     ch.setFormatter(logging.Formatter(_FMT))
+    ch.setLevel(_console_level)
+    _console_handlers.append(ch)
     logger.addHandler(ch)
 
     # File handler — best-effort, skipped if log dir can't be created

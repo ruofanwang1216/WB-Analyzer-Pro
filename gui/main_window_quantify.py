@@ -1,0 +1,1039 @@
+"""The Quantify workspace: band boxes, live measurement, rows and their roles.
+
+Mixed into MainWindow (gui.main_window); methods rely on its attributes.
+
+Flow: the user selects an image and clicks Detect Band.  Its band rows are
+found on the whole image and boxed (core.blot_auto_detect); separate groups of
+bands in one row become rows of their own.  The boxes are measured straight
+away and every change to them — moving, resizing, deleting, another lane
+count, a region drawn by hand — is measured again at once.  The measured rows
+feed the Band rows list, the data table and the chart; nothing else has to be
+confirmed.  Nothing is detected when an image is merely opened.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import QApplication
+
+from core.quant_session import ROLE_TARGET, QuantSession
+from utils.i18n import tr
+from utils.logger import get_logger
+
+log = get_logger(__name__)
+
+
+def _presentation_pixels(raw: np.ndarray, transform) -> np.ndarray:
+    """Native-depth pixels resampled into presentation (canvas) geometry."""
+    value = transform.sanitized()
+    pixels = np.asarray(raw)
+    if pixels.ndim == 3:
+        rgb = pixels[:, :, :3].astype(np.float32)
+        pixels = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    if value.is_identity():
+        return pixels
+    height, width = pixels.shape
+    matrix, output_size = value.affine(width, height)
+    inverse = np.linalg.inv(matrix)
+    coefficients = tuple(float(v) for v in (*inverse[0], *inverse[1]))
+    source = np.ascontiguousarray(pixels, dtype=np.float32)
+    border = np.concatenate([source[0], source[-1], source[:, 0], source[:, -1]])
+    image = Image.fromarray(source, mode="F").transform(
+        output_size,
+        Image.Transform.AFFINE,
+        coefficients,
+        resample=Image.Resampling.BILINEAR,
+        fillcolor=float(np.median(border)),
+    )
+    return np.asarray(image, dtype=np.float32)
+
+
+def _snapped(rect: QRectF) -> tuple[float, float, float, float]:
+    """A box on whole pixels, so equal boxes cover equal numbers of pixels."""
+    return (
+        float(round(rect.x())),
+        float(round(rect.y())),
+        float(max(1, round(rect.width()))),
+        float(max(1, round(rect.height()))),
+    )
+
+
+class QuantifyMixin:
+    """Band boxes and live measurement of the Quantify workspace."""
+
+    # ── State ─────────────────────────────────────────────────────────────────
+
+    def _init_quantify_state(self) -> None:
+        self._quant_session = QuantSession()
+        self._quant_measure_timer = QTimer(self)
+        self._quant_measure_timer.setSingleShot(True)
+        self._quant_measure_timer.setInterval(120)
+        self._quant_measure_timer.timeout.connect(self._quant_measure_dirty_slots)
+        self._quant_dirty_slots: set[int] = set()
+        self._quant_pixel_cache: dict[int, tuple[tuple, np.ndarray]] = {}
+        self._quant_noise_cache: dict[int, tuple[np.ndarray, float]] = {}
+        # What the boxes were before each change, newest last (see _quant_remember).
+        self._quant_undo_stack: list[dict] = []
+        self._quant_gesture_slot: int | None = None
+
+    @staticmethod
+    def _new_quant_state() -> dict:
+        return {
+            "detections": [],        # lane frames with their band boxes
+            "lane_count": None,      # lanes on this image (None until detected)
+            "light_on_dark": True,
+            "whole_image": True,     # boxes still come from whole-image detection
+            "regions": [],           # regions the user drew, in drawing order
+            "adjacent": False,       # a faint adjacent band was seen
+            "detected": False,       # detection has run for this image
+            "lanes_chosen": False,   # the user set Lanes before the first detection
+            "lanes_from": None,      # "estimated" by Detect Band, or "set" in the Lanes field
+        }
+
+    def _quant_state(self, slot_index: int) -> dict:
+        slot = self._slot_states[slot_index]
+        state = slot.get("quant")
+        if state is None:
+            state = self._new_quant_state()
+            slot["quant"] = state
+        return state
+
+    def _reset_quant_slot(self, slot_index: int, *, forget_image: str | None = None) -> None:
+        """Forget the boxes of one image (it was removed, replaced or transformed)."""
+        self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        self._quant_dirty_slots.discard(slot_index)
+        self._quant_pixel_cache.pop(slot_index, None)
+        self._quant_noise_cache.pop(slot_index, None)
+        self._quant_forget_undo(slot_index)
+        if forget_image:
+            self._quant_session.remove_image(forget_image)
+            self._refresh_quant_results()
+
+    def _quant_image_changed(self, slot_index: int) -> None:
+        """The image was rotated or flipped: its old boxes no longer fit."""
+        previous = self._quant_state(slot_index)
+        had_boxes = bool(previous["detected"] and previous["detections"])
+        lane_count = previous["lane_count"] if previous["detected"] else None
+        self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        self._quant_dirty_slots.discard(slot_index)
+        # Boxes of the image as it was turned before would not fit it now.
+        self._quant_forget_undo(slot_index)
+        if had_boxes and self._quantify_on_screen():
+            # The user had asked for this image's bands: find them again.
+            self._quant_detect_slot(slot_index, lane_count=lane_count)
+        else:
+            self._image_panels[slot_index].canvas.clear_auto_overlays()
+            self._quant_measure_slot(slot_index)
+
+    # ── Undo ──────────────────────────────────────────────────────────────────
+
+    _QUANT_UNDO_STEPS = 30
+
+    @staticmethod
+    def _quant_boxes_signature(state: dict) -> list[tuple]:
+        return [
+            (
+                band.get("row_index"),
+                round(band["band_rect"].x(), 2), round(band["band_rect"].y(), 2),
+                round(band["band_rect"].width(), 2), round(band["band_rect"].height(), 2),
+            )
+            for frame in state["detections"]
+            for band in frame["bands"]
+        ]
+
+    def _quant_remember(self, slot_index: int, *, gesture: bool = False) -> None:
+        """Keep the boxes of one image as they are now, so Undo can bring them back.
+
+        Called before anything that changes them.  A box that is dragged
+        changes many times on its way: with ``gesture`` only the state before
+        the first of those changes is kept.
+        """
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        if gesture and self._quant_gesture_slot == slot_index:
+            return
+        state = self._quant_state(slot_index)
+        snapshot = dict(state)
+        snapshot["detections"] = self._clone_auto_detections(state["detections"])
+        snapshot["regions"] = [QRectF(region) for region in state["regions"]]
+        self._quant_undo_stack.append({
+            "slot": slot_index,
+            "path": path,
+            "quant": snapshot,
+            "choices": self._quant_session.choices(path),
+        })
+        del self._quant_undo_stack[:-self._QUANT_UNDO_STEPS]
+        self._quant_gesture_slot = slot_index if gesture else None
+        self._sync_quant_undo()
+
+    def _quant_same_boxes(self, slot_index: int, kept: dict) -> bool:
+        current = self._quant_state(slot_index)
+        return (
+            self._quant_boxes_signature(current) == self._quant_boxes_signature(kept)
+            and current["lane_count"] == kept["lane_count"]
+        )
+
+    def _quant_drop_empty_step(self, slot_index: int) -> None:
+        """Forget the state kept last when the change left the boxes as they were."""
+        stack = self._quant_undo_stack
+        if stack and stack[-1]["slot"] == slot_index and self._quant_same_boxes(
+            slot_index, stack[-1]["quant"]
+        ):
+            stack.pop()
+            self._sync_quant_undo()
+
+    def _quant_forget_undo(self, slot_index: int | None = None) -> None:
+        """Drop the kept states of one image, or of all (the image is no longer the same)."""
+        self._quant_undo_stack = [
+            entry for entry in self._quant_undo_stack
+            if slot_index is not None and entry["slot"] != slot_index
+        ]
+        self._quant_gesture_slot = None
+        self._sync_quant_undo()
+
+    def _sync_quant_undo(self) -> None:
+        self.param_panel.set_undo_available(bool(self._quant_undo_stack))
+
+    def _quant_undo(self) -> bool:
+        """Put the boxes back as they were before the last change.  True when something was undone."""
+        if self._quant_dirty_slots:
+            # A box is still on its way: settle it first.
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        self._quant_gesture_slot = None
+        while self._quant_undo_stack:
+            entry = self._quant_undo_stack.pop()
+            slot_index = entry["slot"]
+            if self._slot_states[slot_index].get("path") != entry["path"]:
+                continue   # that image was closed
+            if self._quant_same_boxes(slot_index, entry["quant"]):
+                continue   # that step changed nothing
+            self._slot_states[slot_index]["quant"] = entry["quant"]
+            self._quant_show_slot(slot_index)
+            self._quant_measure_slot(slot_index, refresh=False)
+            # Roles and names as they were with those boxes.
+            self._quant_session.restore_choices(entry["path"], entry["choices"])
+            self._refresh_quant_results()
+            self._sync_quant_undo()
+            self._status_bar.showMessage(tr(
+                "Undone: the boxes of {name} are as they were before the last change.",
+                self._language, name=self._source_file_for(entry["path"]).name,
+            ), 6000)
+            return True
+        self._sync_quant_undo()
+        self._status_bar.showMessage(tr("Nothing to undo.", self._language), 4000)
+        return False
+
+    def _quantify_on_screen(self) -> bool:
+        return (
+            not self._home_mode_active
+            and not self._figure_workspace.isHidden()
+            and not self._layout_workspace_active()
+        )
+
+    # ── Detection ─────────────────────────────────────────────────────────────
+
+    def _quant_pixels(self, slot_index: int) -> np.ndarray | None:
+        """The image as shown (after rotation and flips), at native depth.
+
+        Kept until the image or its geometry changes: every edit of a box
+        looks at these pixels again.
+        """
+        canvas = self._image_panels[slot_index].canvas
+        raw = canvas.raw_pixels_for_estimation()
+        if raw is None:
+            return None
+        geometry = canvas.get_geometry_transform().sanitized()
+        key = (
+            self._slot_states[slot_index].get("path"), id(raw),
+            geometry.rotation, geometry.flip_x, geometry.flip_y,
+        )
+        cached = self._quant_pixel_cache.get(slot_index)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        pixels = _presentation_pixels(raw, geometry)
+        self._quant_pixel_cache[slot_index] = (key, pixels)
+        return pixels
+
+    @staticmethod
+    def _lane_frames(lanes: list[dict], row_base: int = 0) -> list[dict]:
+        """Detector lanes → canvas lane frames, boxes snapped to whole pixels."""
+        frames: list[dict] = []
+        for lane in lanes:
+            bands = []
+            rows = set()
+            for band in lane["bands"]:
+                row_index = row_base + int(band.get("row_index", 1))
+                rows.add(row_index)
+                bands.append({
+                    "band_rect": QRectF(*_snapped(QRectF(*band["band_rect"]))),
+                    "band_index": band.get("band_index", 1),
+                    "row_index": row_index,
+                })
+            frames.append({
+                "lane_index": lane["lane_index"],
+                "lane_rect": QRectF(*lane["lane_rect"]),
+                "row_index": next(iter(rows)) if len(rows) == 1 else None,
+                "bands": bands,
+            })
+        return frames
+
+    @staticmethod
+    def _renumber_rows(frames: list[dict]) -> list[dict]:
+        """Number the band rows 1..n: top of the image down, side-by-side groups left to right."""
+        spans: dict[int, QRectF] = {}
+        for frame in frames:
+            for band in frame["bands"]:
+                row = band.get("row_index")
+                if row is not None:
+                    rect = QRectF(band["band_rect"])
+                    spans[int(row)] = rect if int(row) not in spans else spans[int(row)].united(rect)
+
+        def side_by_side(a: QRectF, b: QRectF) -> bool:
+            shared = min(a.bottom(), b.bottom()) - max(a.top(), b.top())
+            if shared < 0.5 * min(a.height(), b.height()):
+                return False
+            return a.right() <= b.left() + 1e-6 or b.right() <= a.left() + 1e-6
+
+        lines: list[list[int]] = []
+        for row in sorted(spans, key=lambda r: spans[r].center().y()):
+            if lines and all(side_by_side(spans[other], spans[row]) for other in lines[-1]):
+                lines[-1].append(row)
+            else:
+                lines.append([row])
+        order = [row for line in lines for row in sorted(line, key=lambda r: spans[r].left())]
+        new_number = {row: position for position, row in enumerate(order, start=1)}
+        for frame in frames:
+            for band in frame["bands"]:
+                row = band.get("row_index")
+                if row is not None:
+                    band["row_index"] = new_number[int(row)]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = new_number.get(int(frame["row_index"]))
+        return frames
+
+    @staticmethod
+    def _close_row_numbers(frames: list[dict]) -> list[dict]:
+        """Number the band rows 1..n in the order they already have.
+
+        Rows boxed one after the other keep the order they were boxed in,
+        wherever they sit on the image; this only closes gaps in the numbers.
+        """
+        numbers = sorted({
+            int(band["row_index"])
+            for frame in frames for band in frame["bands"]
+            if band.get("row_index") is not None
+        })
+        new_number = {row: position for position, row in enumerate(numbers, start=1)}
+        for frame in frames:
+            for band in frame["bands"]:
+                if band.get("row_index") is not None:
+                    band["row_index"] = new_number[int(band["row_index"])]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = new_number.get(int(frame["row_index"]))
+        return frames
+
+    def _quant_detect_slot(self, slot_index: int, *, lane_count: int | None = None) -> bool:
+        """Find and box the band rows of a whole image.  True when boxes were placed."""
+        from core.blot_auto_detect import detect_blot
+
+        slot = self._slot_states[slot_index]
+        if not slot.get("path"):
+            return False
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return False
+        state = self._quant_state(slot_index)
+        include_adjacent = (
+            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
+        )
+        try:
+            result = detect_blot(pixels, lane_count, include_adjacent=include_adjacent)
+        except Exception:  # detection must never take the window down
+            log.exception("Whole-image band detection failed")
+            result = {"rows": [], "lane_count": 0, "light_on_dark": True, "adjacent_rows": [],
+                      "declined": None, "rows_left_out": 0}
+        state["detected"] = True
+        state["whole_image"] = True
+        state["regions"] = []
+        state["lanes_from"] = "set" if lane_count else "estimated"
+        state["light_on_dark"] = bool(result.get("light_on_dark", True))
+        state["adjacent"] = bool(result.get("adjacent_rows"))
+        frames: list[dict] = []
+        for row in result["rows"]:
+            frames.extend(self._lane_frames(row["lanes"]))
+        state["detections"] = self._renumber_rows(frames)
+        if result["rows"]:
+            state["lane_count"] = int(result["lane_count"])
+        elif lane_count:
+            state["lane_count"] = int(lane_count)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+        name = self._source_file_for(slot["path"]).name
+        if result["rows"] and result.get("rows_left_out"):
+            self._status_bar.showMessage(tr(
+                "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
+                "{left_out} more row(s) held no clear band and were left out: "
+                "drag a box round them if they are bands.",
+                self._language, name=name, rows=len(result["rows"]),
+                lanes=result["lane_count"], left_out=result["rows_left_out"],
+            ))
+        elif result["rows"]:
+            self._status_bar.showMessage(tr(
+                "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. "
+                "Wrong count? Change Lanes. Wrong place? Drag a box round the bands.",
+                self._language, name=name, rows=len(result["rows"]), lanes=result["lane_count"],
+            ))
+        elif result.get("declined") == "single_spot":
+            self._status_bar.showMessage(tr(
+                "{name}: only one spot was found, which may not be a band, so nothing was "
+                "boxed. Set Lanes, then drag a box round a row of bands.",
+                self._language, name=name,
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "{name}: no clear band row was found. Set Lanes, then drag a box round a row of bands.",
+                self._language, name=name,
+            ))
+        return bool(result["rows"])
+
+    def _quant_show_open_slots(self) -> None:
+        """Draw the boxes the open images already have.  Nothing is detected here."""
+        if not self._quantify_on_screen():
+            return
+        waiting = False
+        for slot_index in self._loaded_slot_indices():
+            canvas = self._image_panels[slot_index].canvas
+            if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+                continue
+            state = self._quant_state(slot_index)
+            self._quant_show_slot(slot_index)
+            waiting = waiting or not (state["detected"] or state["detections"])
+        self._sync_quant_controls()
+        if waiting:
+            self._status_bar.showMessage(tr(
+                "Select a blot and click Detect Band to box and measure its bands.",
+                self._language,
+            ))
+
+    def _quant_show_slot(self, slot_index: int) -> None:
+        """Draw one image's boxes and keep the mirrors of the active image current."""
+        state = self._quant_state(slot_index)
+        canvas = self._image_panels[slot_index].canvas
+        canvas.clear_region()
+        if state["detections"]:
+            canvas.set_auto_detect_overlays(
+                self._clone_auto_detections(state["detections"]), quiet_lanes=True
+            )
+            canvas.set_quant_auto_review(True)
+        else:
+            canvas.set_quant_auto_review(False)
+            canvas.clear_auto_overlays()
+        if slot_index == self._active_slot_index:
+            self._auto_detections = self._clone_auto_detections(state["detections"])
+            self._sync_quant_controls()
+
+    def _sync_quant_controls(self) -> None:
+        """Show the active image's lane count and adjacent-band choice."""
+        index = self._active_slot_index
+        if index is None or not self._slot_states[index].get("path"):
+            self.param_panel.set_adjacent_band_option(False)
+            return
+        state = self._quant_state(index)
+        if state["lane_count"]:
+            self.param_panel.set_lane_count_quietly(int(state["lane_count"]))
+        if self.param_panel.adjacent_band_option_available() != bool(state["adjacent"]):
+            self.param_panel.set_adjacent_band_option(bool(state["adjacent"]))
+
+    def _run_quant_auto_lane_detect(self) -> None:
+        """"Detect Band": find and box the bands of the selected image.
+
+        The first time the lane count is estimated, unless the user has set
+        Lanes for this image; after that the count shown is used.
+        """
+        if self._layout_workspace_active():
+            return
+        index = self._quant_require_active_slot()
+        if index is None:
+            return
+        state = self._quant_state(index)
+        self._quant_remember(index)
+        known = state["detected"] or state["lanes_chosen"] or bool(state["detections"])
+        self._quant_detect_slot(
+            index, lane_count=self.param_panel.get_lane_count() if known else None
+        )
+        self._quant_drop_empty_step(index)
+
+    def _quant_require_active_slot(self) -> int | None:
+        loaded = self._loaded_slot_indices()
+        if not loaded:
+            self._status_bar.showMessage(tr("Import an image first.", self._language), 4000)
+            return None
+        if self._active_slot_index is None:
+            if len(loaded) > 1:
+                self._status_bar.showMessage(
+                    tr("Click an image to select it first.", self._language), 4000
+                )
+                return None
+            self._set_active_slot(loaded[0])
+        return self._active_slot_index
+
+    def _clear_quant_boxes(self) -> None:
+        """"Clear boxes": remove every box of the active image."""
+        index = self._quant_require_active_slot()
+        if index is None:
+            return
+        state = self._quant_state(index)
+        had_boxes = bool(state["detections"])
+        if had_boxes:
+            self._quant_remember(index)
+        state["detections"] = []
+        state["regions"] = []
+        state["whole_image"] = False
+        state["adjacent"] = False
+        self._quant_show_slot(index)
+        self._quant_measure_slot(index)
+        if had_boxes:
+            self._status_bar.showMessage(tr(
+                "Boxes cleared. Undo ({key}) brings them back; or drag a box round a row of "
+                "bands to measure it.",
+                self._language, key=self._quant_undo_key(),
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "Boxes cleared. Drag a box round a row of bands to measure it.", self._language,
+            ))
+
+    def _on_quant_lane_count_changed(self) -> None:
+        """Another lane count for the active image: place the boxes again."""
+        index = self._active_slot_index
+        if index is None:
+            # With one image open there is no doubt which one is meant.
+            loaded = self._loaded_slot_indices()
+            index = loaded[0] if len(loaded) == 1 else None
+        if index is None or not self._slot_states[index].get("path"):
+            return
+        state = self._quant_state(index)
+        lane_count = self.param_panel.get_lane_count()
+        if not state["detected"] and not state["detections"]:
+            # Nothing was asked for yet: remember the count for Detect Band.
+            state["lane_count"] = lane_count
+            state["lanes_chosen"] = True
+            return
+        self._quant_remember(index)
+        if state["whole_image"] or not state["regions"]:
+            self._quant_detect_slot(index, lane_count=lane_count)
+            self._quant_drop_empty_step(index)
+            return
+        state["lane_count"] = lane_count
+        state["lanes_from"] = "set"
+        regions = [QRectF(region) for region in state["regions"]]
+        state["detections"] = []
+        state["regions"] = []
+        for region in regions:
+            self._quant_detect_region(index, region, announce=False)
+        self._quant_show_slot(index)
+        self._quant_measure_slot(index)
+
+    def _on_quant_region_drawn(self, slot_index: int, roi: QRectF) -> None:
+        """The user dragged a box round some bands: detect the lanes inside it."""
+        if not self._slot_states[slot_index].get("path"):
+            return
+        self._quant_remember(slot_index)
+        state = self._quant_state(slot_index)
+        state["lane_count"] = self.param_panel.get_lane_count()
+        state["lanes_from"] = "set"
+        self._quant_detect_region(slot_index, roi, announce=True)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+
+    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+        from core.lane_auto_detect import detect_lanes_in_roi
+
+        state = self._quant_state(slot_index)
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return
+        lane_count = int(state["lane_count"] or self.param_panel.get_lane_count())
+        include_adjacent = (
+            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
+        )
+        result: dict = {"lanes": [], "rows": [], "adjacent_rows": []}
+        try:
+            result = detect_lanes_in_roi(
+                pixels,
+                (roi.x(), roi.y(), roi.width(), roi.height()),
+                lane_count,
+                include_adjacent=include_adjacent,
+            )
+        except Exception:  # detection must never take the window down
+            log.exception("Band detection inside the drawn box failed")
+        lanes = result.get("lanes") or []
+        found = sum(len(lane["bands"]) for lane in lanes)
+        if not found:
+            # Nothing recognised: still give boxes to work with, by splitting
+            # the drawn box evenly into the requested lanes.
+            lanes = self._equal_split_lanes(roi, lane_count)
+        else:
+            state["light_on_dark"] = bool(result.get("light_on_dark", state["light_on_dark"]))
+        # A band row the new region reaches into is replaced as a whole, so no
+        # half row is left behind; rows it does not touch stay as they are.
+        touched = {
+            band.get("row_index")
+            for frame in state["detections"]
+            for band in frame["bands"]
+            if roi.contains(band["band_rect"].center())
+        }
+        kept: list[dict] = []
+        for frame in state["detections"]:
+            frame["bands"] = [
+                band for band in frame["bands"]
+                if band.get("row_index") not in touched
+                and not roi.contains(band["band_rect"].center())
+            ]
+            if frame["bands"]:
+                kept.append(frame)
+        # The new region takes the place of the first one it covers, so that
+        # placing the boxes again (another lane count) keeps the same order.
+        regions: list[QRectF] = []
+        placed = False
+        for region in state["regions"]:
+            if not roi.intersects(region):
+                regions.append(region)
+            elif not placed:
+                regions.append(QRectF(roi))
+                placed = True
+        state["regions"] = regions if placed else regions + [QRectF(roi)]
+        # Rows are numbered in the order they were boxed, not by where they sit
+        # on the image: the rows that stay keep their numbers, a row boxed again
+        # keeps its own, and a new row comes after the others.
+        new_frames = self._lane_frames(lanes, row_base=0)
+        new_rows = sorted({
+            int(band["row_index"]) for frame in new_frames for band in frame["bands"]
+        })
+        used = [
+            int(band["row_index"]) for frame in kept for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        free = sorted(int(row) for row in touched if row is not None)
+        after = max(used + free, default=0)
+        number_for: dict[int, int] = {}
+        for position, row in enumerate(new_rows):
+            number_for[row] = free[position] if position < len(free) else after + 1 + position
+        for frame in new_frames:
+            for band in frame["bands"]:
+                band["row_index"] = number_for[int(band["row_index"])]
+            if frame.get("row_index") is not None:
+                frame["row_index"] = number_for[int(frame["row_index"])]
+        state["detections"] = self._close_row_numbers(kept + new_frames)
+        state["whole_image"] = False
+        state["adjacent"] = bool(result.get("adjacent_rows"))
+        if not announce:
+            return
+        if not found:
+            self._status_bar.showMessage(tr(
+                "No bands were recognised, so the box was split into {count} equal lanes. "
+                "Drag the boxes onto the bands.",
+                self._language, count=lane_count,
+            ))
+        elif state["adjacent"] and result.get("include_adjacent"):
+            self._status_bar.showMessage(tr(
+                "A faint band next to the main band is INCLUDED in the boxes. "
+                "Untick “Include adjacent band” to measure the main band only.",
+                self._language,
+            ))
+        elif state["adjacent"]:
+            self._status_bar.showMessage(tr(
+                "A faint band sits right next to the main band: boxes cover the MAIN band only. "
+                "Tick “Include adjacent band” to measure both together.",
+                self._language,
+            ))
+        else:
+            self._status_bar.showMessage(tr(
+                "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
+                self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
+            ))
+
+    @staticmethod
+    def _equal_split_lanes(roi: QRectF, lane_count: int) -> list[dict]:
+        """One box per lane: the drawn box divided evenly, at its full height."""
+        count = max(1, int(lane_count))
+        width = roi.width() / count
+        return [
+            {
+                "lane_index": index + 1,
+                "lane_rect": (roi.x() + index * width, roi.y(), width, roi.height()),
+                "bands": [
+                    {
+                        "band_rect": (roi.x() + index * width, roi.y(), width, roi.height()),
+                        "band_index": 1,
+                        "row_index": 1,
+                    }
+                ],
+            }
+            for index in range(count)
+        ]
+
+    def _on_quant_boxes_edited(self, slot_index: int, detections: list[dict]) -> None:
+        """Boxes were moved / resized / added / deleted on the image."""
+        self._quant_remember(slot_index, gesture=True)
+        state = self._quant_state(slot_index)
+        state["detections"] = self._clone_auto_detections(detections)
+        state["whole_image"] = False
+        canvas = self._image_panels[slot_index].canvas
+        canvas.refresh_auto_band_labels()
+        if slot_index == self._active_slot_index:
+            self._auto_detections = self._clone_auto_detections(detections)
+        # Dragging fires many changes; measure once the box comes to rest.
+        self._quant_dirty_slots.add(slot_index)
+        self._quant_measure_timer.start()
+
+    # ── Measurement ───────────────────────────────────────────────────────────
+
+    def _quant_band_rois(self, slot_index: int) -> list[dict]:
+        """Band boxes of one image in "#N" order, ready to measure."""
+        from core.measure import background_profile, robustness_boxes
+
+        canvas = self._image_panels[slot_index].canvas
+        size = canvas.image_scene_size()
+        if size is None:
+            return []
+        light_on_dark = bool(self._quant_state(slot_index)["light_on_dark"])
+        rows = canvas.ordered_auto_band_rows()
+        boxes = [_snapped(rect) for row in rows for rect, _lane in row]
+        rois: list[dict] = []
+        image_size = (size.width(), size.height())
+
+        def strips(rect: tuple, others: list) -> list[dict]:
+            # Already mapped to raw-image space for the measurement.
+            return [
+                {
+                    "roi": canvas.map_canvas_roi_to_raw(QRectF(*entry["rect"])),
+                    "offset": entry["offset"],
+                    "near": entry["near"],
+                }
+                for entry in background_profile(rect, others, image_size)
+            ]
+
+        for row_number, row in enumerate(rows, start=1):
+            for _rect, lane in row:
+                position = len(rois)
+                box = boxes[position]
+                others = boxes[:position] + boxes[position + 1:]
+                rois.append({
+                    "x": box[0], "y": box[1], "width": box[2], "height": box[3],
+                    "lane": lane,
+                    "band": row_number,
+                    # Same "#N" as the label drawn above the box on the image.
+                    "band_label": f"#{position + 1}",
+                    # Local background: the thin strips right above / below the
+                    # box and the ones beyond them (which tell a sloped membrane
+                    # from signal beside the box), already mapped to raw-image
+                    # space for the measurement.
+                    "background_profile": strips(box, others),
+                    # The same box a little moved, larger and smaller: how far
+                    # its net volume depends on where exactly it was drawn.
+                    "robustness": [
+                        canvas.map_canvas_roi_to_raw({
+                            "x": near[0], "y": near[1], "width": near[2], "height": near[3],
+                            "background_profile": strips(near, others),
+                        })
+                        for near in robustness_boxes(box, image_size)
+                    ],
+                    "light_on_dark": light_on_dark,
+                })
+        return rois
+
+    def _quant_bands_seen(self, slot_index: int, band_rois: list[dict]) -> list[bool]:
+        """For each box, whether a band stands out of the background inside it."""
+        from core import band_clarity
+
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None or not band_rois:
+            return [True] * len(band_rois)
+        try:
+            # The noise of an image does not change with its boxes: work it out once.
+            cached = self._quant_noise_cache.get(slot_index)
+            if cached is None or cached[0] is not pixels:
+                cached = (pixels, band_clarity.pixel_noise(pixels))
+                self._quant_noise_cache[slot_index] = cached
+            return band_clarity.boxes_seen(
+                pixels,
+                [(roi["x"], roi["y"], roi["width"], roi["height"]) for roi in band_rois],
+                light_on_dark=bool(self._quant_state(slot_index)["light_on_dark"]),
+                noise=cached[1],
+            )
+        except Exception:  # a check must never stop the measurement
+            log.exception("Checking the boxes for bands failed")
+            return [True] * len(band_rois)
+
+    def _quant_measure_dirty_slots(self) -> None:
+        for slot_index in sorted(self._quant_dirty_slots):
+            self._quant_measure_slot(slot_index, refresh=False)
+        self._quant_dirty_slots.clear()
+        self._refresh_quant_results()
+        if QApplication.mouseButtons() == Qt.MouseButton.NoButton:
+            # The box was let go: the next change is a step of its own for Undo.
+            self._quant_gesture_slot = None
+
+    def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
+        """Measure every box of one image and hand the rows to the session."""
+        from core.measure import measure_all_lanes_in_array
+
+        slot = self._slot_states[slot_index]
+        path = slot.get("path")
+        if not path:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        raw = canvas.raw_pixels_for_estimation()
+        rows: list[list[dict]] = []
+        if raw is not None and self._quant_state(slot_index)["detections"]:
+            band_rois = self._quant_band_rois(slot_index)
+            try:
+                results = measure_all_lanes_in_array(
+                    raw, canvas.map_canvas_rois_to_raw(band_rois)
+                )
+            except Exception:
+                log.exception("Band measurement failed")
+                results = []
+            seen = self._quant_bands_seen(slot_index, band_rois)
+            canvas.set_auto_bands_seen(seen)
+            by_row: dict[int, list[dict]] = {}
+            for roi, measured, band_seen in zip(band_rois, results, seen):
+                measured.update(
+                    box_x=roi["x"], box_y=roi["y"],
+                    box_width=roi["width"], box_height=roi["height"],
+                    band_seen=band_seen,
+                )
+                by_row.setdefault(int(roi["band"]), []).append(measured)
+            rows = [by_row[key] for key in sorted(by_row)]
+        self._quant_session.set_image_rows(
+            path,
+            self._image_panels[slot_index].filename_label.text() or Path(path).name,
+            rows,
+            order=slot_index,
+        )
+        if refresh:
+            self._refresh_quant_results()
+
+    def _refresh_quant_results(self) -> None:
+        """Band rows list, data table and chart follow the session."""
+        session = self._quant_session
+        self.results_panel.show_session(session)
+        table = self._embedded_column_table
+        if table is not None and table.auto_fill_enabled():
+            targets = session.proteins(ROLE_TARGET)
+            shown = table.set_proteins([(protein.id, protein.name) for protein in targets])
+            # With one target protein the table also lists loading rows that
+            # nothing is divided by yet, as it always did.
+            key = shown if len(targets) > 1 else None
+            table.set_measured_rows(session.table(key), session.describe(key))
+
+    def _quant_export_sheets(self) -> dict:
+        """Extra sheets of the exported workbook: every box, and how it was measured."""
+        import datetime
+
+        import pandas as pd
+
+        from config.settings import APP_NAME, VERSION
+        from core import provenance
+        from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
+        from core.quant_session import BACKGROUND_METHOD, METRIC_NET
+
+        from core.normalization import error_label
+
+        session = self._quant_session
+        table = self._embedded_column_table
+        used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
+        method = [
+            ("Software", f"{APP_NAME} {provenance.version_text(VERSION)}"),
+            ("Libraries", ", ".join(
+                f"{name} {version}" for name, version in provenance.library_versions().items()
+            )),
+            ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
+            ("Value in the table and chart", used),
+            ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
+            ("Background (per px)", BACKGROUND_METHOD),
+            ("Net volume (Net IntDen)", "Raw volume minus background per pixel × box area"),
+            ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
+                      if session.metric == METRIC_NET else
+                      "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
+            *[
+                (f"Ratio: {protein.name}",
+                 f"÷ {session.describe(protein.id)['reference_name']}"
+                 if session.describe(protein.id)["reference"] else "not divided")
+                for protein in session.proteins(ROLE_TARGET) if protein.name
+            ],
+            ("Chart", "Ratio ÷ mean ratio of the baseline group; bars show the mean, error bars the "
+                      + error_label(table.error_kind() if table is not None else "sd")
+                      + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
+            ("Pixel data", "Measured on the unmodified image file; display contrast, "
+                           "rotation and flips do not change the pixel values"),
+            ("Background from", "both strips: the two agree; slope between the strips: the "
+                                "membrane gets brighter across the box and the level at the middle "
+                                "of the box is used; cleaner strip: the other strip touches other "
+                                "signal; one strip: the other side is at the image border or "
+                                "another box"),
+            ("Box cuts band", "yes: the band reaches past the top and bottom of its box, so the "
+                              "background strips lie on the band and the net volume is too low"),
+            ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
+                                      f"moved by {ROBUST_SHIFT_PX} px left, right, up and down and "
+                                      f"with every side {ROBUST_GROW_PX} px further out or in "
+                                      f"(26 boxes beside the drawn one, each with its own "
+                                      f"background strips)"),
+            ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
+                                      "far the number depends on where exactly the box was drawn"),
+            ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
+                                 "holds no band or measures zero or less"),
+            ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "
+                                 "box (the largest value for bright bands, 0 for dark bands on a "
+                                 "light ground); a band with saturated pixels is under-estimated"),
+            ("Band seen", "no: the strongest third of the box's lines stands less than 2 pixel-noise "
+                          "levels above the background strips, and the box is either within the "
+                          "noise of a box of its size or under a quarter of the strongest band "
+                          "of its image, so it holds no visible band"),
+            ("Box coordinates", "x, y, width, height in pixels of the image as shown "
+                                "(after any rotation or flip)"),
+        ]
+        return {
+            "Band measurements": pd.DataFrame(session.records()),
+            "Method": pd.DataFrame(method, columns=["Item", "Value"]),
+        }
+
+    def _on_quant_role_changed(self, image_key: str, row_number: int, role: str) -> None:
+        self._quant_session.set_role(image_key, row_number, role)
+        self._refresh_quant_results()
+
+    def _on_quant_row_name_changed(self, image_key: str, row_number: int, name: str) -> None:
+        """A protein name was typed on a band row: table, chart and figure follow."""
+        self._quant_session.set_name(image_key, row_number, name)
+        self._refresh_quant_results()
+
+    def _on_quant_reference_changed(self, target: str, reference: str) -> None:
+        """Another "Divide by" was picked for a target protein."""
+        self._quant_session.set_reference(target, reference)
+        self._refresh_quant_results()
+
+    def _on_quant_row_delete_requested(self, image_key: str, row_number: int) -> None:
+        """The cross in front of a band row: remove the row and its boxes."""
+        slot_index = next(
+            (index for index in self._loaded_slot_indices()
+             if self._slot_states[index].get("path") == image_key),
+            None,
+        )
+        if slot_index is None:
+            # The image is gone; only the session still lists the row.
+            if self._quant_session.remove_row(image_key, row_number):
+                self._refresh_quant_results()
+            return
+        canvas = self._image_panels[slot_index].canvas
+        rows = canvas.ordered_auto_band_rows()
+        if not 1 <= row_number <= len(rows):
+            return
+        doomed = [rect for rect, _lane in rows[row_number - 1]]
+
+        def is_doomed(rect: QRectF) -> bool:
+            return any(
+                abs(rect.x() - other.x()) < 0.5 and abs(rect.y() - other.y()) < 0.5
+                and abs(rect.width() - other.width()) < 0.5
+                and abs(rect.height() - other.height()) < 0.5
+                for other in doomed
+            )
+
+        self._quant_remember(slot_index)
+        state = self._quant_state(slot_index)
+        kept: list[dict] = []
+        for frame in state["detections"]:
+            before = len(frame["bands"])
+            frame["bands"] = [band for band in frame["bands"] if not is_doomed(band["band_rect"])]
+            # A lane frame goes with its last box, so no empty outline stays behind.
+            if frame["bands"] or not before:
+                kept.append(frame)
+        # Changing Lanes must not bring the row back from the region it was drawn in.
+        state["regions"] = [
+            region for region in state["regions"]
+            if not any(region.contains(rect.center()) for rect in doomed)
+        ]
+        state["detections"] = self._close_row_numbers(kept)
+        state["whole_image"] = False
+        # Roles and names of the rows after it move up with them.
+        self._quant_session.remove_row(image_key, row_number)
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index)
+        self._status_bar.showMessage(tr(
+            "Band row {row} deleted. Undo ({key}) brings it back.",
+            self._language, row=row_number, key=self._quant_undo_key(),
+        ), 6000)
+
+    @staticmethod
+    def _quant_undo_key() -> str:
+        """The Undo key as this computer writes it ("Ctrl+Z", "⌘Z")."""
+        keys = QKeySequence.keyBindings(QKeySequence.StandardKey.Undo)
+        sequence = keys[0] if keys else QKeySequence("Ctrl+Z")
+        return sequence.toString(QKeySequence.SequenceFormat.NativeText)
+
+    def _on_quant_metric_changed(self, metric: str) -> None:
+        self._quant_session.metric = metric
+        self._refresh_quant_results()
+
+    # ── Figure Layout: Auto-Fit detection ─────────────────────────────────────
+
+    def _layout_auto_fit_detections(
+        self, search_roi, expected_lane_count: int | None
+    ) -> tuple[list[dict], dict] | None:
+        """Bands inside a drawn region for Figure Layout Auto-Fit, or None.
+
+        Uses the same detector as Quantify, so figure crops get the same lane
+        and band placement as the measured boxes.
+        """
+        from core.lane_auto_detect import detect_lanes_in_roi
+
+        if not expected_lane_count or not isinstance(search_roi, QRectF):
+            return None
+        raw = self.canvas.current_analysis_pixels()
+        if raw is None:
+            return None
+        try:
+            pixels = _presentation_pixels(raw, self.canvas.get_geometry_transform())
+            result = detect_lanes_in_roi(
+                pixels,
+                (search_roi.x(), search_roi.y(), search_roi.width(), search_roi.height()),
+                int(expected_lane_count),
+            )
+        except Exception:
+            log.exception("Figure Layout Auto-Fit detection failed")
+            return None
+        detections = [
+            {
+                "lane_index": lane["lane_index"],
+                "lane_rect": QRectF(*lane["lane_rect"]),
+                "bands": [
+                    {
+                        "band_rect": QRectF(*band["band_rect"]),
+                        # The figure crop is built from the band itself plus the
+                        # Auto-Fit margins, not from the roomier measuring box.
+                        "signal_rect": QRectF(*band["signal_rect"]),
+                        "band_index": band["band_index"],
+                        "row_index": band["row_index"],
+                    }
+                    for band in lane["bands"]
+                ],
+            }
+            for lane in result["lanes"]
+        ]
+        if not detections or not any(lane["bands"] for lane in detections):
+            return None
+        metadata = {
+            "failure_stage": None,
+            "message": result.get("message", ""),
+            "mode": "lane_fit",
+            "retained_lanes": len(detections),
+            "retained_bands": sum(len(lane["bands"]) for lane in detections),
+            "detected_polarity": "light_on_dark" if result.get("light_on_dark", True) else "dark_on_light",
+        }
+        return detections, metadata

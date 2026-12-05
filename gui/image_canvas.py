@@ -8,16 +8,15 @@ import numpy as np
 from PIL import Image
 from PySide6.QtCore import (
     Qt, QCoreApplication, QEvent, QObject, QThread, Signal, Slot,
-    QRectF, QPointF, QSizeF, QPoint, QTimer,
+    QRectF, QPointF, QSizeF, QPoint,
 )
 from PySide6.QtGui import (
     QPixmap, QPen, QBrush, QColor, QPainter, QWheelEvent, QImage,
-    QMouseEvent, QKeyEvent, QPainterPath, QTransform,
+    QMouseEvent, QKeyEvent, QTransform,
 )
 from PySide6.QtWidgets import (
     QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
     QGraphicsRectItem, QGraphicsItem, QGraphicsLineItem, QGraphicsSimpleTextItem,
-    QGraphicsPathItem,
 )
 
 from gui import theming
@@ -26,7 +25,6 @@ from config.settings import (
     COLOR_ACCENT_LIGHT,
     COLOR_ACCENT_TEXT,
     COLOR_BAND_ROI,
-    COLOR_BG,
 )
 from core.image_transform import (
     GeometryTransform,
@@ -45,14 +43,7 @@ from core.image_transform import (
 SATURATED_HIGHLIGHT_RGB = (255, 0, 0)
 MAX_SATURATED_HIGHLIGHT_FRACTION = 0.25
 
-# Morandi sage-green palette — muted, distinct but harmonious across 16 lanes
-_LANE_COLORS = [
-    COLOR_ACCENT, "#7AAEC8", "#A0B4C8", "#94B8A4", COLOR_BAND_ROI,
-    "#7AB4A8", "#A0A8C4", "#8AB8B0", "#94A4C0", "#7ABCA8",
-    "#A4B0C8", "#88B8A8", "#9AACC4", "#80B4AC", "#A8ACC0", "#8CB0B8",
-]
 _MAX_DESKEW_ANGLE_DEG = 45.0
-_LANE_ROI_CANCEL_TOLERANCE_PX = 4
 _MAX_PREVIEW_EDGE_PX = 4096
 
 
@@ -284,6 +275,16 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._start_scene_rect = QRectF()
         self._start_pos = QPointF()
         self._hover_cursor_shape: Qt.CursorShape | None = None
+        self._band_seen = True
+
+    def set_band_seen(self, seen: bool) -> None:
+        """False draws the box dashed: no band stands out of the background in it."""
+        if self._band_seen != bool(seen):
+            self._band_seen = bool(seen)
+            self.update()
+
+    def band_seen(self) -> bool:
+        return self._band_seen
 
     def set_editing_enabled(self, enabled: bool) -> None:
         self._editing_enabled = enabled
@@ -449,11 +450,15 @@ class EditableBandRectItem(QGraphicsRectItem):
         # Cosmetic pen: a constant thin outline on screen, so the frame does
         # not hide the band edges on small (low-resolution) blots.
         selected = self._editing_enabled and self.isSelected()
-        pen = QPen(QColor("#D9773C" if selected else "#E8A87C"), 2.0 if selected else 1.5, Qt.PenStyle.SolidLine)
+        # A box in which no band is seen is drawn dashed and left unfilled.
+        style = Qt.PenStyle.SolidLine if self._band_seen else Qt.PenStyle.DashLine
+        pen = QPen(QColor("#D9773C" if selected else "#E8A87C"), 2.0 if selected else 1.5, style)
         pen.setCosmetic(True)
         pen.setJoinStyle(Qt.PenJoinStyle.MiterJoin)
         painter.setPen(pen)
-        painter.setBrush(QBrush(QColor(232, 168, 124, 30)))
+        painter.setBrush(
+            QBrush(QColor(232, 168, 124, 30)) if self._band_seen else Qt.BrushStyle.NoBrush
+        )
         painter.drawRect(rect)
 
         center_pen = QPen(QColor(140, 79, 33, 160), 1, Qt.PenStyle.SolidLine)
@@ -500,24 +505,17 @@ _ROTATION_SUPERSAMPLE = 3
 
 class ImageCanvas(QGraphicsView):
     """
-    Displays a WB image with zoom/pan and dual ROI drawing.
+    Displays a WB image with zoom/pan, a drawn region and editable band boxes.
 
-    Workflow:
-    - First ROI: large horizontal ROI across all lanes (lane ROI)
-    - Second ROI: small vertical band ROI for target band window (band ROI)
-
-    Left-click + drag  → draw / replace ROI (primary first, secondary after).
+    Left-click + drag  → draw a region; the main window finds the bands in it.
+    Drag a band box    → move it; drag an edge to resize it.
     Space + drag       → pan the view.
     Scroll wheel       → zoom (anchored at cursor).
     """
 
-    roi_changed = Signal(QRectF)         # main lane ROI
-    band_roi_changed = Signal(QRectF)    # band measurement ROI
+    roi_changed = Signal(QRectF)         # a region was drawn
     auto_rois_changed = Signal(list)     # edited auto detections
-    rotation_angle_changed = Signal(float)
-    rotation_mode_changed = Signal(bool)
     panel_interacted = Signal()          # click/wheel/pan interaction for panel activation
-    roi_cleared = Signal()               # emitted when a manual ROI selection is cleared in-canvas
     image_preview_ready = Signal(str)
     image_load_finished = Signal(str)
     image_load_failed = Signal(str, str)
@@ -546,21 +544,16 @@ class ImageCanvas(QGraphicsView):
         # A view option, like Image Lab's: it survives loading another image.
         self._highlight_saturated = True
         self._roi_item: QGraphicsRectItem | None = None
-        self._band_roi_item: QGraphicsRectItem | None = None
         self._lane_items: list[QGraphicsItem] = []
         self._auto_band_items: list[EditableBandRectItem] = []
         self._auto_band_labels: list[QGraphicsItem] = []
-        self._manual_band_labels: list[QGraphicsItem] = []
         self._auto_lane_frames: list[dict] = []
         self._final_crop_item: QGraphicsRectItem | None = None
-        self._interaction_mode = "manual"
         self._auto_edit_enabled = False
-        self._auto_edit_tool = "move"
-        # Densitometry auto-lane review: boxes are editable and a drag on
-        # empty space inside the lane ROI adds a new box.
+        # Quantify review: boxes are editable, a small drag adds one box and
+        # a large drag asks for the bands inside it to be detected.
         self._quant_auto_review = False
-        self._drawing_new_auto_band = False
-        self._new_auto_band_preview: QGraphicsRectItem | None = None
+        self._same_size_rows = True
         self._auto_bg_strip_items: list[QGraphicsRectItem] = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
@@ -575,26 +568,15 @@ class ImageCanvas(QGraphicsView):
 
         # ROI drawing state
         self._drawing = False
-        self._drawing_band_roi = False  # Locked at mousePressEvent
         self._draw_start = QPointF()
         self._right_panning = False
         self._pan_last_pos = QPoint()
         self._fixed_roi_enabled = False
         self._fixed_roi_size: QSizeF | None = None
         self._fixed_roi_viewport_size: QSizeF | None = None
-        self._fixed_band_roi_relative: QRectF | None = None
         self._moving_fixed_roi = False
         self._fixed_roi_move_offset = QPointF()
-        self._wb_plot_roi_only = False
-        self._tutorial_hint_item: QGraphicsRectItem | None = None
-        self._tutorial_cursor_item: QGraphicsPathItem | None = None
-        self._tutorial_hint_rect: QRectF | None = None
-        self._tutorial_cursor_progress = 0.0
-        self._tutorial_cursor_timer = QTimer(self)
-        self._tutorial_cursor_timer.setInterval(32)
-        self._tutorial_cursor_timer.timeout.connect(
-            self._advance_tutorial_roi_cursor
-        )
+        self._crop_box_only = False
 
         # High-quality rendering for both shapes and pixmaps
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -620,7 +602,6 @@ class ImageCanvas(QGraphicsView):
         return ImageTransformParams(inverted=True)
 
     def _reset_image_state(self) -> None:
-        self.clear_tutorial_roi_hint()
         self._scene.clear()
         self._pixmap_item = None
         self._pixmap_original_size = None
@@ -635,16 +616,12 @@ class ImageCanvas(QGraphicsView):
         self._image_transform_params = self._image_default_transform_params
         self._display_stats_cache = None
         self._roi_item = None
-        self._band_roi_item = None
         self._lane_items.clear()
         self._auto_band_items.clear()
         self._auto_band_labels.clear()
-        self._manual_band_labels.clear()
         self._auto_lane_frames.clear()
         self._final_crop_item = None
         self._quant_auto_review = False
-        self._drawing_new_auto_band = False
-        self._new_auto_band_preview = None
         self._auto_bg_strip_items = []
         self._auto_edit_enabled = False
         self._rotation_mode = False
@@ -659,7 +636,6 @@ class ImageCanvas(QGraphicsView):
         self._fixed_roi_enabled = False
         self._fixed_roi_size = None
         self._fixed_roi_viewport_size = None
-        self._fixed_band_roi_relative = None
         self._moving_fixed_roi = False
 
     def _show_loading_state(self, message: str) -> None:
@@ -1184,12 +1160,6 @@ class ImageCanvas(QGraphicsView):
         # coordinates at full presentation resolution. Return the ROI as-is.
         return scene_rect
 
-    def get_band_roi(self) -> QRectF | None:
-        """Return current band ROI in image/scene coordinates, or None."""
-        if self._band_roi_item is None:
-            return None
-        return self._band_roi_item.rect()
-
     def image_scene_size(self) -> QSizeF | None:
         """Return the loaded image size in scene/image coordinates."""
         if self._pixmap_item is None:
@@ -1197,113 +1167,18 @@ class ImageCanvas(QGraphicsView):
         rect = self._pixmap_item.sceneBoundingRect()
         return QSizeF(rect.width(), rect.height())
 
-    def show_tutorial_roi_hint(self, rect: QRectF) -> None:
-        """Show a visual-only suggested ROI and a looping drag gesture."""
-        self.clear_tutorial_roi_hint()
-        if self._pixmap_item is None:
-            return
-        image_rect = self._pixmap_item.sceneBoundingRect()
-        hint = QRectF(rect).intersected(image_rect)
-        if hint.width() <= 4 or hint.height() <= 4:
-            return
-
-        hint_pen = QPen(QColor(222, 139, 0, 235), 3.0, Qt.PenStyle.DashLine)
-        hint_pen.setDashPattern([6.0, 4.0])
-        hint_pen.setCosmetic(True)
-        self._tutorial_hint_item = self._scene.addRect(
-            QRectF(hint.topLeft(), QSizeF(1.0, 1.0)),
-            hint_pen,
-            QBrush(QColor(255, 188, 45, 48)),
-        )
-        self._tutorial_hint_item.setZValue(1000)
-        self._tutorial_hint_item.setAcceptedMouseButtons(
-            Qt.MouseButton.NoButton
-        )
-
-        cursor_path = QPainterPath()
-        cursor_path.moveTo(0.0, 0.0)
-        cursor_path.lineTo(0.0, 25.0)
-        cursor_path.lineTo(6.5, 18.5)
-        cursor_path.lineTo(12.5, 31.0)
-        cursor_path.lineTo(17.5, 28.5)
-        cursor_path.lineTo(11.5, 16.5)
-        cursor_path.lineTo(21.0, 16.5)
-        cursor_path.closeSubpath()
-        self._tutorial_cursor_item = self._scene.addPath(
-            cursor_path,
-            QPen(QColor("#8A5600"), 2.0),
-            QBrush(QColor(255, 250, 235, 245)),
-        )
-        self._tutorial_cursor_item.setZValue(1002)
-        self._tutorial_cursor_item.setFlag(
-            QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations,
-            True,
-        )
-        self._tutorial_cursor_item.setAcceptedMouseButtons(
-            Qt.MouseButton.NoButton
-        )
-        self._tutorial_hint_rect = hint
-        self._tutorial_cursor_progress = 0.0
-        self._tutorial_cursor_timer.start()
-        self._advance_tutorial_roi_cursor()
-
-    def clear_tutorial_roi_hint(self) -> None:
-        self._tutorial_cursor_timer.stop()
-        for item in (
-            self._tutorial_hint_item,
-            self._tutorial_cursor_item,
-        ):
-            if item is not None and item.scene() is self._scene:
-                self._scene.removeItem(item)
-        self._tutorial_hint_item = None
-        self._tutorial_cursor_item = None
-        self._tutorial_hint_rect = None
-        self._tutorial_cursor_progress = 0.0
-
-    def _advance_tutorial_roi_cursor(self) -> None:
-        rect = self._tutorial_hint_rect
-        hint_item = self._tutorial_hint_item
-        cursor = self._tutorial_cursor_item
-        if rect is None or hint_item is None or cursor is None:
-            self._tutorial_cursor_timer.stop()
-            return
-        # Reproduce the real interaction: the ROI itself grows with the mouse.
-        # No cursor trail is drawn because the actual canvas does not show one.
-        self._tutorial_cursor_progress = (
-            self._tutorial_cursor_progress + 0.018
-        ) % 1.42
-        cycle = self._tutorial_cursor_progress
-        moving = cycle <= 1.0
-        cursor.setVisible(moving)
-        if not moving:
-            hint_item.setRect(rect)
-            return
-        eased = cycle * cycle * (3.0 - 2.0 * cycle)
-        start = rect.topLeft()
-        end = rect.bottomRight()
-        point = QPointF(
-            start.x() + (end.x() - start.x()) * eased,
-            start.y() + (end.y() - start.y()) * eased,
-        )
-        cursor.setPos(point)
-        hint_item.setRect(QRectF(start, point).normalized())
-
     def set_fixed_roi_mode(self, enabled: bool) -> bool:
-        """Enable fixed-size main ROI placement for WB Plot cropping.
+        """Keep one box size for every crop (Figure Layout "same-size crops").
 
-        If a main ROI already exists its width/height become the locked size.
-        Otherwise the next drawn ROI establishes the locked size.
+        If a box already exists its width/height become the locked size.
+        Otherwise the next drawn box establishes the locked size.
         """
         self._fixed_roi_enabled = enabled
         self._moving_fixed_roi = False
-        self._fixed_band_roi_relative = None
         if enabled and self._roi_item is not None:
             rect = self._roi_item.rect()
             if rect.width() > 5 and rect.height() > 5:
                 self._fixed_roi_size = QSizeF(rect.width(), rect.height())
-                if self._band_roi_item is not None:
-                    self._scene.removeItem(self._band_roi_item)
-                    self._band_roi_item = None
                 return True
         if not enabled:
             self._fixed_roi_size = None
@@ -1315,7 +1190,6 @@ class ImageCanvas(QGraphicsView):
         self._moving_fixed_roi = False
         self._fixed_roi_size = None
         self._fixed_roi_viewport_size = None
-        self._fixed_band_roi_relative = None
         if clear_current_roi:
             self.clear_roi()
 
@@ -1334,91 +1208,30 @@ class ImageCanvas(QGraphicsView):
             return
         self._fixed_roi_viewport_size = QSizeF(size)
         self._fixed_roi_size = self._scene_size_for_viewport_size(size)
-        self._fixed_band_roi_relative = None
         self._fixed_roi_enabled = enabled
         self._moving_fixed_roi = False
 
-    def set_fixed_roi_profile(
-        self,
-        lane_size: QSizeF,
-        *,
-        band_relative: QRectF | None = None,
-        enabled: bool = True,
-    ) -> None:
-        if lane_size.width() <= 0 or lane_size.height() <= 0:
-            return
-        self._fixed_roi_size = QSizeF(lane_size)
-        self._fixed_roi_viewport_size = None
-        self._fixed_band_roi_relative = QRectF(band_relative) if band_relative is not None else None
-        self._fixed_roi_enabled = enabled
-        self._moving_fixed_roi = False
-
-    def finish_fixed_lane_roi_placement(self) -> bool:
-        """Exit fixed-lane placement while keeping the placed lane ROI."""
-        if (
-            not self._fixed_roi_enabled
-            or self._fixed_band_roi_relative is not None
-            or self._roi_item is None
-        ):
-            return False
-        self._fixed_roi_enabled = False
-        self._moving_fixed_roi = False
-        self._fixed_roi_size = None
-        self._fixed_roi_viewport_size = None
-        return True
-
-    def set_wb_plot_roi_only(self, enabled: bool) -> None:
-        """Use single large ROI behavior for WB Plot cropping."""
-        self._wb_plot_roi_only = enabled
+    def set_crop_box_only(self, enabled: bool) -> None:
+        """One crop box at a time, as Figure Layout needs."""
+        self._crop_box_only = enabled
         if enabled:
             self.set_quant_auto_review(False)
-            if self._band_roi_item is not None:
-                self._scene.removeItem(self._band_roi_item)
-                self._band_roi_item = None
             self.clear_auto_overlays()
 
-    def set_lane_overlays(self, rects: list[QRectF]) -> None:
-        """Replace lane overlay rectangles (scene/image coordinates) with smooth rendering."""
-        self.clear_auto_overlays()
-
-        for i, rect in enumerate(rects):
-            color = QColor(_LANE_COLORS[i % len(_LANE_COLORS)])
-
-            # Semi-transparent fill (15% opacity)
-            fill = QColor(color)
-            fill.setAlpha(38)
-
-            pen = QPen(QColor(color), 1.5, Qt.PenStyle.DashLine)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            box = self._scene.addRect(rect, pen, QBrush(fill))
-            box.setZValue(5)
-
-            # Lane number label
-            label = self._scene.addText(f"L{i + 1}")
-            label.setDefaultTextColor(QColor(COLOR_ACCENT_TEXT))
-            font = label.font()
-            font.setPointSize(8)
-            font.setBold(True)
-            label.setFont(font)
-            label.setPos(rect.x() + 3, rect.y() + 3)
-            label.setZValue(6)
-
-            self._lane_items.extend([box, label])
-
     def clear_roi(self) -> None:
-        """Remove ROI, band ROI, and lane overlays."""
-        if self._roi_item:
-            self._scene.removeItem(self._roi_item)
-            self._roi_item = None
-        if self._band_roi_item:
-            self._scene.removeItem(self._band_roi_item)
-            self._band_roi_item = None
+        """Remove the drawn region and every band box."""
+        self.clear_region()
         self._moving_fixed_roi = False
         if not self._fixed_roi_enabled:
             self._fixed_roi_size = None
         self.set_quant_auto_review(False)
         self.clear_auto_overlays()
+
+    def clear_region(self) -> None:
+        """Remove only the drawn region rectangle; band boxes stay."""
+        if self._roi_item:
+            self._scene.removeItem(self._roi_item)
+            self._roi_item = None
 
     def clear_auto_overlays(self) -> None:
         for item in self._lane_items:
@@ -1431,7 +1244,6 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(label)
         self._auto_band_labels.clear()
         self._clear_auto_background_strips()
-        self.clear_manual_band_labels()
         self._auto_lane_frames.clear()
         if self._final_crop_item is not None:
             self._scene.removeItem(self._final_crop_item)
@@ -1451,46 +1263,6 @@ class ImageCanvas(QGraphicsView):
         self._final_crop_item.setZValue(10.5)
         self._final_crop_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 
-    def clear_manual_band_labels(self) -> None:
-        for label in self._manual_band_labels:
-            self._scene.removeItem(label)
-        self._manual_band_labels.clear()
-
-    def set_band_roi(self, rect: QRectF) -> None:
-        """Set the band ROI programmatically (e.g. from auto-detection)."""
-        if self._band_roi_item is not None:
-            self._scene.removeItem(self._band_roi_item)
-            self._band_roi_item = None
-
-        pen = QPen(QColor("#E8A87C"), 2, Qt.PenStyle.SolidLine)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        brush = QBrush(QColor(232, 168, 124, 50))
-        self._band_roi_item = self._scene.addRect(rect, pen, brush)
-        self._band_roi_item.setZValue(11)
-        self.band_roi_changed.emit(rect)
-
-    def set_manual_band_labels(self, lane_rects: list[QRectF], band_roi: QRectF | None) -> None:
-        """Render manual-mode band numbers (#1..#N) left-to-right above the small band ROI."""
-        self.clear_manual_band_labels()
-        if not lane_rects or band_roi is None:
-            return
-
-        ordered_lanes = sorted(lane_rects, key=lambda rect: (rect.center().x(), rect.x()))
-        scene_top = self._scene.sceneRect().top()
-        for idx, lane_rect in enumerate(ordered_lanes, start=1):
-            label = self._scene.addText(f"#{idx}")
-            label.setDefaultTextColor(QColor("#8C4F21"))
-            font = label.font()
-            font.setPointSize(8)
-            font.setBold(True)
-            label.setFont(font)
-            x = lane_rect.x() + 2.0
-            y = max(scene_top + 2.0, band_roi.y() - 14.0)
-            label.setPos(x, y)
-            label.setZValue(12)
-            self._manual_band_labels.append(label)
-
     def set_auto_detect_overlays(
         self, detections: list[dict], *, quiet_lanes: bool | None = None
     ) -> None:
@@ -1508,13 +1280,11 @@ class ImageCanvas(QGraphicsView):
             # Redrawing after an edit keeps whatever style the review started in.
             quiet_lanes = self._auto_quiet_lanes
         self._auto_quiet_lanes = bool(quiet_lanes)
-        if self._band_roi_item is not None:
-            self._scene.removeItem(self._band_roi_item)
-            self._band_roi_item = None
         self._auto_lane_frames = [
             {
                 "lane_index": lane["lane_index"],
                 "lane_rect": QRectF(lane["lane_rect"]),
+                "row_index": lane.get("row_index"),
             }
             for lane in detections
         ]
@@ -1567,9 +1337,6 @@ class ImageCanvas(QGraphicsView):
                 self._auto_band_items.append(item)
         self._refresh_auto_band_labels()
 
-    def set_interaction_mode(self, mode: str) -> None:
-        self._interaction_mode = mode
-
     def is_rotation_mode(self) -> bool:
         return self._rotation_mode
 
@@ -1587,8 +1354,6 @@ class ImageCanvas(QGraphicsView):
         self._rotation_drag_start_mouse_angle_deg = None
         self._rotation_drag_start_crosshair_angle_deg = 0.0
         self._ensure_rotation_overlay()
-        self.rotation_angle_changed.emit(self._rotation_angle_deg)
-        self.rotation_mode_changed.emit(True)
         return True
 
     def cancel_rotation_mode(self) -> None:
@@ -1597,34 +1362,24 @@ class ImageCanvas(QGraphicsView):
         self._rotation_drag_start_mouse_angle_deg = None
         self._rotation_drag_start_crosshair_angle_deg = 0.0
         self._remove_rotation_overlay()
-        self.rotation_mode_changed.emit(False)
 
-    def set_auto_edit_mode(self, enabled: bool, tool: str | None = None) -> None:
+    def set_auto_edit_mode(self, enabled: bool) -> None:
         self._auto_edit_enabled = enabled
-        if tool is not None:
-            self._auto_edit_tool = tool
         for item in self._auto_band_items:
             item.set_editing_enabled(enabled)
         if not enabled:
             self._quant_auto_review = False
             self._clear_auto_background_strips()
-            self._drawing_new_auto_band = False
-            self._remove_new_auto_band_preview()
             self._scene.clearSelection()
 
     def set_quant_auto_review(self, enabled: bool) -> None:
-        """Enter/leave densitometry auto-lane review (editable boxes + add by drag)."""
-        self._drawing_new_auto_band = False
-        self._remove_new_auto_band_preview()
-        self.set_auto_edit_mode(bool(enabled), "move")
+        """Enter/leave Quantify review (editable boxes with background strips)."""
+        self.set_auto_edit_mode(bool(enabled))
         self._quant_auto_review = bool(enabled)
         self._refresh_auto_background_strips()
 
     def is_quant_auto_review(self) -> bool:
         return self._quant_auto_review
-
-    def is_fixed_roi_mode(self) -> bool:
-        return bool(self._fixed_roi_enabled)
 
     def refresh_auto_band_labels(self) -> None:
         self._refresh_auto_band_labels()
@@ -1665,18 +1420,6 @@ class ImageCanvas(QGraphicsView):
                 item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                 self._auto_bg_strip_items.append(item)
 
-    def ordered_auto_band_rects(self) -> list[tuple[QRectF, int | None]]:
-        """Band boxes with their lane index, in the same order as the #N labels."""
-        return [
-            (item.scene_rect(), self._lane_index_for_rect(item.scene_rect()))
-            for item in self._ordered_auto_band_items_row_major()
-        ]
-
-    def _remove_new_auto_band_preview(self) -> None:
-        if self._new_auto_band_preview is not None:
-            self._scene.removeItem(self._new_auto_band_preview)
-            self._new_auto_band_preview = None
-
     def _editable_band_item_at(self, viewport_pos: QPoint) -> EditableBandRectItem | None:
         for item in self.items(viewport_pos):
             if isinstance(item, EditableBandRectItem):
@@ -1688,6 +1431,7 @@ class ImageCanvas(QGraphicsView):
             {
                 "lane_index": lane["lane_index"],
                 "lane_rect": QRectF(lane["lane_rect"]),
+                "row_index": lane.get("row_index"),
                 "bands": [],
             }
             for lane in self._auto_lane_frames
@@ -1697,10 +1441,14 @@ class ImageCanvas(QGraphicsView):
 
         for item in self._auto_band_items:
             rect = item.scene_rect()
-            lane_index = self._lane_index_for_rect(rect)
-            if lane_index is None:
+            position = self._lane_frame_position_for_rect(rect)
+            if position is None:
                 continue
-            detections[lane_index - 1]["bands"].append({"band_rect": rect})
+            band = {"band_rect": rect}
+            row_index = self._item_row_index(item)
+            if row_index is not None:
+                band["row_index"] = row_index
+            detections[position]["bands"].append(band)
 
         for lane in detections:
             lane["bands"].sort(key=lambda band: (band["band_rect"].y(), band["band_rect"].x()))
@@ -1708,8 +1456,44 @@ class ImageCanvas(QGraphicsView):
                 band["band_index"] = band_index
         return detections
 
+    @staticmethod
+    def _item_row_index(item: QGraphicsItem) -> int | None:
+        try:
+            value = item.data(0)
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
+
     def _emit_auto_rois_changed(self) -> None:
+        if self._quant_auto_review and self._same_size_rows:
+            self._equalize_selected_row_size()
         self.auto_rois_changed.emit(self.get_auto_detections())
+
+    def _equalize_selected_row_size(self) -> None:
+        """Give the boxes of a row the size of the one the user just resized."""
+        selected = [item for item in self._auto_band_items if item.isSelected()]
+        if len(selected) != 1:
+            return
+        source = selected[0]
+        row_index = self._item_row_index(source)
+        if row_index is None:
+            return
+        size = source.rect().size()
+        bounds = self._pixmap_item.sceneBoundingRect() if self._pixmap_item else QRectF()
+        for item in self._auto_band_items:
+            if item is source or self._item_row_index(item) != row_index:
+                continue
+            rect = item.scene_rect()
+            if abs(rect.width() - size.width()) < 1e-6 and abs(rect.height() - size.height()) < 1e-6:
+                continue
+            centre = rect.center()
+            x = centre.x() - size.width() / 2.0
+            y = centre.y() - size.height() / 2.0
+            if not bounds.isEmpty():
+                x = max(bounds.left(), min(bounds.right() - size.width(), x))
+                y = max(bounds.top(), min(bounds.bottom() - size.height(), y))
+            item.setRect(QRectF(0, 0, size.width(), size.height()))
+            item.setPos(QPointF(x, y))
 
     def _refresh_auto_band_labels(self) -> None:
         for label in self._auto_band_labels:
@@ -1745,91 +1529,91 @@ class ImageCanvas(QGraphicsView):
             label.setZValue(12)
             self._auto_band_labels.append(label)
 
-    def _ordered_auto_band_items_row_major(self) -> list[EditableBandRectItem]:
+    def _auto_band_item_rows(self) -> list[list[EditableBandRectItem]]:
+        """Band boxes grouped into rows (top row first), each left to right."""
         if not self._auto_band_items:
             return []
+        indexed = [(item, self._item_row_index(item)) for item in self._auto_band_items]
+        if all(row_index is not None for _item, row_index in indexed):
+            by_row: dict[int, list[EditableBandRectItem]] = {}
+            for item, row_index in indexed:
+                by_row.setdefault(int(row_index), []).append(item)
+            groups = [by_row[key] for key in sorted(by_row)]
+        else:
+            # Some boxes carry no row: group by height on the image instead.
+            heights = sorted(max(1.0, item.rect().height()) for item in self._auto_band_items)
+            tolerance = max(4.0, heights[len(heights) // 2] * 0.55)
+            groups = []
+            centre_y = 0.0
+            for item in sorted(
+                self._auto_band_items, key=lambda it: it.scene_rect().center().y()
+            ):
+                y = item.scene_rect().center().y()
+                if groups and abs(y - centre_y) <= tolerance:
+                    groups[-1].append(item)
+                    centre_y = sum(
+                        member.scene_rect().center().y() for member in groups[-1]
+                    ) / len(groups[-1])
+                else:
+                    groups.append([item])
+                    centre_y = y
+        return [
+            sorted(group, key=lambda it: (it.scene_rect().center().x(), it.scene_rect().center().y()))
+            for group in groups
+        ]
 
-        records: list[tuple[EditableBandRectItem, int | None, float, float, float]] = []
-        for item in self._auto_band_items:
-            rect = item.scene_rect()
-            row_raw = item.data(0)
-            row_index: int | None = None
-            try:
-                if row_raw is not None:
-                    row_index = int(row_raw)
-            except (TypeError, ValueError):
-                row_index = None
-            records.append((item, row_index, rect.center().y(), rect.center().x(), rect.height()))
+    def _ordered_auto_band_items_row_major(self) -> list[EditableBandRectItem]:
+        return [item for row in self._auto_band_item_rows() for item in row]
 
-        # Prefer explicit row index when available (top row first, then lower rows).
-        if records and all(row_index is not None for _, row_index, _, _, _ in records):
-            ordered = sorted(records, key=lambda rec: (int(rec[1]), rec[3], rec[2]))
-            return [item for item, _, _, _, _ in ordered]
+    def set_auto_bands_seen(self, seen: list[bool]) -> None:
+        """Which boxes hold a band, in "#N" order; the others are drawn dashed."""
+        for item, flag in zip(self._ordered_auto_band_items_row_major(), seen):
+            item.set_band_seen(flag)
 
-        # Fallback: geometry-based row clustering (top->bottom rows, left->right within row).
-        heights = sorted(max(1.0, rec[4]) for rec in records)
-        median_height = heights[len(heights) // 2] if heights else 10.0
-        row_tolerance = max(4.0, median_height * 0.55)
+    def ordered_auto_band_rows(self) -> list[list[tuple[QRectF, int]]]:
+        """Band boxes row by row (top row first, left to right), as on the #N labels.
 
-        by_y = sorted(records, key=lambda rec: (rec[2], rec[3]))
-        clusters: list[dict] = []
-        for rec in by_y:
-            item, _, cy, cx, _ = rec
-            if not clusters:
-                clusters.append({"center_y": cy, "items": [(item, cy, cx)]})
-                continue
+        Each box comes with its lane number.  That is the number of the lane
+        frame it sits in, so a deleted box leaves a gap instead of shifting the
+        lanes after it; when that is ambiguous the position in the row is used.
+        """
+        rows: list[list[tuple[QRectF, int]]] = []
+        for row in self._auto_band_item_rows():
+            rects = [item.scene_rect() for item in row]
+            lanes = [self._lane_index_for_rect(rect) for rect in rects]
+            if any(lane is None for lane in lanes) or len(set(lanes)) != len(lanes):
+                lanes = list(range(1, len(rects) + 1))
+            rows.append([(rect, int(lane)) for rect, lane in zip(rects, lanes)])
+        return rows
 
-            current = clusters[-1]
-            if abs(cy - float(current["center_y"])) <= row_tolerance:
-                members = current["items"]
-                members.append((item, cy, cx))
-                current["center_y"] = sum(member[1] for member in members) / len(members)
-            else:
-                clusters.append({"center_y": cy, "items": [(item, cy, cx)]})
+    def _lane_frame_position_for_rect(self, rect: QRectF) -> int | None:
+        """Position (in ``_auto_lane_frames``) of the lane frame a box belongs to.
 
-        ordered_items: list[EditableBandRectItem] = []
-        for cluster in clusters:
-            members = sorted(cluster["items"], key=lambda member: (member[2], member[1]))
-            ordered_items.extend(member[0] for member in members)
-        return ordered_items
-
-    def _lane_index_for_rect(self, rect: QRectF) -> int | None:
+        Rows of bands are detected separately, so two frames can share an x
+        range; the frame is chosen by distance in both directions.
+        """
         if not self._auto_lane_frames:
             return None
-
-        center_x = rect.center().x()
-        best_lane_index = self._auto_lane_frames[0]["lane_index"]
+        centre = rect.center()
+        best_position = 0
         best_distance = None
-        for lane in self._auto_lane_frames:
+        for position, lane in enumerate(self._auto_lane_frames):
             lane_rect = lane["lane_rect"]
-            if lane_rect.left() <= center_x <= lane_rect.right():
-                return lane["lane_index"]
-            lane_center = lane_rect.center().x()
-            distance = abs(center_x - lane_center)
+            dx = max(lane_rect.left() - centre.x(), 0.0, centre.x() - lane_rect.right())
+            dy = max(lane_rect.top() - centre.y(), 0.0, centre.y() - lane_rect.bottom())
+            if dx == 0.0 and dy == 0.0:
+                return position
+            distance = (dx * dx + dy * dy) ** 0.5
             if best_distance is None or distance < best_distance:
                 best_distance = distance
-                best_lane_index = lane["lane_index"]
-        return best_lane_index
+                best_position = position
+        return best_position
 
-    def _default_auto_band_rect(self, center: QPointF) -> QRectF:
-        lane_index = self._lane_index_for_rect(QRectF(center.x(), center.y(), 1, 1))
-        lane_rect = None
-        for lane in self._auto_lane_frames:
-            if lane["lane_index"] == lane_index:
-                lane_rect = lane["lane_rect"]
-                break
-
-        default_height = 14.0
-        if self._auto_band_items:
-            heights = sorted(item.scene_rect().height() for item in self._auto_band_items)
-            default_height = heights[len(heights) // 2]
-
-        if lane_rect is None:
-            width = max(18.0, default_height * 2.0)
-            return QRectF(center.x() - (width / 2.0), center.y() - (default_height / 2.0), width, default_height)
-
-        top = center.y() - (default_height / 2.0)
-        return QRectF(lane_rect.x(), top, lane_rect.width(), default_height)
+    def _lane_index_for_rect(self, rect: QRectF) -> int | None:
+        position = self._lane_frame_position_for_rect(rect)
+        if position is None:
+            return None
+        return self._auto_lane_frames[position]["lane_index"]
 
     def _ensure_rotation_overlay(self) -> None:
         if self._pixmap_item is None:
@@ -1924,7 +1708,6 @@ class ImageCanvas(QGraphicsView):
         proposed = self._rotation_drag_start_crosshair_angle_deg + delta
         self._rotation_angle_deg = self._clamp_deskew_angle(self._normalize_signed_angle(proposed))
         self._update_rotation_overlay()
-        self.rotation_angle_changed.emit(self._rotation_angle_deg)
 
     def _end_rotation_drag(self) -> None:
         self._rotation_dragging = False
@@ -1933,15 +1716,6 @@ class ImageCanvas(QGraphicsView):
 
     def _angle_label_text(self) -> str:
         return f"Angle: {self._rotation_angle_deg:+.2f}°"
-
-    def get_image_scale(self) -> float:
-        """Return scale factor to convert scene coords → original image pixel coords.
-
-        Scene coordinates deliberately stay at full raw/presentation resolution,
-        even when a large display preview is sampled and its pixmap item is scaled.
-        Therefore scene coordinates already equal image coordinates.
-        """
-        return 1.0
 
     def zoom_in(self) -> None:
         """Zoom in 20%, centered on viewport center. Max 800%."""
@@ -1960,19 +1734,6 @@ class ImageCanvas(QGraphicsView):
     def reset_zoom(self) -> None:
         if self._pixmap_item:
             self.fitInView(self._pixmap_item, Qt.AspectRatioMode.KeepAspectRatio)
-
-    def _lane_roi_contains_viewport_pos(self, viewport_pos: QPoint) -> bool:
-        """Return whether a click is within the lane ROI plus a 4 px visual margin."""
-        if self._roi_item is None:
-            return False
-        viewport_rect = self.mapFromScene(self._roi_item.rect()).boundingRect()
-        viewport_rect.adjust(
-            -_LANE_ROI_CANCEL_TOLERANCE_PX,
-            -_LANE_ROI_CANCEL_TOLERANCE_PX,
-            _LANE_ROI_CANCEL_TOLERANCE_PX,
-            _LANE_ROI_CANCEL_TOLERANCE_PX,
-        )
-        return viewport_rect.contains(viewport_pos)
 
     # ── Mouse events ───────────────────────────────────────────────────────────
 
@@ -1999,19 +1760,20 @@ class ImageCanvas(QGraphicsView):
             return
 
         if (
-            self._quant_auto_review
-            and self._fixed_roi_enabled
-            and self._pixmap_item
-            and event.button() == Qt.MouseButton.LeftButton
-            and self.dragMode() == QGraphicsView.DragMode.NoDrag
-            and self._editable_band_item_at(event.pos()) is not None
+            event.button() != Qt.MouseButton.LeftButton
+            or self._pixmap_item is None
+            or self.dragMode() != QGraphicsView.DragMode.NoDrag
         ):
-            # Bands were detected inside a fixed ROI: a press on a box adjusts
-            # that box; a press anywhere else still moves the fixed ROI.
             super().mousePressEvent(event)
             return
 
-        if self._fixed_roi_enabled and self._pixmap_item and event.button() == Qt.MouseButton.LeftButton:
+        if self._auto_edit_enabled and self._editable_band_item_at(event.pos()) is not None:
+            # Move / resize an existing band box.
+            super().mousePressEvent(event)
+            return
+
+        if self._fixed_roi_enabled:
+            # Same-size crops: a press places the box at the locked size.
             sp = self._clamp_to_image(self.mapToScene(event.pos()))
             current_fixed_size = self._current_fixed_roi_scene_size()
             if current_fixed_size is not None:
@@ -2023,138 +1785,22 @@ class ImageCanvas(QGraphicsView):
                 self._moving_fixed_roi = True
                 event.accept()
                 return
-            self._drawing = True
-            self._drawing_band_roi = False
-            self._draw_start = sp
-            if self._band_roi_item is not None:
-                self._scene.removeItem(self._band_roi_item)
-                self._band_roi_item = None
-            event.accept()
+
+        sp = self.mapToScene(event.pos())
+        if not self._pixmap_item.sceneBoundingRect().contains(sp):
+            super().mousePressEvent(event)
             return
 
-        if self._interaction_mode == "auto" and self._auto_edit_enabled and self._pixmap_item:
-            item = self.itemAt(event.pos())
-            if self._auto_edit_tool == "delete" and isinstance(item, EditableBandRectItem):
-                self._scene.removeItem(item)
-                if item in self._auto_band_items:
-                    self._auto_band_items.remove(item)
-                self._emit_auto_rois_changed()
-                event.accept()
-                return
-            if self._auto_edit_tool == "add" and event.button() == Qt.MouseButton.LeftButton:
-                scene_pos = self._clamp_to_image(self.mapToScene(event.pos()))
-                rect = self._default_auto_band_rect(scene_pos)
-                item = EditableBandRectItem(
-                    rect,
-                    self._pixmap_item.sceneBoundingRect(),
-                    self._emit_auto_rois_changed,
-                )
-                item.set_editing_enabled(True)
-                self._scene.addItem(item)
-                item.setSelected(True)
-                self._auto_band_items.append(item)
-                self._emit_auto_rois_changed()
-                event.accept()
-                return
-            if self._auto_edit_tool == "move":
-                super().mousePressEvent(event)
-                return
-
-        if (
-            self._quant_auto_review
-            and event.button() == Qt.MouseButton.LeftButton
-            and self._pixmap_item is not None
-            and self.dragMode() == QGraphicsView.DragMode.NoDrag
-        ):
-            if self._editable_band_item_at(event.pos()) is not None:
-                # Move / resize an existing box.
-                super().mousePressEvent(event)
-                return
-            if not self._lane_roi_contains_viewport_pos(event.pos()):
-                # A press outside the lane ROI discards the current boxes.
-                # It then carries on as the start of a new box, so the next
-                # row of bands needs one drag, not a click and then a drag.
-                self.clear_roi()
-                self.roi_cleared.emit()
-            else:
-                self._scene.clearSelection()
-                self._drawing_new_auto_band = True
-                self._draw_start = self._clamp_to_image(self.mapToScene(event.pos()))
-                event.accept()
-                return
-
-        # After the first manual Lane ROI is complete, an out-of-frame click
-        # cancels it instead of accidentally starting a Band ROI elsewhere.
-        # The tolerance is measured in viewport pixels so it feels identical
-        # at every zoom level.
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and self._pixmap_item is not None
-            and self.dragMode() == QGraphicsView.DragMode.NoDrag
-            and self._interaction_mode != "auto"
-            and not self._wb_plot_roi_only
-            and self._roi_item is not None
-            and self._band_roi_item is None
-            and not self._drawing
-            and not self._lane_roi_contains_viewport_pos(event.pos())
-        ):
-            self.clear_roi()
-            self.roi_cleared.emit()
-            event.accept()
-            return
-
-        if event.button() == Qt.MouseButton.LeftButton and self._pixmap_item:
-            if self.dragMode() == QGraphicsView.DragMode.NoDrag:
-                sp = self.mapToScene(event.pos())
-                if self._pixmap_item.sceneBoundingRect().contains(sp):
-                    if (
-                        self._wb_plot_roi_only
-                        and self._auto_edit_enabled
-                        and isinstance(self.itemAt(event.pos()), EditableBandRectItem)
-                    ):
-                        # Low-confidence WB Plot Auto-Fit review reuses the
-                        # existing editable band items instead of starting a
-                        # replacement rough ROI on top of them.
-                        super().mousePressEvent(event)
-                        return
-                    if self._wb_plot_roi_only:
-                        if self._roi_item is not None:
-                            self._scene.removeItem(self._roi_item)
-                            self._roi_item = None
-                        if self._band_roi_item is not None:
-                            self._scene.removeItem(self._band_roi_item)
-                            self._band_roi_item = None
-                        self.clear_auto_overlays()
-                        self._drawing = True
-                        self._drawing_band_roi = False
-                        self._draw_start = sp
-                        event.accept()
-                        return
-                    # In manual mode: if a complete ROI set (lane + band) is already drawn,
-                    # left-click on a non-band area clears it so the user can draw a new set
-                    if (
-                        self._interaction_mode != "auto"
-                        and self._roi_item is not None
-                        and self._band_roi_item is not None
-                        and not self._band_roi_item.rect().contains(sp)
-                    ):
-                        self.clear_roi()
-                        self.roi_cleared.emit()
-                        event.accept()
-                        return
-                    self._drawing = True
-                    if self._interaction_mode == "auto":
-                        self._drawing_band_roi = False
-                        if self._roi_item is not None:
-                            self._scene.removeItem(self._roi_item)
-                            self._roi_item = None
-                    else:
-                        # Lock in which ROI type we're drawing at start of operation
-                        self._drawing_band_roi = (self._roi_item is not None and self._band_roi_item is None)
-                    self._draw_start = sp
-                    event.accept()
-                    return
-        super().mousePressEvent(event)
+        # Start a new region.  Figure Layout works with one region at a time,
+        # so its old boxes go; in Quantify the boxes stay until the region is
+        # finished and the main window decides what it replaces.
+        self._scene.clearSelection()
+        self.clear_region()
+        if self._crop_box_only:
+            self.clear_auto_overlays()
+        self._drawing = True
+        self._draw_start = sp
+        event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._image_loading:
@@ -2180,48 +1826,18 @@ class ImageCanvas(QGraphicsView):
             event.accept()
             return
 
-        if self._drawing_new_auto_band and self._pixmap_item:
-            sp = self._clamp_to_image(self.mapToScene(event.pos()))
-            rect = QRectF(self._draw_start, sp).normalized()
-            if self._new_auto_band_preview is None:
-                pen = QPen(QColor("#E8A87C"), 2, Qt.PenStyle.DashLine)
-                pen.setCosmetic(True)
-                self._new_auto_band_preview = self._scene.addRect(
-                    rect, pen, QBrush(QColor(232, 168, 124, 40))
-                )
-                self._new_auto_band_preview.setZValue(13)
-            else:
-                self._new_auto_band_preview.setRect(rect)
-            event.accept()
-            return
-
         if self._drawing and self._pixmap_item:
             sp = self._clamp_to_image(self.mapToScene(event.pos()))
             rect = QRectF(self._draw_start, sp).normalized()
-
-            # Use locked decision from mousePressEvent
-            if self._interaction_mode != "auto" and self._drawing_band_roi:
-                # Drawing band ROI
-                if self._band_roi_item is None:
-                    pen = QPen(QColor(COLOR_BAND_ROI), 2, Qt.PenStyle.SolidLine)  # Blue band ROI
-                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                    brush = QBrush(QColor(138, 174, 196, 30))  # 12% opacity
-                    self._band_roi_item = self._scene.addRect(rect, pen, brush)
-                    self._band_roi_item.setZValue(11)
-                else:
-                    self._band_roi_item.setRect(rect)
+            if self._roi_item is None:
+                pen = QPen(QColor(COLOR_ACCENT), 2, Qt.PenStyle.SolidLine)
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                fill = QBrush(QColor(138, 180, 160, 38))  # 15% opacity
+                self._roi_item = self._scene.addRect(rect, pen, fill)
+                self._roi_item.setZValue(10)
             else:
-                # Drawing lane ROI
-                if self._roi_item is None:
-                    pen = QPen(QColor(COLOR_ACCENT), 2, Qt.PenStyle.SolidLine)  # Sage green lane ROI
-                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                    fill = QBrush(QColor(138, 180, 160, 38))  # 15% opacity
-                    self._roi_item = self._scene.addRect(rect, pen, fill)
-                    self._roi_item.setZValue(10)
-                else:
-                    self._roi_item.setRect(rect)
+                self._roi_item.setRect(rect)
             event.accept()
             return
         super().mouseMoveEvent(event)
@@ -2245,62 +1861,56 @@ class ImageCanvas(QGraphicsView):
             self._moving_fixed_roi = False
             if self._roi_item is not None:
                 self.roi_changed.emit(self._roi_item.rect())
-            if self._fixed_band_roi_relative is not None and self._band_roi_item is not None:
-                self.band_roi_changed.emit(self._band_roi_item.rect())
-            event.accept()
-            return
-
-        if self._drawing_new_auto_band and event.button() == Qt.MouseButton.LeftButton:
-            self._drawing_new_auto_band = False
-            rect = (
-                self._new_auto_band_preview.rect()
-                if self._new_auto_band_preview is not None
-                else QRectF()
-            )
-            self._remove_new_auto_band_preview()
-            if rect.width() > 3 and rect.height() > 3 and self._pixmap_item is not None:
-                item = EditableBandRectItem(
-                    rect,
-                    self._pixmap_item.sceneBoundingRect(),
-                    self._emit_auto_rois_changed,
-                )
-                item.set_editing_enabled(True)
-                self._scene.addItem(item)
-                item.setSelected(True)
-                self._auto_band_items.append(item)
-                self._emit_auto_rois_changed()
             event.accept()
             return
 
         if self._drawing and event.button() == Qt.MouseButton.LeftButton:
             self._drawing = False
-
-            # Use locked decision from mousePressEvent
-            if self._interaction_mode != "auto" and self._drawing_band_roi:
-                # Band ROI was drawn
-                rect = self._band_roi_item.rect()
-                if rect.width() > 5 and rect.height() > 5:
-                    self.band_roi_changed.emit(rect)
+            if self._roi_item is not None:
+                rect = self._roi_item.rect()
+                if rect.width() <= 5 or rect.height() <= 5:
+                    # Too small — a click, not a box.
+                    self.clear_region()
+                elif self._is_single_band_drag(rect):
+                    self.clear_region()
+                    self._add_band_box(rect)
                 else:
-                    # Too small — discard
-                    self._scene.removeItem(self._band_roi_item)
-                    self._band_roi_item = None
-            else:
-                # Main ROI was drawn
-                if self._roi_item:
-                    rect = self._roi_item.rect()
-                    if rect.width() > 5 and rect.height() > 5:
-                        if self._fixed_roi_enabled and self._fixed_roi_size is None:
-                            self._fixed_roi_size = QSizeF(rect.width(), rect.height())
-                            self._fixed_roi_viewport_size = None
-                        self.roi_changed.emit(rect)
-                    else:
-                        # Too small — discard
-                        self._scene.removeItem(self._roi_item)
-                        self._roi_item = None
+                    if self._fixed_roi_enabled and self._fixed_roi_size is None:
+                        self._fixed_roi_size = QSizeF(rect.width(), rect.height())
+                        self._fixed_roi_viewport_size = None
+                    self.roi_changed.emit(rect)
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def _is_single_band_drag(self, rect: QRectF) -> bool:
+        """A drag about the size of one band box adds a box by hand.
+
+        Anything wider spans several lanes and is a region to detect in.
+        """
+        if not self._quant_auto_review or not self._auto_band_items:
+            return False
+        widths = sorted(item.rect().width() for item in self._auto_band_items)
+        return rect.width() < 1.5 * widths[len(widths) // 2]
+
+    def _add_band_box(self, rect: QRectF) -> None:
+        if self._pixmap_item is None:
+            return
+        item = EditableBandRectItem(
+            rect,
+            self._pixmap_item.sceneBoundingRect(),
+            self._emit_auto_rois_changed,
+        )
+        position = self._lane_frame_position_for_rect(rect)
+        if position is not None:
+            row_index = self._auto_lane_frames[position].get("row_index")
+            if row_index is not None:
+                item.setData(0, int(row_index))
+        item.set_editing_enabled(True)
+        self._scene.addItem(item)
+        self._auto_band_items.append(item)
+        # Not selected on purpose: a hand-drawn box keeps its own size.
+        self._emit_auto_rois_changed()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         if self._image_loading:
@@ -2413,27 +2023,3 @@ class ImageCanvas(QGraphicsView):
             self._roi_item.setZValue(10)
         else:
             self._roi_item.setRect(rect)
-        self._set_fixed_band_roi_for_lane(rect)
-
-    def _set_fixed_band_roi_for_lane(self, lane_rect: QRectF) -> None:
-        rel = self._fixed_band_roi_relative
-        if rel is None:
-            if self._band_roi_item is not None:
-                self._scene.removeItem(self._band_roi_item)
-                self._band_roi_item = None
-            return
-        band_rect = QRectF(
-            lane_rect.x() + rel.x() * lane_rect.width(),
-            lane_rect.y() + rel.y() * lane_rect.height(),
-            rel.width() * lane_rect.width(),
-            rel.height() * lane_rect.height(),
-        )
-        if self._band_roi_item is None:
-            pen = QPen(QColor("#E8A87C"), 2, Qt.PenStyle.SolidLine)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-            brush = QBrush(QColor(232, 168, 124, 50))
-            self._band_roi_item = self._scene.addRect(band_rect, pen, brush)
-            self._band_roi_item.setZValue(11)
-        else:
-            self._band_roi_item.setRect(band_rect)

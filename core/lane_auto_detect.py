@@ -34,6 +34,8 @@ MAX_BAND_ROWS = 8
 # the region is treated as empty. Blank membrane measures 4-12 on the sample
 # blots; the faintest real bands measure 23 and up.
 MIN_SIGNAL_TO_NOISE = 14.0
+# A band ends where its line falls to this fraction of its peak (its "foot").
+_BAND_FOOT = 0.12
 
 
 # ── Pixel preparation ─────────────────────────────────────────────────────────
@@ -74,6 +76,11 @@ def _fit_background_plane(img: np.ndarray) -> np.ndarray:
         if mask.sum() < 8:
             break
         coeffs, *_ = np.linalg.lstsq(design[mask], values[mask], rcond=None)
+        # The last digits of a least-squares fit differ between computers
+        # (the linear algebra library is not the same everywhere), and a
+        # difference of 1e-12 here moved whole boxes on some blots.  Nine
+        # digits are far more than the plane needs and the same everywhere.
+        coeffs = np.array([float(f"{value:.9g}") for value in coeffs])
         resid = values - design @ coeffs
         mask = resid <= np.percentile(resid, 40)
     return (design @ coeffs).reshape(h, w)
@@ -81,6 +88,17 @@ def _fit_background_plane(img: np.ndarray) -> np.ndarray:
 
 def _prepare_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray:
     """Background-free signal stretched to the ROI's own range (≈0..1)."""
+    return _signal_and_grain(region, light_on_dark)[0]
+
+
+def _signal_and_grain(region: np.ndarray, light_on_dark: bool) -> tuple[np.ndarray, float]:
+    """The prepared signal and how grainy it is.
+
+    The grain is the noise of the empty membrane as a share of the band signal
+    (both after smoothing): about 0.01 on a clean exposure, 0.03 and more on a
+    long exposure of faint bands, where the grain itself makes bumps along a
+    row of bands.  0.0 when there is no signal to compare with.
+    """
     from scipy.ndimage import gaussian_filter
 
     img = region if light_on_dark else (region.max() - region)
@@ -94,12 +112,12 @@ def _prepare_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray:
     if scale <= 0:
         scale = signal.max()
     if scale <= 0:
-        return np.zeros_like(signal)
+        return np.zeros_like(signal), 0.0
     if noise > 0 and scale < MIN_SIGNAL_TO_NOISE * noise:
         # Only membrane noise in this region. Stretching it to full range
         # would invent "bands"; report no signal so callers can fall back.
-        return np.zeros_like(signal)
-    return np.clip(signal / scale, 0.0, 1.5)
+        return np.zeros_like(signal), 0.0
+    return np.clip(signal / scale, 0.0, 1.5), float(noise / scale)
 
 
 # ── Band rows ────────────────────────────────────────────────────────────────
@@ -116,6 +134,62 @@ def _row_extent(profile: np.ndarray, peak: int, floor_frac: float = 0.25) -> tup
     while bottom < n - 1 and profile[bottom + 1] > target and profile[bottom + 1] <= profile[bottom] * 1.02:
         bottom += 1
     return top, bottom
+
+
+def band_spans_in_boxes(
+    pixels: np.ndarray,
+    boxes: list[tuple[float, float, float, float]],
+    *,
+    light_on_dark: bool,
+) -> list[tuple[float, float]]:
+    """Top and bottom of the band itself inside each measuring box of one row.
+
+    A measuring box keeps some membrane above and below its band.  A figure
+    crop is set by the band, so this finds the band's own extent the way the
+    detector does for a band row: the lanes are pooled (each relative to its
+    own box, so boxes that follow a slanted row still add up), background is
+    taken from the thin strips above and below the boxes, and the extent is
+    walked out from the peak.  The result never reaches outside a box; a row
+    without a recognisable band keeps the boxes' own tops and bottoms.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    gray = _to_float_gray(pixels)
+    image_h, image_w = gray.shape
+    own = [(float(y), float(y) + float(h)) for _x, y, _w, h in boxes]
+    bounds = []
+    for x, y, w, h in boxes:
+        x0, x1 = int(max(0, round(x))), int(min(image_w, round(x + w)))
+        y0, y1 = int(max(0, round(y))), int(min(image_h, round(y + h)))
+        if x1 - x0 < 1 or y1 - y0 < 3:
+            return own
+        bounds.append((x0, x1, y0, y1))
+    if not bounds:
+        return own
+    height = min(y1 - y0 for _x0, _x1, y0, y1 in bounds)
+    strip = max(2, int(round(height / 4.0)))
+    profiles = []
+    for x0, x1, y0, _y1 in bounds:
+        rows = np.full(height + 2 * strip, np.nan)
+        lo, hi = max(0, y0 - strip), min(image_h, y0 + height + strip)
+        values = gray[lo:hi, x0:x1].mean(axis=1)
+        rows[lo - (y0 - strip):hi - (y0 - strip)] = values if light_on_dark else -values
+        outside = np.concatenate([rows[:strip], rows[strip + height:]])
+        outside = outside[np.isfinite(outside)]
+        base = float(np.median(outside)) if outside.size else float(np.nanmin(rows))
+        profiles.append(np.nan_to_num(rows - base, nan=0.0))
+    stack = np.array(profiles)
+    inside = stack[:, strip:strip + height]
+    # The brighter half of the lanes, so empty lanes do not dilute the band.
+    order = np.argsort(inside.max(axis=1))[::-1][:max(1, (len(profiles) + 1) // 2)]
+    pooled = np.clip(gaussian_filter1d(stack[order].mean(axis=0), 1.0), 0.0, None)
+    peak = strip + int(np.argmax(pooled[strip:strip + height]))
+    if pooled[peak] <= 1e-9:
+        return own
+    top, bottom = _row_extent(pooled, peak)
+    top = min(max(top, strip), strip + height - 1) - strip
+    bottom = min(max(bottom, strip), strip + height - 1) - strip
+    return [(float(y0 + top), float(y0 + bottom + 1)) for _x0, _x1, y0, _y1 in bounds]
 
 
 def find_band_rows(signal: np.ndarray, min_rel: float = 0.12) -> list[dict]:
@@ -216,17 +290,6 @@ def _flank_shoulder(profile: np.ndarray, peak: int, step: int, limit: int) -> tu
     return idx[start - 1], idx[end]
 
 
-def _shifted(column: np.ndarray, shift: int) -> np.ndarray:
-    """column moved so that out[y] == column[y + shift] (zeros outside)."""
-    out = np.zeros_like(column)
-    n = len(column)
-    if shift >= 0:
-        out[: n - shift] = column[shift:]
-    else:
-        out[-shift:] = column[: n + shift]
-    return out
-
-
 def _resolve_adjacent_bands(
     signal: np.ndarray, rows: list[dict], centres: np.ndarray, pitch: float
 ) -> None:
@@ -243,7 +306,6 @@ def _resolve_adjacent_bands(
     adjacent band) and ``row["lane_shifts"]`` (each lane's vertical offset
     from the row's reference position) on rows where one is found.
     """
-    from scipy.ndimage import gaussian_filter1d
 
     h, w = signal.shape
     half = max(2, int(round(0.3 * pitch)))
@@ -441,6 +503,72 @@ def _dp_place(score: np.ndarray, n: int, pitch: float) -> tuple[np.ndarray | Non
     return np.array(centres[::-1], dtype=np.float64), total
 
 
+def spread_apart(
+    lefts: list[float], widths: list[float], weights: list[float], lo: float, hi: float
+) -> list[float]:
+    """Left edges of boxes (given left to right) moved so that none overlaps the next.
+
+    The boxes move as little as possible (least squares, a heavier box moving
+    less) and stay between ``lo`` and ``hi`` when there is room for them all.
+    """
+    if not lefts:
+        return []
+    offsets = np.concatenate([[0.0], np.cumsum(np.asarray(widths, dtype=np.float64))[:-1]])
+    # With the widths taken out, "no overlap" means "never decreasing".
+    blocks: list[list[float]] = []   # value, weight, number of boxes
+    for value, weight in zip(np.asarray(lefts, dtype=np.float64) - offsets, weights):
+        blocks.append([float(value), max(1e-6, float(weight)), 1])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            v2, w2, n2 = blocks.pop()
+            v1, w1, n1 = blocks.pop()
+            blocks.append([(v1 * w1 + v2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
+    values = np.array([block[0] for block in blocks for _ in range(int(block[2]))])
+    room = max(0.0, float(hi) - float(lo) - float(np.sum(widths)))
+    return [float(v) for v in np.clip(values, lo, lo + room) + offsets]
+
+
+def _place_boxes(
+    wanted: list[float],
+    spans: list[tuple[float, float] | None],
+    width: float,
+    margin: float,
+    first: float,
+    limit: float,
+) -> list[float] | None:
+    """Left edges for one row of equally wide boxes, as near ``wanted`` as possible.
+
+    No box overlaps the next, each holds its band (``spans``, foot to foot)
+    with ``margin`` to spare where the width allows, and all stay between
+    ``first`` and ``limit``.  None when that cannot all be had.
+    """
+    count = len(wanted)
+    last = max(first, limit - width)
+    low = [first] * count
+    high = [last] * count
+    for index, span in enumerate(spans):
+        if span is None:
+            continue
+        spare = width - (span[1] - span[0])
+        if spare < 0:
+            low[index], high[index] = span[0], span[1] - width   # the band fills the box
+        else:
+            pad = min(margin, spare / 2.0)
+            low[index], high[index] = span[1] + pad - width, span[0] - pad
+        low[index] = float(np.clip(low[index], first, last))
+        high[index] = float(np.clip(high[index], first, last))
+    for index in range(1, count):
+        low[index] = max(low[index], low[index - 1] + width)
+    for index in range(count - 2, -1, -1):
+        high[index] = min(high[index], high[index + 1] - width)
+    if any(a > b + 1e-6 for a, b in zip(low, high)):
+        return None
+    placed: list[float] = []
+    for index in range(count):
+        floor = low[index] if not placed else max(low[index], placed[-1] + width)
+        placed.append(float(np.clip(wanted[index], floor, max(floor, high[index]))))
+    return placed
+
+
 # ── Public API ───────────────────────────────────────────────────────────────
 
 
@@ -571,7 +699,8 @@ def detect_lanes_in_roi(
         # Horizontal extent of every band in this row, so the boxes wrap the
         # whole band instead of a fixed fraction of the lane pitch.
         row_line = gaussian_filter1d(signal[r_top:r_bot].sum(axis=0), 0.8)
-        spans: list[tuple[float, float] | None] = []
+        spans: list[tuple[float, float] | None] = []   # each band from foot to foot
+        cores: list[tuple[float, float] | None] = []   # ... and at half maximum
         for lane_i, lane in enumerate(lanes):
             c = lane["centre"] + row_dx
             lo_lim = int(np.clip(np.floor(c - 0.75 * pitch), 0, w - 1))
@@ -584,11 +713,13 @@ def detect_lanes_in_roi(
             core_b = int(np.clip(round(c + 0.3 * pitch), lo_lim, hi_lim))
             if core_b <= core_a:
                 spans.append(None)
+                cores.append(None)
                 continue
             peak_x = core_a + int(np.argmax(row_line[core_a:core_b + 1]))
             peak_v = float(row_line[peak_x])
             if peak_v <= 0.02 * (r_bot - r_top):
                 spans.append(None)
+                cores.append(None)
                 continue
             # Half-maximum edges: a low threshold lets a one-sided tail or the
             # neighbour's shoulder drag the box off-centre and clip the far end.
@@ -599,45 +730,89 @@ def detect_lanes_in_roi(
             right = peak_x
             while right < hi_lim and row_line[right + 1] > floor_v:
                 right += 1
+            cores.append((float(left), float(right + 1)))
+            # The ends of a band are often thinner or fainter than its middle and
+            # fall below half maximum well before the band is over.  Follow each
+            # end down to its foot; a clear rise on the way is the neighbour's
+            # shoulder, and the walk stops there.
+            foot_v = _BAND_FOOT * peak_v
+            rise_v = 0.04 * peak_v
+            lowest = float(row_line[left])
+            while left > lo_lim and row_line[left - 1] > foot_v:
+                value = float(row_line[left - 1])
+                if value > 1.25 * lowest + rise_v:
+                    break
+                lowest = min(lowest, value)
+                left -= 1
+            lowest = float(row_line[right])
+            while right < hi_lim and row_line[right + 1] > foot_v:
+                value = float(row_line[right + 1])
+                if value > 1.25 * lowest + rise_v:
+                    break
+                lowest = min(lowest, value)
+                right += 1
             spans.append((float(left), float(right + 1)))
-        found = [b - a for span in spans if span is not None for a, b in [span]]
         side_pad = max(2.0, round(0.08 * pitch))
+        foot_pad = max(1.0, round(0.03 * pitch))
         row_box_w = box_w
-        if found:
-            row_box_w = max(box_w, float(np.ceil(max(found) + 2 * side_pad)))
+        if any(span is not None for span in spans):
+            # Wide enough for the widest band from foot to foot, and never
+            # narrower than its half-maximum width plus the usual margin.
+            widest_core = max(b - a for core in cores if core is not None for a, b in [core])
+            widest = max(b - a for span in spans if span is not None for a, b in [span])
+            row_box_w = max(
+                box_w,
+                float(np.ceil(widest_core + 2 * side_pad)),
+                float(np.ceil(widest + 2 * foot_pad)),
+            )
         if len(lanes) > 1:
             row_box_w = min(row_box_w, float(np.floor(np.mean(np.sort(np.diff([ln["centre"] for ln in lanes]))[: max(1, len(lanes) // 2)]))))
-        row_box_w = float(min(row_box_w, w))
+        row_box_w = float(min(row_box_w, w / len(lanes)))
+        if any(span is not None for span in spans):
+            # Boxes of one width must all fit beside each other with every band
+            # inside its own box: the boxes between two bands cannot be wider
+            # than the room between those bands.
+            seen = [(index, span) for index, span in enumerate(spans) if span is not None]
+            room = min(
+                (
+                    (later[0] - earlier[1]) / (j - i - 1)
+                    for position, (i, earlier) in enumerate(seen)
+                    for j, later in seen[position + 1:]
+                    if j - i > 1
+                ),
+                default=row_box_w,
+            )
+            row_box_w = float(max(min(row_box_w, np.floor(room)), min(row_box_w, np.ceil(widest))))
         # Centre each box on its own band; empty lanes keep the fitted centre.
         box_centres = []
-        for lane, span in zip(lanes, spans):
+        for lane, span, core in zip(lanes, spans, cores):
             fitted = lane["centre"] + row_dx
-            if span is None or (span[1] - span[0]) < 0.4 * pitch:
-                # No band, or only a noisy sliver of one: trust the lane fit.
+            if span is None or core is None:
+                # No band: trust the lane fit.
                 box_centres.append(fitted)
                 continue
-            measured = (span[0] + span[1]) / 2.0
-            box_centres.append(float(np.clip(measured, fitted - 0.25 * pitch, fitted + 0.25 * pitch)))
+            # On the bulk of the band; only a noisy sliver of one: on the lane fit.
+            centre = (core[0] + core[1]) / 2.0 if (core[1] - core[0]) >= 0.4 * pitch else fitted
+            centre = float(np.clip(centre, fitted - 0.3 * pitch, fitted + 0.3 * pitch))
+            # In every case the box holds its band from foot to foot; a band
+            # wider than the box fills it.
+            reach = abs(row_box_w - (span[1] - span[0])) / 2.0
+            middle = (span[0] + span[1]) / 2.0
+            box_centres.append(float(np.clip(centre, middle - reach, middle + reach)))
         box_lefts = [float(np.clip(cx - row_box_w / 2, 0, max(0.0, w - row_box_w))) for cx in box_centres]
-        # Neighbouring boxes must not overlap: push them apart (an empty
-        # lane's box gives way entirely to a real band).
-        for _ in range(12):
-            moved = False
-            for i in range(1, len(box_lefts)):
-                overlap = box_lefts[i - 1] + row_box_w - box_lefts[i]
-                if overlap <= 1e-6:
-                    continue
-                moved = True
-                if spans[i - 1] is None and spans[i] is not None:
-                    box_lefts[i - 1] -= overlap
-                elif spans[i] is None and spans[i - 1] is not None:
-                    box_lefts[i] += overlap
-                else:
-                    box_lefts[i - 1] -= overlap / 2.0
-                    box_lefts[i] += overlap / 2.0
-            if not moved:
-                break
-        box_lefts = [float(np.clip(left, 0, max(0.0, w - row_box_w))) for left in box_lefts]
+        # Neighbouring boxes must not overlap, and each keeps its band inside
+        # (an empty lane's box gives way to a real band).
+        # They stay inside the drawn region if they can; a band that ends
+        # right at its edge may need its box to reach a little past it.
+        image_first, image_limit = float(-x1), float(img_w - x1)
+        box_lefts = (
+            _place_boxes(box_lefts, spans, row_box_w, foot_pad, 0.0, float(w))
+            or _place_boxes(box_lefts, spans, row_box_w, foot_pad, image_first, image_limit)
+            or spread_apart(
+                box_lefts, [row_box_w] * len(box_lefts),
+                [0.05 if span is None else 1.0 for span in spans], image_first, image_limit,
+            )
+        )
         for lane_pos, (lane, box_left) in enumerate(zip(lanes, box_lefts)):
             cx1 = int(max(0, round(box_left)))
             cx2 = int(min(w, round(box_left + row_box_w)))

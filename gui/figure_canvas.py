@@ -1,4 +1,4 @@
-"""gui/figure_canvas.py — Live-preview QGraphicsView for WB Plot figures.
+"""gui/figure_canvas.py — Live-preview QGraphicsView of the Figure Layout figure.
 
 Renders a LayoutResult into a QGraphicsScene.  Each LayoutItem becomes one or
 more QGraphicsItems:
@@ -28,12 +28,10 @@ Overlay annotations:
   User-added text boxes and lines (from layout_editor_items) live in
   self._overlay_items.  They are removed before render() clears the scene
   and re-added afterward, so they survive layout re-computations.
-  save_overlay() / load_overlay() serialize them to JSON.
   overlay_as_layout_items() converts them to LayoutItem objects for export.
 """
 from __future__ import annotations
 
-import json
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -43,7 +41,7 @@ from PySide6.QtCore import (
     QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, QSignalBlocker, QTimer,
 )
 from PySide6.QtGui import (
-    QBrush, QColor, QFont, QImage, QPainter, QPen, QPixmap, QUndoStack,
+    QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QUndoStack,
     QKeySequence, QTransform, QWheelEvent,
 )
 from PySide6.QtWidgets import (
@@ -51,9 +49,10 @@ from PySide6.QtWidgets import (
     QGraphicsRectItem, QGraphicsScene, QGraphicsTextItem,
     QGraphicsView, QRubberBand,
 )
+from shiboken6 import isValid
 
 from core.figure_project import FigureProject, SourceRef
-from core.export_engine import _crop_qimage
+from core.export_engine import _crop_qimage, crop_qimage_around
 from core.band_auto_fit import aspect_fit_placement
 from core.layout_engine import (
     DEFAULT_LANE_WIDTH_PT, LayoutItem, LayoutResult,
@@ -386,6 +385,49 @@ class EditableTextItem(_OverlayTextItem):
                 item._emit_position_changed()
 
 
+class _BlotPixmapItem(QGraphicsPixmapItem):
+    """The pixels of one blot strip, showing exactly the strip's crop box.
+
+    A crop box seldom ends on a pixel edge, so the pixmap holds every pixel
+    the box touches and only the box itself (``view``, in pixmap pixels) is
+    painted.  The box has the proportions of its frame, so the strip fills
+    the frame; rounded to whole pixels it would stand short on two sides.
+    """
+
+    def __init__(self, pixmap: QPixmap, view: QRectF | None = None) -> None:
+        super().__init__(pixmap)
+        whole = QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height()))
+        self._view = QRectF(view) if view is not None and not view.isEmpty() else whole
+
+    def view_rect(self) -> QRectF:
+        return QRectF(self._view)
+
+    def fit_in_frame(self, x: float, y: float, width: float, height: float) -> None:
+        """Show the crop box as large as the frame allows, proportions kept."""
+        placement = aspect_fit_placement(
+            self._view.width(), self._view.height(), width, height
+        )
+        self.setPos(
+            x + placement.x - self._view.x() * placement.scale,
+            y + placement.y - self._view.y() * placement.scale,
+        )
+        self.setTransform(QTransform.fromScale(placement.scale, placement.scale), False)
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(self._view)
+
+    def shape(self) -> QPainterPath:
+        path = QPainterPath()
+        path.addRect(self._view)
+        return path
+
+    def paint(self, painter, option, widget=None) -> None:
+        painter.save()
+        painter.setClipRect(self._view, Qt.ClipOperation.IntersectClip)
+        super().paint(painter, option, widget)
+        painter.restore()
+
+
 # ── Figure canvas ─────────────────────────────────────────────────────────────
 
 class FigureCanvas(QGraphicsView):
@@ -422,6 +464,8 @@ class FigureCanvas(QGraphicsView):
         self.on_text_rotation_changed: Callable[[dict[tuple, dict]], None] | None = None
         self.on_blot_resized: Callable[[list[SourceRef], float, float], None] | None = None
         self.on_blot_selected: Callable[[SourceRef], None] | None = None
+        # Delete on selected blot frames: empty them (back to "no image").
+        self.on_blot_clear_requested: Callable[[list[SourceRef]], None] | None = None
         self.on_blot_selection_cleared: Callable[[], None] | None = None
         self.on_view_interacted: Callable[[], None] | None = None
         self.on_state_about_to_change: Callable[[], None] | None = None
@@ -648,10 +692,25 @@ class FigureCanvas(QGraphicsView):
         }
 
     def blot_preview_image(self, key: tuple) -> QImage | None:
-        """Return a detached copy of the exact visible pixels for one slot."""
+        """Return a detached copy of the pixels shown for one slot.
+
+        A strip that keeps its proportions shows only part of its outermost
+        pixels: ``blot_preview_view`` says which part.
+        """
         for item in self._blot_content_items.get(key, []):
             if isinstance(item, QGraphicsPixmapItem) and not item.pixmap().isNull():
                 return item.pixmap().toImage().copy()
+        return None
+
+    def blot_preview_view(self, key: tuple) -> list[float] | None:
+        """The part (x, y, w, h) of ``blot_preview_image`` the slot shows; None: all of it."""
+        for item in self._blot_content_items.get(key, []):
+            if isinstance(item, _BlotPixmapItem) and not item.pixmap().isNull():
+                view = item.view_rect()
+                whole = QRectF(0.0, 0.0, item.pixmap().width(), item.pixmap().height())
+                if view == whole:
+                    return None
+                return [view.x(), view.y(), view.width(), view.height()]
         return None
 
     def restore_state_snapshot(self, snapshot: dict, *, repopulate_scene: bool = True) -> None:
@@ -754,6 +813,10 @@ class FigureCanvas(QGraphicsView):
         )
 
         for item in content_items:
+            if not isValid(item):
+                # A deferred call can arrive after the figure was rebuilt or
+                # the window closed; such an item is no longer in the scene.
+                continue
             item_rect = item.sceneBoundingRect()
             if (
                 isinstance(item, EditableTextItem)
@@ -1046,21 +1109,13 @@ class FigureCanvas(QGraphicsView):
         ox, oy = off.x(), off.y()
 
         content_group: list = []
-        pm = self._make_blot_pixmap(item, w, h)
+        pm, view = self._make_blot_strip(item, w, h)
         if pm:
-            gi = QGraphicsPixmapItem(pm)
+            gi = _BlotPixmapItem(pm, view)
             gi.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
             gi._preserve_image_aspect = bool(item.preserve_image_aspect)
             if item.preserve_image_aspect:
-                placement = aspect_fit_placement(pm.width(), pm.height(), w, h)
-                gi.setPos(
-                    x + ox + placement.x,
-                    y + oy + placement.y,
-                )
-                gi.setTransform(
-                    QTransform.fromScale(placement.scale, placement.scale),
-                    False,
-                )
+                gi.fit_in_frame(x + ox, y + oy, w, h)
             else:
                 gi.setPos(x + ox, y + oy)
                 gi.setTransform(
@@ -1118,10 +1173,28 @@ class FigureCanvas(QGraphicsView):
             item.image_path,
             item.image_crop_px,
             item.image_transform,
-            item.image_lane_crops_px,
             geometry_transform=item.geometry_transform,
         )
         return None if qimage.isNull() else QPixmap.fromImage(qimage)
+
+    def _make_blot_strip(
+        self, item: LayoutItem, w_scene: float, h_scene: float
+    ) -> tuple[QPixmap | None, QRectF | None]:
+        """The strip's pixels, and the part of them to show (None: all)."""
+        if not item.preserve_image_aspect:
+            return self._make_blot_pixmap(item, w_scene, h_scene), None
+        if not item.image_path or not Path(item.image_path).exists():
+            return None, None
+        # Every pixel the crop box touches; the box itself is what is shown.
+        qimage, view = crop_qimage_around(
+            item.image_path,
+            item.image_crop_px,
+            item.image_transform,
+            geometry_transform=item.geometry_transform,
+        )
+        if qimage.isNull():
+            return None, None
+        return QPixmap.fromImage(qimage), QRectF(*view)
 
     # ── Text ──────────────────────────────────────────────────────────────
 
@@ -1665,6 +1738,10 @@ class FigureCanvas(QGraphicsView):
                 self._emit_blot_resized(refs, width_pt, height_pt),
         )
 
+    def _emit_blot_clear(self, refs: list[SourceRef]) -> None:
+        if self.on_blot_clear_requested is not None:
+            self.on_blot_clear_requested(refs)
+
     def _emit_blot_resized(
         self,
         refs: list[SourceRef],
@@ -1698,21 +1775,10 @@ class FigureCanvas(QGraphicsView):
             if isinstance(item, QGraphicsPixmapItem):
                 pm = item.pixmap()
                 if not pm.isNull():
-                    if bool(getattr(item, "_preserve_image_aspect", False)):
-                        placement = aspect_fit_placement(
-                            pm.width(), pm.height(), width, height
-                        )
-                        item.setPos(
-                            frame_pos.x() + placement.x,
-                            frame_pos.y() + placement.y,
-                        )
-                        item.setTransform(
-                            QTransform.fromScale(
-                                placement.scale,
-                                placement.scale,
-                            ),
-                            False,
-                        )
+                    if isinstance(item, _BlotPixmapItem) and bool(
+                        getattr(item, "_preserve_image_aspect", False)
+                    ):
+                        item.fit_in_frame(frame_pos.x(), frame_pos.y(), width, height)
                     else:
                         item.setPos(frame_pos)
                         item.setTransform(
@@ -1881,37 +1947,6 @@ class FigureCanvas(QGraphicsView):
         item.setSelected(True)
         return item
 
-    def save_overlay(self, path: str | Path) -> None:
-        """Serialize all overlay annotation items to JSON."""
-        data = {
-            "version": 1,
-            "items": self.overlay_items_as_json_data(),
-        }
-        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
-
-    def load_overlay(self, path: str | Path) -> None:
-        """Replace current overlay items from a JSON file."""
-        self._scene.clearFocus()
-        self._scene.clearSelection()
-        self._scene.undo_stack.clear()
-        for item in self._overlay_items:
-            self._scene.removeItem(item)
-        self._overlay_items.clear()
-
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
-        factories = {
-            _OverlayTextItem.TypeName: _OverlayTextItem.from_json,
-            _OverlayBlotItem.TypeName: _OverlayBlotItem.from_json,
-            _OverlayLineItem.TypeName: _OverlayLineItem.from_json,
-        }
-        for item_data in raw.get("items", []):
-            factory = factories.get(item_data.get("type"))
-            if factory is None:
-                continue
-            item = factory(item_data)
-            self._scene.addItem(item)
-            self._overlay_items.append(item)
-
     def set_selected_line_width(self, width: float) -> None:
         """Update pen width of all selected editable LineElementItems."""
         selected = [
@@ -1979,32 +2014,6 @@ class FigureCanvas(QGraphicsView):
                 self._handle_text_position_changed(item)
             elif isinstance(item, _OverlayTextItem):
                 item.fit_width_to_text()
-                item.update_resize_handles()
-        return built_in_styles
-
-    def apply_selected_text_rotation(self, angle: float) -> dict[tuple, dict]:
-        """Set rotation angle in degrees for all selected text items."""
-        items = self.selected_text_items()
-        if not items:
-            return {}
-        self._notify_state_about_to_change()
-        angle = max(-180.0, min(180.0, float(angle)))
-        built_in_styles: dict[tuple, dict] = {}
-        for item in items:
-            item.setRotation(angle)
-            if isinstance(item, EditableTextItem):
-                font = item.font()
-                built_in_styles[item.source_ref.key()] = {
-                    "font_family": font.family(),
-                    "font_size_pt": font.pointSizeF(),
-                    "bold": font.bold(),
-                    "italic": font.italic(),
-                    "underline": font.underline(),
-                    "align": item.text_align(),
-                    "rotation": item.rotation(),
-                }
-                self._handle_text_position_changed(item)
-            elif isinstance(item, _OverlayTextItem):
                 item.update_resize_handles()
         return built_in_styles
 
@@ -2380,6 +2389,9 @@ class FigureCanvas(QGraphicsView):
                         out.w_pt = scene_to_pt(rect.width())
                         out.h_pt = scene_to_pt(rect.height())
                         out.rotation = text_item.rotation()
+                        # What is on the canvas is what is exported, also
+                        # while a text is still being typed.
+                        out.text = text_item.toPlainText()
                     else:
                         offset = self._offsets.get(key)
                         if offset is not None:
@@ -2694,7 +2706,15 @@ class FigureCanvas(QGraphicsView):
                 for key, item in self._line_items.items()
                 if item.isSelected()
             ]
-            if to_remove or built_in_to_remove or built_in_lines_to_remove:
+            # A selected blot frame that holds a strip is emptied, not removed:
+            # it goes back to "no image" and can be filled again.
+            filled_blot_refs = [
+                frame.source_ref
+                for key, frame in self._blot_frames.items()
+                if key in self._selected_blot_keys
+                and getattr(self._blot_layout_items.get(key), "image_path", None)
+            ] if self.on_blot_clear_requested is not None else []
+            if to_remove or built_in_to_remove or built_in_lines_to_remove or filled_blot_refs:
                 self._notify_state_about_to_change()
                 for i in to_remove:
                     self._scene.removeItem(i)
@@ -2710,6 +2730,11 @@ class FigureCanvas(QGraphicsView):
                     self._hidden_line_keys.add(key)
                     self._scene.removeItem(item)
                     self._line_items.pop(key, None)
+                if filled_blot_refs:
+                    # After this key event: emptying a frame draws the figure again.
+                    QTimer.singleShot(
+                        0, lambda refs=list(filled_blot_refs): self._emit_blot_clear(refs)
+                    )
                 event.accept()
                 return
 

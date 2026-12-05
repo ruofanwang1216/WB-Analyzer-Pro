@@ -1,0 +1,21 @@
+# The exact library versions the installers are built with and the tests run
+# on (Python 3.11).  requirements.txt gives the oldest versions that work;
+# this file fixes one set, so that two builds of one version of the
+# application calculate with the same libraries.  The versions in use are
+# written into every export (analysis_record.json, Method sheet).
+PySide6==6.12.1
+PySide6_Addons==6.12.1
+PySide6_Essentials==6.12.1
+shiboken6==6.12.1
+numpy==2.4.6
+scipy==1.17.1
+pandas==3.1.2
+pillow==13.0.0
+openpyxl==3.1.5
+python-pptx==1.0.2
+et_xmlfile==2.0.0
+lxml==6.2.1
+python-dateutil==4.0.0
+typing_extensions==4.16.0
+tzdata==2026.6
+xlsxwriter==3.3.5

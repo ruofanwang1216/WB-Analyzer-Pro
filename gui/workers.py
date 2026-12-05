@@ -10,34 +10,6 @@ from utils.logger import get_logger
 log = get_logger(__name__)
 
 
-class MeasurementWorker(QObject):
-    """
-    Measures inverse-mapped raw-image ROIs at the source image's native depth.
-    """
-
-    progress = Signal(str)      # status text
-    finished = Signal(list)     # list of measurement dicts: {lane, Area, Mean, Min, Max, IntDen, RawIntDen}
-    error = Signal(str)         # error message
-
-    def __init__(
-        self,
-        image_path: str,
-        band_rois: list,
-    ) -> None:
-        super().__init__()
-        self.image_path = image_path
-        self.band_rois = band_rois
-
-    def run(self) -> None:
-        from core.measure import measure_all_lanes
-        self.progress.emit(f"Measuring {len(self.band_rois)} lane(s)…")
-        try:
-            results = measure_all_lanes(self.image_path, self.band_rois)
-            self.finished.emit(results)
-        except Exception as e:
-            self.error.emit(str(e))
-
-
 class UploadConversionWorker(QObject):
     """Convert Image Lab documents without blocking the Qt event loop."""
 

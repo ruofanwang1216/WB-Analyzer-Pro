@@ -98,7 +98,7 @@ PARAM_PANEL_STYLESHEET = f"""
         font-size: 13px;
         font-weight: 700;
     }}
-    QLabel#lanes_label, QLabel#fixed_roi_label {{
+    QLabel#lanes_label {{
         color: {COLOR_TEXT_MUTED};
         font-size: 12px;
     }}
@@ -138,11 +138,11 @@ PARAM_PANEL_STYLESHEET = f"""
     QPushButton#auto_lane_btn {{
         background-color: {COLOR_ACCENT};
         border: 1px solid {COLOR_ACCENT};
-        border-radius: 7px;
+        border-radius: 8px;
         color: #FEFEFE;
-        font-size: 12px;
-        font-weight: 600;
-        padding: 0px 8px;
+        font-size: 13px;
+        font-weight: 700;
+        padding: 0px 14px;
     }}
     QPushButton#auto_lane_btn:hover {{
         background-color: {COLOR_ACCENT_TEXT};
@@ -166,23 +166,10 @@ PARAM_PANEL_STYLESHEET = f"""
     QPushButton#manual_roi_btn:hover {{
         background-color: {COLOR_ACCENT_LIGHT};
     }}
-    QPushButton#fix_roi_btn, QPushButton#cancel_fixed_roi_btn {{
-        font-size: 12px;
-        padding: 0px 10px;
-        border-radius: 6px;
-    }}
-    QListWidget {{
-        background: {COLOR_SURFACE};
-        border: 1px solid {COLOR_BORDER_LIGHT};
-        border-radius: 6px;
-        font-size: 12px;
-    }}
-    QListWidget::item {{
-        padding: 2px 4px;
-    }}
-    QListWidget::item:selected {{
-        background: {COLOR_ACCENT_LIGHT};
-        color: {COLOR_ACCENT_TEXT};
+    QPushButton#manual_roi_btn:disabled {{
+        background-color: transparent;
+        border-color: {COLOR_BORDER};
+        color: {COLOR_TEXT_HINT};
     }}
 """
 
@@ -197,6 +184,3 @@ def restyle_param_panel(panel: QWidget) -> None:
     if layout is not None:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-    fixed_list = getattr(panel, "_fixed_roi_list", None)
-    if fixed_list is not None:
-        fixed_list.setStyleSheet("")

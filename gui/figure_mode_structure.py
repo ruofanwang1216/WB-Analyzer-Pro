@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 from core.figure_project import BlotSlot, ConditionTable, Panel
 from core.layout_engine import LayoutResult, pt_to_scene
 from core.template_engine import TemplateEngine
+from gui.localization import MessageBox
 
 
 class FigureStructureMixin:
@@ -19,7 +20,7 @@ class FigureStructureMixin:
     def _confirm_save_current_template_before_apply(self) -> bool:
         if self._project is None or self._layout_result is None:
             return True
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self,
             "Save Current Figure Template?",
             "Do you want to save the current Figure Template before applying a new layout?",
@@ -50,7 +51,7 @@ class FigureStructureMixin:
                 project, overlay_data = TemplateEngine.restore_user_project(tid)
                 format_state = TemplateEngine.restore_user_template_format_state(tid)
             except Exception as exc:
-                QMessageBox.critical(
+                MessageBox.critical(
                     self,
                     "Load Figure Template",
                     f"Failed to load the Figure Template:\n{exc}",
@@ -75,7 +76,7 @@ class FigureStructureMixin:
                 self._canvas.restore_state_snapshot(canvas_state, repopulate_scene=False)
             elif overlay_data:
                 self._canvas._restore_overlay_from_data(overlay_data)
-            self._rebuild_step4()
+            self._rebuild_fill_step()
             self._recompute_and_refresh()
             return True
 
@@ -97,12 +98,12 @@ class FigureStructureMixin:
             )
         self._project.global_layout.show_condition_table = table_style != "none"
 
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh()
         return True
 
-    def _on_apply_structure(self) -> None:
-        if not self._confirm_save_current_template_before_apply():
+    def _on_apply_structure(self, *, confirm: bool = True) -> None:
+        if confirm and not self._confirm_save_current_template_before_apply():
             return
         n_panels = self._panels_spin.value()
         n_blots  = self._blots_spin.value()
@@ -128,7 +129,7 @@ class FigureStructureMixin:
                 old_panel_count,
                 n_panels,
             )
-        self._rebuild_step4()
+        self._rebuild_fill_step()
         self._recompute_and_refresh(fit_view=False)
         self._canvas.fit_frame_content_to_view()
 
@@ -314,8 +315,6 @@ class FigureStructureMixin:
                     slot = old_slots[si]
                 else:
                     slot = skeleton.panels[pi].blot_slots[si]
-                if slot.lane_count != max(1, n_lanes):
-                    slot.lane_crops = []
                 slot.lane_count = max(1, n_lanes)
                 if slot.bounding_box is not None or slot.lane_rois:
                     slot.reset_equal_lanes()
@@ -354,7 +353,6 @@ class FigureStructureMixin:
             slot.bounding_box = None
             slot.image_transform = None
             slot.geometry_transform = None
-            slot.lane_crops = []
             slot.preserve_image_aspect = False
             slot.saved_preview_path = ""
             slot.lane_count = max(1, n_lanes)

@@ -15,6 +15,11 @@ deps = [
     ("openpyxl", "openpyxl"),
 ]
 
+# The app runs without these; the feature named beside each is then unavailable.
+optional = [
+    ("python-pptx", "pptx", "PPTX export of the figure"),
+]
+
 all_ok = True
 for name, module in deps:
     try:
@@ -23,6 +28,12 @@ for name, module in deps:
     except ModuleNotFoundError as e:
         print(f"✗ {name}: {e}")
         all_ok = False
+for name, module, feature in optional:
+    try:
+        __import__(module)
+        print(f"✓ {name}")
+    except ModuleNotFoundError:
+        print(f"– {name} is not installed (optional): no {feature}")
 
 print()
 

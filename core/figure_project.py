@@ -1,4 +1,4 @@
-"""core/figure_project.py — Data model for WB Plot Figure Generation.
+"""core/figure_project.py — Data model of a Figure Layout figure.
 
 Coordinate-system conventions (strict — never mix between spaces):
 
@@ -105,9 +105,6 @@ class BlotSlot:
     bounding_box: ImageBBox | None # IMAGE_PX; None until ROI is drawn
     lane_count: int = 4
     lane_rois: list[LaneROI] = field(default_factory=list)
-    # Legacy per-lane Auto-Fit crops. Current rendering prefers bounding_box
-    # so older files also retain the original continuous source geometry.
-    lane_crops: list[ImageBBox] = field(default_factory=list)
     # Auto ROI content is a continuous screenshot-style crop and must be
     # uniformly scaled inside its frame without changing source proportions.
     preserve_image_aspect: bool = False
@@ -119,6 +116,10 @@ class BlotSlot:
     # render/export use it so reopening cannot reinterpret TIFF polarity or
     # tone controls differently from what the user saved.
     saved_preview_path: str = ""
+    # The part of that saved crop to show, (x, y, w, h) in its pixels.  The
+    # crop holds every pixel the crop box touches; the box itself seldom ends
+    # on a pixel edge.  None (files saved before 0.5): the whole saved crop.
+    saved_preview_view: list[float] | None = None
     # The crop exactly as it was chosen (Auto-Fit result or manual ROI).
     # bounding_box may be taller: strips of one panel are shown at one height
     # by growing shorter crops vertically from this box.

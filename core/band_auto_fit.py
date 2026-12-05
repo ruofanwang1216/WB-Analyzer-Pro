@@ -9,6 +9,10 @@ from typing import Any
 from core.figure_project import ImageBBox
 
 
+# Membrane kept round the bands of a figure strip, in source-image pixels.
+DEFAULT_AUTO_FIT_MARGIN_PX = 2
+
+
 @dataclass(frozen=True)
 class AspectFitPlacement:
     """Uniform-scale placement of source content inside a target frame."""
@@ -31,13 +35,9 @@ class BandAutoFitResult:
     confidence: float
     low_confidence: bool
     margin_clipped: bool
-    padding_required: bool
     lane_centers_x: tuple[float, ...]
     row_anchor_y: float
     alignment_used: str
-    lane_crop_boxes: tuple[ImageBBox, ...]
-    composite_width: float
-    composite_height: float
 
 
 def aspect_fit_placement(
@@ -109,8 +109,8 @@ def calculate_band_auto_fit(
     search_roi: Any,
     image_width: int,
     image_height: int,
-    horizontal_margin_px: int = 4,
-    vertical_margin_px: int = 4,
+    horizontal_margin_px: int = DEFAULT_AUTO_FIT_MARGIN_PX,
+    vertical_margin_px: int = DEFAULT_AUTO_FIT_MARGIN_PX,
     alignment: str = "center",
     target_row: int | None = None,
     expected_lane_count: int | None = None,
@@ -248,14 +248,9 @@ def calculate_band_auto_fit(
         )
     )
 
-    # Auto mode must remain a screenshot-style crop of one continuous source
-    # rectangle. Never extract lanes independently or translate their vertical
-    # anchors: doing so changes the lanes' original spatial relationship and
-    # makes naturally staggered bands appear artificially level.
-    lane_crop_boxes: tuple[ImageBBox, ...] = ()
-    composite_width = right - left
-    composite_height = bottom - top
-    padding_required = False
+    # The crop is one continuous source rectangle, like a screenshot.  Lanes
+    # are never extracted separately or shifted vertically: that would change
+    # their original spatial relationship and make staggered bands look level.
 
     unique_lanes = len({lane for lane, _rect, _anchor in band_records})
     expected = max(1, int(expected_lane_count or unique_lanes))
@@ -274,13 +269,9 @@ def calculate_band_auto_fit(
         confidence=confidence,
         low_confidence=low_confidence,
         margin_clipped=margin_clipped,
-        padding_required=padding_required,
         lane_centers_x=tuple(lane_centers),
         row_anchor_y=row_anchor,
         alignment_used=alignment_used,
-        lane_crop_boxes=lane_crop_boxes,
-        composite_width=composite_width,
-        composite_height=composite_height,
     )
 
 

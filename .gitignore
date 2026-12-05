@@ -12,3 +12,6 @@ tmp/
 
 # Local test images from raw lab data (not for the repo)
 sample_images/
+
+# Written by the installer build (see core/provenance.py)
+config/build_commit.txt

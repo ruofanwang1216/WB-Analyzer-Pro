@@ -7,17 +7,15 @@ from __future__ import annotations
 import copy
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtGui import QIcon, QKeySequence, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFontComboBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -27,9 +25,6 @@ from core.layout_engine import LayoutResult
 from gui import theming
 from gui.figure_mode_widgets import _FlowLayout
 from gui.figure_mode_styles import (
-    _PANEL_BTN_H,
-    _PANEL_BTN_STYLE,
-    _PANEL_HEADING_STYLE,
     _SAVE_BTN_STYLE,
 )
 from utils.i18n import tr
@@ -116,9 +111,9 @@ class CanvasToolbarMixin:
 
         reset_btn = QPushButton("Reset")
         reset_btn.setStyleSheet(_RIBBON_BTN_STYLE)
-        reset_btn.setToolTip("Clear only the WB Plot Figure Generation canvas and controls")
+        reset_btn.setToolTip("Clear the figure canvas and its controls")
         reset_btn.setFixedHeight(_RIBBON_H)
-        reset_btn.clicked.connect(self._on_reset_figure_generation)
+        reset_btn.clicked.connect(self._on_reset_figure)
         row1.addWidget(reset_btn)
 
         # ── Save buttons (shown on the "Save & Export" step) ──────────────
@@ -444,6 +439,7 @@ class CanvasToolbarMixin:
                 else:
                     self._recompute_and_refresh(fit_view=False)
             self._on_canvas_selection_changed()
+            self._sync_size_marks_button()
         finally:
             self._restoring_canvas_undo = False
             self._annot_undo_btn.setEnabled(bool(self._canvas_undo_stack))

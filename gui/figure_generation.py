@@ -1,4 +1,4 @@
-"""Figure Generation UI workflows (modular, non-analysis logic)."""
+"""Data table and bar chart of the Quantify & Plot workspace."""
 from __future__ import annotations
 
 import copy
@@ -18,14 +18,14 @@ from PySide6.QtGui import (
     QPainter,
     QPdfWriter,
     QPen,
+    QPolygonF,
+    QTransform,
 )
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
     QDialog,
-    QDialogButtonBox,
-    QFileDialog,
     QFontComboBox,
     QFormLayout,
     QHBoxLayout,
@@ -47,11 +47,14 @@ from PySide6.QtWidgets import (
 )
 import numpy as np
 import pandas as pd
+from shiboken6 import isValid
 
 from config.settings import (
     COLOR_ACCENT,
     COLOR_ACCENT_DARK,
     COLOR_ACCENT_LIGHT,
+    COLOR_ACCENT_TEXT,
+    COLOR_BG,
     COLOR_BORDER,
     COLOR_BORDER_LIGHT,
     COLOR_SURFACE,
@@ -60,34 +63,12 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from gui import theming
-from utils.i18n import LANG_EN, LANG_ZH_CN, tr, tr_display
+from core import normalization
+from core.normalization import ERROR_KINDS, ERROR_SD
+from core.quant_session import METRIC_NET, METRIC_RAW
+from utils.i18n import LANG_EN, LANG_ZH_CN, tr
+from gui.localization import MessageBox, translate_widget_tree
 
-
-def _translate_widget_tree(root: QWidget, language: str) -> None:
-    """Translate static controls in a figure-generation widget tree.
-
-    Combobox display labels are intentionally left alone: several use their
-    visible English value as an internal style key.
-    """
-    for label in root.findChildren(QLabel):
-        label.setText(tr_display(label.text(), language))
-        label.setToolTip(tr_display(label.toolTip(), language))
-    for button in root.findChildren(QPushButton):
-        button.setText(tr_display(button.text(), language))
-        button.setToolTip(tr_display(button.toolTip(), language))
-    for checkbox in root.findChildren(QCheckBox):
-        checkbox.setText(tr_display(checkbox.text(), language))
-        checkbox.setToolTip(tr_display(checkbox.toolTip(), language))
-    for list_widget in root.findChildren(QListWidget):
-        for index in range(list_widget.count()):
-            item = list_widget.item(index)
-            item.setText(tr_display(item.text(), language))
-    for spin in root.findChildren(QSpinBox):
-        spin.setPrefix(tr_display(spin.prefix(), language))
-        spin.setSuffix(tr_display(spin.suffix(), language))
-    for spin in root.findChildren(QDoubleSpinBox):
-        spin.setPrefix(tr_display(spin.prefix(), language))
-        spin.setSuffix(tr_display(spin.suffix(), language))
 
 class _DSpin(QDoubleSpinBox):
     """QDoubleSpinBox that selects all text on click for easy replacement."""
@@ -107,143 +88,6 @@ def _index_to_group_label(index: int) -> str:
         n, rem = divmod(n - 1, 26)
         chars.append(chr(ord("A") + rem))
     return "".join(reversed(chars))
-
-
-class FigureTypeDialog(QDialog):
-    """Modal figure-type selector."""
-
-    def __init__(self, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Figure Generation")
-        self.setModal(True)
-        self.setMinimumWidth(320)
-        self._selection: str | None = None
-        self._language = LANG_EN
-        self._build_ui()
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Figure Generation", language))
-        _translate_widget_tree(self, language)
-
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(12)
-
-        title = QLabel("Choose table type")
-        title.setStyleSheet(f"font-size: 13px; font-weight: 600; color: {COLOR_TEXT};")
-        root.addWidget(title)
-
-        row = QHBoxLayout()
-        row.setSpacing(10)
-
-        column_btn = QPushButton("Column")
-        grouped_btn = QPushButton("Grouped")
-        for btn in (column_btn, grouped_btn):
-            btn.setMinimumHeight(36)
-            btn.setStyleSheet(
-                "QPushButton {"
-                "background-color: #E6EEF3;"
-                "border: 1px solid #BACAD5;"
-                "border-radius: 6px;"
-                "color: #385161;"
-                "padding: 6px 10px;"
-                "font-size: 12px;"
-                "font-weight: 600;"
-                "}"
-                "QPushButton:hover {"
-                "background-color: #DCE7EE;"
-                "}"
-            )
-        column_btn.clicked.connect(lambda: self._select("column"))
-        grouped_btn.clicked.connect(lambda: self._select("grouped"))
-        row.addWidget(column_btn)
-        row.addWidget(grouped_btn)
-        root.addLayout(row)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-
-    def _select(self, selection: str) -> None:
-        self._selection = selection
-        self.accept()
-
-    @property
-    def selection(self) -> str | None:
-        return self._selection
-
-
-@dataclass(frozen=True)
-class ColumnInput:
-    samples: int
-    replicates: int
-
-
-class ColumnSetupDialog(QDialog):
-    """Modal input dialog for Column table dimensions."""
-
-    def __init__(
-        self,
-        parent=None,
-        *,
-        default_samples: int = 3,
-        default_replicates: int = 3,
-    ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Column Setup")
-        self.setModal(True)
-        self.setMinimumWidth(300)
-        self._language = LANG_EN
-        self._default_samples = max(1, int(default_samples))
-        self._default_replicates = max(1, int(default_replicates))
-        self._build_ui()
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Column Setup", language))
-        _translate_widget_tree(self, language)
-
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 16, 16, 16)
-        root.setSpacing(10)
-
-        note = QLabel("Enter table dimensions")
-        note.setStyleSheet(f"font-size: 12px; font-weight: 600; color: {COLOR_TEXT};")
-        root.addWidget(note)
-
-        self._samples_spin = QSpinBox()
-        self._samples_spin.setRange(1, 999)
-        self._samples_spin.setValue(self._default_samples)
-        self._samples_spin.setPrefix("Samples: ")
-        self._samples_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._samples_spin)
-
-        self._replicates_spin = QSpinBox()
-        self._replicates_spin.setRange(1, 999)
-        self._replicates_spin.setValue(self._default_replicates)
-        self._replicates_spin.setPrefix("Replicates: ")
-        self._replicates_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._replicates_spin)
-
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        self._button_box = buttons
-        ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        if ok_button is not None:
-            ok_button.setObjectName("columnSetupOkButton")
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        root.addWidget(buttons)
-
-    def get_input(self) -> ColumnInput:
-        return ColumnInput(
-            samples=int(self._samples_spin.value()),
-            replicates=int(self._replicates_spin.value()),
-        )
 
 
 class _ColumnTableWidget(QTableWidget):
@@ -292,6 +136,18 @@ class _GroupHeaderView(QHeaderView):
             self.groupClicked.emit(section - 2)
 
 
+DEFAULT_Y_TITLE = "Relative Protein Level"
+ERROR_KIND_TOOLTIP = (
+    "What the error bars show. SD: the spread of the replicates. "
+    "SEM: SD ÷ √n. 95% CI: SEM × t. A group with one replicate has no error bar."
+)
+NO_SPREAD_TOOLTIP = (
+    "Every group has one replicate, so no error bar can be drawn: SD, SEM and 95% CI "
+    "all need at least two replicates of the protein."
+)
+DATA_POINTS_TOOLTIP = "Show every replicate as a point on its bar."
+
+
 @dataclass
 class FigureStyleConfig:
     """Visual style of the quantification bar graph.
@@ -318,7 +174,7 @@ class FigureStyleConfig:
     x_title_bold: bool = True
     x_title_offset_x: int = 0
     x_title_offset_y: int = 0
-    y_title: str = "Relative Protein Level"
+    y_title: str = DEFAULT_Y_TITLE
     y_title_font_size: int = 17
     y_title_bold: bool = True
     y_title_offset_x: int = 0
@@ -348,6 +204,7 @@ class FigureStyleConfig:
     bar_border_width: float = 3.0
     bar_palette: str = "single"  # key of BAR_PALETTES, or "single"
     show_error: bool = True
+    error_kind: str = ERROR_SD  # sd, sem or ci95 (core.normalization.ERROR_KINDS)
     error_thickness: float = 1.5
     show_scatter: bool = False
     scatter_size: float = 6.0
@@ -395,6 +252,49 @@ def _clone_style_config(source: FigureStyleConfig) -> FigureStyleConfig:
     return target
 
 
+def style_config_to_dict(cfg: FigureStyleConfig) -> dict:
+    """The look of the chart as plain data (colours as "#AARRGGBB")."""
+    out: dict = {}
+    for key, value in cfg.__dict__.items():
+        if key == "colors":
+            out[key] = {k: QColor(v).name(QColor.NameFormat.HexArgb) for k, v in value.items()}
+        elif isinstance(value, QColor):
+            out[key] = value.name(QColor.NameFormat.HexArgb)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def style_config_from_dict(data: dict | None) -> FigureStyleConfig:
+    """A chart look read back; anything missing or unreadable keeps its default."""
+    cfg = FigureStyleConfig()
+    for key, value in (data or {}).items():
+        if key not in cfg.__dict__:
+            continue
+        default = getattr(cfg, key)
+        if key == "colors":
+            if isinstance(value, dict):
+                for name, colour in value.items():
+                    if QColor(str(colour)).isValid():
+                        cfg.colors[str(name)] = QColor(str(colour))
+        elif isinstance(default, QColor):
+            if QColor(str(value)).isValid():
+                setattr(cfg, key, QColor(str(value)))
+        elif isinstance(default, bool):
+            setattr(cfg, key, bool(value))
+        elif isinstance(default, (int, float)) and not isinstance(value, (int, float)):
+            continue
+        elif isinstance(default, str) and not isinstance(value, str):
+            continue
+        elif isinstance(default, int) and not isinstance(default, bool):
+            setattr(cfg, key, int(value))
+        else:
+            setattr(cfg, key, value)
+    if cfg.error_kind not in dict(ERROR_KINDS):
+        cfg.error_kind = ERROR_SD
+    return cfg
+
+
 def _style_config_signature(cfg: FigureStyleConfig) -> tuple:
     parts: list[tuple[str, object]] = []
     for key in sorted(cfg.__dict__.keys()):
@@ -407,6 +307,50 @@ def _style_config_signature(cfg: FigureStyleConfig) -> tuple:
         else:
             parts.append((key, value))
     return tuple(parts)
+
+
+# The chart style window in the look of the rest of the app (source palette;
+# the theme translates it for dark mode).  Number fields are plain pills like
+# the Groups and Replicates fields: type, scroll or use the arrow keys.
+_CHART_STYLE_DIALOG_CSS = (
+    f"QDialog {{ background-color: {COLOR_BG}; }}"
+    f"QLabel {{ background: transparent; color: {COLOR_TEXT_MUTED}; font-size: 12px; }}"
+    f"QCheckBox {{ background: transparent; color: {COLOR_TEXT}; font-size: 13px; }}"
+    "QListWidget {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    "border-radius: 8px; padding: 4px; outline: none; font-size: 13px;"
+    "}"
+    f"QListWidget::item {{ padding: 6px 10px; border-radius: 6px; color: {COLOR_TEXT}; }}"
+    "QListWidget::item:selected {"
+    f"background-color: {COLOR_ACCENT_LIGHT}; color: {COLOR_ACCENT_TEXT};"
+    "}"
+    "QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    f"border-radius: 6px; padding: 3px 8px; min-height: 20px; color: {COLOR_TEXT};"
+    "font-size: 13px;"
+    "}"
+    "QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {"
+    f"border: 1px solid {COLOR_ACCENT};"
+    "}"
+    "QSpinBox::up-button, QDoubleSpinBox::up-button,"
+    "QSpinBox::down-button, QDoubleSpinBox::down-button"
+    "{ subcontrol-origin: border; width: 0px; }"
+    "QComboBox::drop-down { border: none; width: 22px; }"
+    "QComboBox::down-arrow {"
+    "image: url(theme:chevron-down); width: 10px; height: 10px; margin-right: 8px;"
+    "}"
+    "QPushButton {"
+    f"background-color: {COLOR_SURFACE}; border: 1px solid {COLOR_BORDER};"
+    f"border-radius: 7px; color: {COLOR_TEXT}; padding: 5px 14px;"
+    "font-size: 13px; font-weight: 600;"
+    "}"
+    f"QPushButton:hover {{ background-color: {COLOR_ACCENT_LIGHT}; }}"
+    "QPushButton#chartStyleOkButton {"
+    f"background-color: {COLOR_ACCENT}; border: 1px solid {COLOR_ACCENT_DARK};"
+    f"color: {COLOR_SURFACE};"
+    "}"
+    f"QPushButton#chartStyleOkButton:hover {{ background-color: {COLOR_ACCENT_DARK}; }}"
+)
 
 
 class FigureControlDialog(QDialog):
@@ -430,7 +374,8 @@ class FigureControlDialog(QDialog):
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Figure Modification Panel")
+        self.setWindowTitle("Chart Style")
+        self.setStyleSheet(_CHART_STYLE_DIALOG_CSS)
         self.resize(640, 420)
         self._cfg = style_config
         self._language = LANG_EN
@@ -439,16 +384,16 @@ class FigureControlDialog(QDialog):
 
     def set_language(self, language: str) -> None:
         self._language = language
-        self.setWindowTitle(tr("Figure Modification Panel", language))
-        _translate_widget_tree(self, language)
+        self.setWindowTitle(tr("Chart Style", language))
+        translate_widget_tree(self, language, combo_items=False)
 
     def _build_ui(self, initial_section: str) -> None:
         root = QHBoxLayout(self)
-        root.setContentsMargins(10, 10, 10, 10)
-        root.setSpacing(10)
+        root.setContentsMargins(14, 14, 14, 14)
+        root.setSpacing(12)
 
         self._sidebar = QListWidget()
-        self._sidebar.setFixedWidth(145)
+        self._sidebar.setFixedWidth(130)
         for label, _key in self._SECTIONS:
             self._sidebar.addItem(label)
         root.addWidget(self._sidebar, 0)
@@ -474,6 +419,7 @@ class FigureControlDialog(QDialog):
         button_row.addWidget(cancel_btn)
 
         ok_btn = QPushButton("OK")
+        ok_btn.setObjectName("chartStyleOkButton")
         ok_btn.setToolTip("Apply changes, save, and close")
         ok_btn.clicked.connect(lambda: (self.confirmRequested.emit(), self.accept()))
         button_row.addWidget(ok_btn)
@@ -515,10 +461,6 @@ class FigureControlDialog(QDialog):
 
     def _emit_changed(self) -> None:
         self.styleChanged.emit()
-
-    @staticmethod
-    def _copy_color(value: QColor) -> QColor:
-        return QColor(value)
 
     def _apply_defaults(self) -> None:
         _copy_style_config_into(self._cfg, FigureStyleConfig())
@@ -891,6 +833,19 @@ class FigureControlDialog(QDialog):
         err_chk.toggled.connect(lambda checked: (setattr(self._cfg, "show_error", bool(checked)), self._emit_changed()))
         form.addRow("", err_chk)
 
+        err_kind_combo = QComboBox()
+        for kind, label in ERROR_KINDS:
+            err_kind_combo.addItem(label, kind)
+        err_kind_combo.setCurrentIndex(max(0, err_kind_combo.findData(self._cfg.error_kind)))
+        err_kind_combo.setToolTip(ERROR_KIND_TOOLTIP)
+        err_kind_combo.currentIndexChanged.connect(
+            lambda _index: (
+                setattr(self._cfg, "error_kind", err_kind_combo.currentData() or ERROR_SD),
+                self._emit_changed(),
+            )
+        )
+        form.addRow("Error Bars", err_kind_combo)
+
         err_thick_spin = _DSpin()
         err_thick_spin.setRange(0.5, 4.0)
         err_thick_spin.setSingleStep(0.1)
@@ -901,7 +856,7 @@ class FigureControlDialog(QDialog):
         )
         form.addRow("Error Thickness", err_thick_spin)
 
-        scatter_chk = QCheckBox("Show scatter points")
+        scatter_chk = QCheckBox("Show data points")
         scatter_chk.setChecked(self._cfg.show_scatter)
         scatter_chk.toggled.connect(lambda checked: (setattr(self._cfg, "show_scatter", bool(checked)), self._emit_changed()))
         form.addRow("", scatter_chk)
@@ -914,7 +869,7 @@ class FigureControlDialog(QDialog):
         scatter_size_spin.valueChanged.connect(
             lambda value: (setattr(self._cfg, "scatter_size", float(value)), self._emit_changed())
         )
-        form.addRow("Scatter Size", scatter_size_spin)
+        form.addRow("Point Size", scatter_size_spin)
 
         def _mk_button(key: str, label: str) -> None:
             btn = QPushButton(label)
@@ -926,7 +881,7 @@ class FigureControlDialog(QDialog):
         _mk_button("bar", "Bar Color")
         _mk_button("border", "Border Color")
         _mk_button("error", "Error Color")
-        _mk_button("scatter", "Scatter Color")
+        _mk_button("scatter", "Point Color")
         return panel
 
     def _update_color_button(self, key: str) -> None:
@@ -969,17 +924,37 @@ class FigureControlDialog(QDialog):
         self._emit_changed()
 
 
+class _InlineTextEdit(QLineEdit):
+    """The one-line editor that opens over a text of the chart; Esc leaves it unchanged."""
+
+    cancelled = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class _PrismBarPlotWidget(QWidget):
     """Column bar graph drawn in the GraphPad Prism look.
 
     All geometry is computed in *figure units* (1 unit = 1 pt in the exported
     PDF).  The on-screen widget is the figure scaled by ``display_scale``, so
     zooming the preview never changes the figure's proportions.
+
+    As in Prism, double-clicking a text (the figure title, an axis title or a
+    group name under a bar) edits it where it stands.
     """
 
     clicked = Signal()
     openControlPanel = Signal(str)
     styleEdited = Signal()
+    textEdited = Signal()                 # a title was retyped on the chart
+    groupNameEdited = Signal(int, str)    # group position, new name
+
+    _TITLE_TARGETS = ("title", "x_title", "y_title")
 
     _TICK_LEN = 9.0
     _TICK_GAP = 5.0
@@ -993,9 +968,18 @@ class _PrismBarPlotWidget(QWidget):
         means: list[float],
         errors: list[float],
         style_config: FigureStyleConfig | None = None,
+        title_hints: dict[str, str] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
+        # Faint on-screen stand-ins for an empty axis title, so there is
+        # something to double-click.  They are never exported.
+        self._title_hints = dict(title_hints or {})
+        self._edit_tip = self._title_hints.pop("tip", "")
+        self._group_label_polys: list[QPolygonF] = []
+        self._group_label_anchors: list[QPointF] = []
+        self._text_editor: _InlineTextEdit | None = None
+        self._text_edit_target: tuple[str, int] | None = None
         self._group_names = group_names
         self._grouped_values = grouped_values
         self._means = means
@@ -1022,6 +1006,21 @@ class _PrismBarPlotWidget(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
 
+    def shown_errors(self) -> list[float]:
+        """Half the height of each group's error bar, for the kind chosen in the style.
+
+        Calculated from the replicate values, so another choice (SD, SEM, 95%
+        CI) redraws at once; 0 for a group with fewer than two values.  A
+        chart built without replicate values keeps the errors it was given.
+        """
+        if not any(self._grouped_values):
+            return list(self._errors)
+        kind = self._style_config.error_kind
+        return [
+            normalization.error_bar([float(v) for v in values], kind) or 0.0
+            for values in self._grouped_values
+        ]
+
     # ------------------------------------------------------------------ scale
     def set_display_scale(self, scale: float) -> None:
         self._display_scale = max(0.05, float(scale))
@@ -1041,7 +1040,9 @@ class _PrismBarPlotWidget(QWidget):
     def _update_handle_rects(self) -> None:
         """Compute handle positions via a fresh compute_layout call."""
         _y_min, _y_max, major_ticks, _minor = self._axis_ticks()
-        layout = self.compute_layout(self._style_config, self._logical_size(), major_ticks)
+        layout = self.compute_layout(
+            self._style_config, self._logical_size(), major_ticks, hints=True
+        )
         p = layout["plot"]
         if p.isNull() or p.width() <= 10 or p.height() <= 10:
             return
@@ -1079,7 +1080,22 @@ class _PrismBarPlotWidget(QWidget):
                         event.accept()
                         return
 
-            # 2. Left-click on the Y axis area → show Y handles (check Y before X to
+            # 2. A title lies inside its axis area, so it is tried first: a click
+            #    selects it (arrow keys then nudge it).
+            for name, rect in (
+                ("title", self._title_hit_rect),
+                ("x_title", self._x_title_hit_rect),
+                ("y_title", self._y_title_hit_rect),
+            ):
+                if rect.contains(pos):
+                    self.setFocus(Qt.FocusReason.MouseFocusReason)
+                    self._axis_handle_mode = None
+                    self._selected_text_object = name
+                    self.update()
+                    event.accept()
+                    return
+
+            # 3. Left-click on the Y axis area → show Y handles (check Y before X to
             #    avoid the corner ambiguity at plot.left(), plot.bottom()).
             if self._y_axis_hit_rect.contains(pos):
                 new_mode = "y" if self._axis_handle_mode != "y" else None
@@ -1090,7 +1106,7 @@ class _PrismBarPlotWidget(QWidget):
                 event.accept()
                 return
 
-            # 3. Left-click on the X axis area → show X handles.
+            # 4. Left-click on the X axis area → show X handles.
             if self._x_axis_hit_rect.contains(pos):
                 new_mode = "x" if self._axis_handle_mode != "x" else None
                 self._axis_handle_mode = new_mode
@@ -1100,28 +1116,13 @@ class _PrismBarPlotWidget(QWidget):
                 event.accept()
                 return
 
-            # 4. Click elsewhere → dismiss handles.
+            # 5. Click elsewhere → dismiss handles.
             if self._axis_handle_mode is not None:
                 self._axis_handle_mode = None
                 self.update()
 
-            # 5. Regular left-click handling (text labels, bars, etc.).
+            # 6. Bars open their style settings.
             self.setFocus(Qt.FocusReason.MouseFocusReason)
-            if self._title_hit_rect.contains(pos):
-                self._selected_text_object = "title"
-                self.update()
-                event.accept()
-                return
-            if self._x_title_hit_rect.contains(pos):
-                self._selected_text_object = "x_title"
-                self.update()
-                event.accept()
-                return
-            if self._y_title_hit_rect.contains(pos):
-                self._selected_text_object = "y_title"
-                self.update()
-                event.accept()
-                return
             for bar_rect in self._bar_hit_rects:
                 if bar_rect.contains(pos):
                     self.openControlPanel.emit("style")
@@ -1159,6 +1160,10 @@ class _PrismBarPlotWidget(QWidget):
                 self.styleEdited.emit()
             event.accept()
             return
+        target = self._text_target_at(self._to_logical(event.position()))
+        tip = self._edit_tip if target is not None and self._text_editor is None else ""
+        if tip != self.toolTip():
+            self.setToolTip(tip)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event) -> None:
@@ -1173,9 +1178,12 @@ class _PrismBarPlotWidget(QWidget):
     def mouseDoubleClickEvent(self, event) -> None:
         self.clicked.emit()
         pos = self._to_logical(event.position())
-        if self._title_hit_rect.contains(pos):
-            self.openControlPanel.emit("general")
-        elif self._y_axis_hit_rect.contains(pos):
+        target = self._text_target_at(pos)
+        if target is not None:
+            self.begin_text_edit(*target)
+            event.accept()
+            return
+        if self._y_axis_hit_rect.contains(pos):
             self.openControlPanel.emit("axis")
         elif self._x_axis_hit_rect.contains(pos):
             self.openControlPanel.emit("axis")
@@ -1183,6 +1191,116 @@ class _PrismBarPlotWidget(QWidget):
             self.openControlPanel.emit("general")
         event.accept()
         super().mouseDoubleClickEvent(event)
+
+    # ------------------------------------------------------------------ text editing
+    def _text_target_at(self, pos: QPoint) -> tuple[str, int] | None:
+        """The editable text under a point (figure units): a title or a group name."""
+        for name, rect in (
+            ("title", self._title_hit_rect),
+            ("x_title", self._x_title_hit_rect),
+            ("y_title", self._y_title_hit_rect),
+        ):
+            if rect.contains(pos):
+                return name, -1
+        point = QPointF(pos)
+        for index, polygon in enumerate(self._group_label_polys):
+            if polygon.containsPoint(point, Qt.FillRule.OddEvenFill):
+                return "group", index
+        return None
+
+    def is_editing_text(self) -> bool:
+        return self._text_editor is not None
+
+    def begin_text_edit(self, target: str, index: int = -1) -> bool:
+        """Open the editor over a title ("title", "x_title", "y_title") or a group name."""
+        self._finish_text_edit(commit=True)
+        cfg = self._style_config
+        if target == "group":
+            if not (0 <= index < len(self._group_names) and index < len(self._group_label_anchors)):
+                return False
+            text = self._group_names[index]
+            anchor = self._group_label_anchors[index]
+            font_size = cfg.tick_label_font_size
+            centred_on_anchor = False
+        elif target in self._TITLE_TARGETS:
+            rect = {
+                "title": self._title_hit_rect,
+                "x_title": self._x_title_hit_rect,
+                "y_title": self._y_title_hit_rect,
+            }[target]
+            if rect.isNull():
+                return False
+            text = str(getattr(cfg, target))
+            anchor = QPointF(rect.center())
+            font_size = int(getattr(cfg, f"{target}_font_size"))
+            centred_on_anchor = True
+        else:
+            return False
+
+        scale = self._display_scale
+        editor = _InlineTextEdit(self)
+        editor.setObjectName("chart_text_editor")
+        font = QFont(cfg.font_family)
+        font.setPixelSize(int(max(12, min(22, round(font_size * scale)))))
+        editor.setFont(font)
+        editor.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # The figure page is white in both themes, and so is its editor.
+        editor.setProperty("_theme_static", True)
+        editor.setStyleSheet(
+            "QLineEdit { background: #FFFFFF; color: #000000; border: 1px solid #4A6A8A;"
+            " border-radius: 3px; padding: 1px 4px; selection-background-color: #B8D0E8;"
+            " selection-color: #000000; }"
+        )
+        editor.setText(text)
+        metrics = QFontMetrics(font)
+        width = min(self.width(), max(150, metrics.horizontalAdvance(text) + 44))
+        height = metrics.height() + 8
+        x = anchor.x() * scale - width / 2.0
+        y = anchor.y() * scale - (height / 2.0 if centred_on_anchor else 0.0)
+        x = max(0.0, min(float(self.width() - width), x))
+        y = max(0.0, min(float(self.height() - height), y))
+        editor.setGeometry(int(round(x)), int(round(y)), int(width), int(height))
+        editor.editingFinished.connect(self._commit_text_edit)
+        editor.cancelled.connect(self._cancel_text_edit)
+        self._text_editor = editor
+        self._text_edit_target = (target, index)
+        self._axis_handle_mode = None
+        self._selected_text_object = None
+        editor.show()
+        editor.selectAll()
+        editor.setFocus(Qt.FocusReason.MouseFocusReason)
+        self.update()
+        return True
+
+    def _commit_text_edit(self) -> None:
+        self._finish_text_edit(commit=True)
+
+    def _cancel_text_edit(self) -> None:
+        self._finish_text_edit(commit=False)
+
+    def _finish_text_edit(self, *, commit: bool) -> None:
+        editor = self._text_editor
+        target = self._text_edit_target
+        if editor is None or target is None:
+            return
+        # Cleared first: hiding the editor takes its focus, which reports
+        # "editing finished" once more.
+        self._text_editor = None
+        self._text_edit_target = None
+        text = editor.text().strip()
+        editor.hide()
+        editor.deleteLater()
+        self.update()
+        if not commit:
+            return
+        name, index = target
+        if name == "group":
+            # A group cannot be nameless; an emptied field keeps the old name.
+            if text and 0 <= index < len(self._group_names) and text != self._group_names[index]:
+                self.groupNameEdited.emit(index, text)
+        elif text != str(getattr(self._style_config, name)).strip():
+            setattr(self._style_config, name, text)
+            self.textEdited.emit()
 
     def keyPressEvent(self, event) -> None:
         if self._selected_text_object is None:
@@ -1239,7 +1357,7 @@ class _PrismBarPlotWidget(QWidget):
     def _data_values(self) -> list[float]:
         cfg = self._style_config
         values: list[float] = [0.0]
-        for mean, err in zip(self._means, self._errors):
+        for mean, err in zip(self._means, self.shown_errors()):
             values.append(float(mean))
             if cfg.show_error:
                 values.extend((float(mean) + float(err), float(mean) - float(err)))
@@ -1247,10 +1365,6 @@ class _PrismBarPlotWidget(QWidget):
             for vals in self._grouped_values:
                 values.extend(float(v) for v in vals)
         return [v for v in values if math.isfinite(v)]
-
-    def _resolve_y_range(self, _peak_values: list[float] | None = None) -> tuple[float, float]:
-        y_min, y_max, _interval = self._resolve_axis()
-        return y_min, y_max
 
     def _resolve_axis(self) -> tuple[float, float, float]:
         cfg = self._style_config
@@ -1301,25 +1415,6 @@ class _PrismBarPlotWidget(QWidget):
                 text = text[1:]
             labels.append(text)
         return labels
-
-    @staticmethod
-    def _axis_max(values: list[float]) -> float:
-        if not values:
-            return 1.0
-        peak = max(values)
-        if peak <= 0:
-            return 1.0
-        magnitude = 10 ** math.floor(math.log10(peak))
-        scaled = peak / magnitude
-        if scaled <= 1:
-            nice = 1
-        elif scaled <= 2:
-            nice = 2
-        elif scaled <= 5:
-            nice = 5
-        else:
-            nice = 10
-        return nice * magnitude
 
     @staticmethod
     def _pen_style(name: str) -> Qt.PenStyle:
@@ -1380,7 +1475,21 @@ class _PrismBarPlotWidget(QWidget):
         return font
 
     # ------------------------------------------------------------------ layout
-    def _margins(self, config: FigureStyleConfig, major_ticks: list[float], plot_w: float) -> dict[str, float]:
+    def _title_text(self, config: FigureStyleConfig, name: str, hints: bool) -> str:
+        """An axis title, or on screen (``hints``) its grey stand-in when it is empty."""
+        text = str(getattr(config, name))
+        if text.strip() or not hints:
+            return text
+        return self._title_hints.get(name, "")
+
+    def _margins(
+        self,
+        config: FigureStyleConfig,
+        major_ticks: list[float],
+        plot_w: float,
+        *,
+        hints: bool = False,
+    ) -> dict[str, float]:
         tick_font = self._font(config.tick_label_font_size, config.tick_label_bold)
         fm = QFontMetrics(tick_font)
         labels = self._tick_labels(major_ticks) or ["0"]
@@ -1389,7 +1498,7 @@ class _PrismBarPlotWidget(QWidget):
         x_axis_w = float(config.x_axis_thickness)
 
         y_title_w = 0.0
-        if config.y_title.strip():
+        if self._title_text(config, "y_title", hints).strip():
             y_title_w = QFontMetrics(self._font(config.y_title_font_size, config.y_title_bold)).height() + 10.0
 
         left = self._EDGE + y_title_w + max_y_label_w + self._TICK_GAP + self._TICK_LEN + y_axis_w / 2.0
@@ -1420,7 +1529,7 @@ class _PrismBarPlotWidget(QWidget):
             left = max(left, overflow_left + self._EDGE)
 
         x_title_h = 0.0
-        if config.x_title.strip():
+        if self._title_text(config, "x_title", hints).strip():
             x_title_h = QFontMetrics(self._font(config.x_title_font_size, config.x_title_bold)).height() + 10.0
 
         bottom = self._EDGE + x_axis_w / 2.0 + self._TICK_LEN + self._TICK_GAP + x_tick_h + x_title_h
@@ -1433,13 +1542,17 @@ class _PrismBarPlotWidget(QWidget):
             "x_tick_h": float(x_tick_h),
         }
 
-    def preferred_size(self) -> QSize:
-        """Figure size (in figure units) that fits the plot area and all labels."""
+    def preferred_size(self, *, for_export: bool = False) -> QSize:
+        """Figure size (in figure units) that fits the plot area and all labels.
+
+        On screen an empty axis title keeps its place, shown as a grey stand-in
+        to double-click; the exported page has no such room.
+        """
         cfg = self._style_config
         _y_min, _y_max, major, _minor = self._axis_ticks()
         plot_w = max(20, int(cfg.plot_width))
         plot_h = max(20, int(cfg.plot_height))
-        m = self._margins(cfg, major, plot_w)
+        m = self._margins(cfg, major, plot_w, hints=not for_export)
         return QSize(int(m["left"] + plot_w + m["right"]), int(m["top"] + plot_h + m["bottom"]))
 
     def compute_layout(
@@ -1447,11 +1560,13 @@ class _PrismBarPlotWidget(QWidget):
         config: FigureStyleConfig,
         size: QSize,
         major_ticks: list[float] | None = None,
+        *,
+        hints: bool = False,
     ) -> dict[str, QRect]:
         major_ticks = major_ticks or []
         desired_w = max(20, int(config.plot_width))
         desired_h = max(20, int(config.plot_height))
-        m = self._margins(config, major_ticks, desired_w)
+        m = self._margins(config, major_ticks, desired_w, hints=hints)
         left, top, right, bottom = int(m["left"]), int(m["top"]), int(m["right"]), int(m["bottom"])
 
         available_w = max(20, size.width() - left - right)
@@ -1488,7 +1603,7 @@ class _PrismBarPlotWidget(QWidget):
             plot.left() - config.y_axis_thickness / 2.0 - self._TICK_LEN - self._TICK_GAP - m["y_label_w"]
         )
         text_h = y_title_metrics.height()
-        text_w = y_title_metrics.horizontalAdvance(config.y_title)
+        text_w = y_title_metrics.horizontalAdvance(self._title_text(config, "y_title", hints))
         y_title_center_x = y_label_left - 10 - text_h / 2.0
         y_title_center_y = plot.center().y()
         y_title_rect = QRect(
@@ -1524,7 +1639,7 @@ class _PrismBarPlotWidget(QWidget):
         y_min, y_max, major_ticks, minor_ticks = self._axis_ticks()
         y_range = max(1e-9, y_max - y_min)
 
-        layout = self.compute_layout(cfg, size, major_ticks)
+        layout = self.compute_layout(cfg, size, major_ticks, hints=editing)
         plot = layout["plot"]
         if plot.isNull() or plot.width() <= 10 or plot.height() <= 10:
             return
@@ -1575,13 +1690,14 @@ class _PrismBarPlotWidget(QWidget):
         scatter_color = QColor(cfg.colors.get("scatter", ink))
 
         # Bars, error bars and replicate points.
+        errors = self.shown_errors()
         self._bar_hit_rects = []
         centers: list[float] = []
         for idx in range(n_groups):
             cx = left + (idx + 0.5) * slot_w
             centers.append(cx)
             mean = float(self._means[idx]) if idx < len(self._means) else 0.0
-            err = float(self._errors[idx]) if idx < len(self._errors) else 0.0
+            err = float(errors[idx]) if idx < len(errors) else 0.0
             bar_top = y_to_px(mean)
             rect = QRectF(cx - bar_w / 2.0, min(bar_top, baseline), bar_w, abs(baseline - bar_top))
             painter.setBrush(QBrush(bar_fill_color(cfg, idx)))
@@ -1663,6 +1779,8 @@ class _PrismBarPlotWidget(QWidget):
                 )
 
         # X ticks (outward, one per column) and group labels.
+        self._group_label_polys = []
+        self._group_label_anchors = []
         tick_y0 = bottom + x_axis_w / 2.0
         painter.setPen(flat_pen(ink, x_axis_w))
         for cx in centers:
@@ -1675,51 +1793,66 @@ class _PrismBarPlotWidget(QWidget):
             label_top = tick_y0 + self._TICK_LEN + self._TICK_GAP
             for cx, name in zip(centers, self._group_names):
                 text_w = float(tick_metrics.horizontalAdvance(name)) + 2.0
+                self._group_label_anchors.append(QPointF(cx, label_top))
                 if rotation == 0:
                     painter.drawText(
                         QRectF(cx - max(slot_w, text_w) / 2.0, label_top, max(slot_w, text_w), label_h),
                         Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter,
                         name,
                     )
+                    self._group_label_polys.append(QPolygonF(
+                        QRectF(cx - text_w / 2.0, label_top, text_w, label_h).adjusted(-3, -2, 3, 2)
+                    ))
                 else:
                     # Prism style: the end of the label sits under its tick and
                     # the text runs down to the left.
+                    origin = QPointF(cx, label_top + label_h * math.sin(rad) / 2.0)
+                    text_rect = QRectF(-text_w, -label_h / 2.0, text_w, label_h)
                     painter.save()
-                    painter.translate(QPointF(cx, label_top + label_h * math.sin(rad) / 2.0))
+                    painter.translate(origin)
                     painter.rotate(-rotation)
                     painter.drawText(
-                        QRectF(-text_w, -label_h / 2.0, text_w, label_h),
+                        text_rect,
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                         name,
                     )
                     painter.restore()
+                    turned = QTransform().translate(origin.x(), origin.y()).rotate(-rotation)
+                    self._group_label_polys.append(
+                        turned.map(QPolygonF(text_rect.adjusted(-3, -2, 3, 2)))
+                    )
 
-        if cfg.x_title.strip():
-            painter.setFont(self._font(cfg.x_title_font_size, cfg.x_title_bold))
-            painter.setPen(QPen(ink, 1.0))
+        hint_ink = QColor("#A3ABA8")
+        x_title = self._title_text(cfg, "x_title", editing)
+        if x_title.strip():
+            is_hint = not cfg.x_title.strip()
+            painter.setFont(self._font(cfg.x_title_font_size, cfg.x_title_bold and not is_hint))
+            painter.setPen(QPen(hint_ink if is_hint else ink, 1.0))
             painter.drawText(
                 layout["x_title_rect"],
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignVCenter,
-                cfg.x_title,
+                x_title,
             )
             self._x_title_hit_rect = layout["x_title_rect"].adjusted(-6, -4, 6, 4)
         else:
             self._x_title_hit_rect = QRect()
 
-        if cfg.y_title.strip():
-            y_font = self._font(cfg.y_title_font_size, cfg.y_title_bold)
+        y_title = self._title_text(cfg, "y_title", editing)
+        if y_title.strip():
+            is_hint = not cfg.y_title.strip()
+            y_font = self._font(cfg.y_title_font_size, cfg.y_title_bold and not is_hint)
             y_metrics = QFontMetrics(y_font)
-            span = max(float(plot.height()), float(y_metrics.horizontalAdvance(cfg.y_title)) + 10.0)
+            span = max(float(plot.height()), float(y_metrics.horizontalAdvance(y_title)) + 10.0)
             painter.save()
             painter.setFont(y_font)
-            painter.setPen(QPen(ink, 1.0))
+            painter.setPen(QPen(hint_ink if is_hint else ink, 1.0))
             y_title_rect = layout["y_title_rect"]
             painter.translate(QPointF(y_title_rect.center().x() + 0.5, y_title_rect.center().y() + 0.5))
             painter.rotate(-90)
             painter.drawText(
                 QRectF(-span / 2.0, -y_metrics.height() / 2.0, span, float(y_metrics.height())),
                 Qt.AlignmentFlag.AlignCenter,
-                cfg.y_title,
+                y_title,
             )
             painter.restore()
             self._y_title_hit_rect = y_title_rect.adjusted(-6, -4, 6, 4)
@@ -1768,6 +1901,8 @@ class _PrismBarPlotWidget(QWidget):
             for r in self._y_handle_rects:
                 painter.drawRect(r)
 
+        if self._text_editor is not None:
+            return
         selected_rect = {
             "title": self._title_hit_rect,
             "x_title": self._x_title_hit_rect,
@@ -1779,64 +1914,6 @@ class _PrismBarPlotWidget(QWidget):
             painter.setPen(sel_pen)
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(selected_rect)
-
-
-class _FiguresDialog(QDialog):
-    def __init__(
-        self,
-        *,
-        group_names: list[str],
-        grouped_values: list[list[float]],
-        means: list[float],
-        errors: list[float],
-        negative_control_name: str,
-        baseline_mean: float,
-        style_config: FigureStyleConfig | None = None,
-        parent=None,
-    ) -> None:
-        super().__init__(parent)
-        self._language = LANG_EN
-        self._negative_control_name = negative_control_name
-        self._baseline_mean = baseline_mean
-        self.setWindowTitle("Figures Generation")
-        self.resize(840, 560)
-        root = QVBoxLayout(self)
-        root.setContentsMargins(12, 12, 12, 12)
-        root.setSpacing(8)
-
-        self._note = QLabel()
-        self._note.setStyleSheet("font-size: 11px; color: #4D6171;")
-        self._refresh_note()
-        root.addWidget(self._note)
-
-        plot = _PrismBarPlotWidget(
-            group_names=group_names,
-            grouped_values=grouped_values,
-            means=means,
-            errors=errors,
-            style_config=style_config,
-            parent=self,
-        )
-        root.addWidget(plot, 1)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        root.addWidget(buttons)
-
-    def _refresh_note(self) -> None:
-        self._note.setText(tr(
-            "Normalization baseline: {control} (mean Target/Loading = {baseline})",
-            self._language,
-            control=self._negative_control_name,
-            baseline=f"{self._baseline_mean:.4g}",
-        ))
-
-    def set_language(self, language: str) -> None:
-        self._language = language
-        self.setWindowTitle(tr("Figures Generation", language))
-        _translate_widget_tree(self, language)
-        self._refresh_note()
 
 
 _BTN_SECONDARY_STYLE = (
@@ -1851,20 +1928,6 @@ _BTN_SECONDARY_STYLE = (
     "QPushButton:hover {"
     f"background-color: {COLOR_ACCENT_LIGHT};"
     f"border-color: {COLOR_ACCENT};"
-    "}"
-)
-_BTN_PRIMARY_STYLE = (
-    "QPushButton {"
-    f"background-color: {COLOR_ACCENT};"
-    f"border: 1px solid {COLOR_ACCENT};"
-    "border-radius: 8px;"
-    "color: #FEFEFE;"
-    "padding: 6px 14px;"
-    "font-size: 12px;"
-    "font-weight: 600;"
-    "}"
-    "QPushButton:hover {"
-    f"background-color: {COLOR_ACCENT_DARK};"
     "}"
 )
 _SIZE_SPIN_STYLE = (
@@ -1882,13 +1945,45 @@ _SIZE_SPIN_STYLE = (
     "QSpinBox::up-button { subcontrol-origin: border; width: 0px; }"
     "QSpinBox::down-button { subcontrol-origin: border; width: 0px; }"
 )
+# The Values chooser stands in one line with the two number pills above and
+# is drawn like them: same surface, border, corners, height and type.
+_VALUES_COMBO_STYLE = (
+    "QComboBox {"
+    f"background-color: {COLOR_SURFACE};"
+    f"border: 1px solid {COLOR_BORDER};"
+    "border-radius: 6px;"
+    "padding: 3px 4px 3px 8px;"
+    "font-size: 13px;"
+    "font-weight: 600;"
+    f"color: {COLOR_TEXT};"
+    "}"
+    "QComboBox::drop-down { border: none; width: 22px; }"
+    "QComboBox::down-arrow {"
+    "image: url(theme:chevron-down); width: 10px; height: 10px; margin-right: 8px;"
+    "}"
+)
+
+
+def _format_value(value: float) -> str:
+    """A measured value as table text: two decimals at most, no trailing zeros."""
+    text = f"{float(value):.2f}".rstrip("0").rstrip(".")
+    return text if text not in ("", "-0") else "0"
 
 
 class ColumnTableWindow(QMainWindow):
-    """Editable Prism-style column table window."""
+    """Data table (target, what it is divided by, ratio per replicate) with its chart.
+
+    In the workspace the table follows the band boxes on the images
+    ("Fill from the images"); untick that to type or paste values by hand.
+    The chart redraws whenever the table changes.  With several target
+    proteins the table and the chart show one of them at a time, picked in the
+    chooser beside the title; each protein keeps its own chart titles.
+    """
     panelFocusRequested = Signal(str)
-    activeTargetRowChanged = Signal(int)
-    tutorialEvent = Signal(str)
+    metricChanged = Signal(str)       # METRIC_NET or METRIC_RAW
+    groupNamesChanged = Signal()      # a lane / group was renamed
+    proteinChanged = Signal(str)      # another target protein was picked (its id)
+    errorKindChanged = Signal(str)    # sd, sem or ci95
     _ROWS_PER_REPLICATE = 3
 
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
@@ -1898,14 +1993,11 @@ class ColumnTableWindow(QMainWindow):
         self._replicates = replicates
         self._table: QTableWidget | None = None
         self._content_widget: QWidget | None = None
-        self._active_target_row: int | None = None
         self._group_names: list[str] = [f"Group {_index_to_group_label(i)}" for i in range(samples)]
         self._negative_control_group_index: int | None = None
         self._negative_control_selection_mode = False
-        self._figure_dialogs: list[_FiguresDialog] = []
         self._figure_preview_host: QWidget | None = None
         self._negative_btn: QPushButton | None = None
-        self._hint_label: QLabel | None = None
         self._header_view: _GroupHeaderView | None = None
         self._header_editor: QLineEdit | None = None
         self._editing_group_index: int | None = None
@@ -1922,11 +2014,23 @@ class ColumnTableWindow(QMainWindow):
         self._figure_style_last_snapshot: FigureStyleConfig = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog: FigureStyleConfig | None = None
         self._figure_control_dialog: FigureControlDialog | None = None
-        # Workspace conveniences, switched on by the main window: results
-        # flow into the table and the chart redraws without extra clicks.
-        self._auto_figure_enabled = False
         self._auto_fill_checkbox: QCheckBox | None = None
         self._auto_fill_checked = True
+        self._metric = METRIC_NET
+        self._metric_combo: QComboBox | None = None
+        self._reset_btn: QPushButton | None = None
+        # Target proteins on offer (id, name) and the one shown.
+        self._proteins: list[tuple[str, str]] = []
+        self._protein_id: str | None = None
+        self._protein_combo: QComboBox | None = None
+        self._target_name = ""
+        self._reference_name = ""
+        self._divided = True          # False: the target is reported without dividing
+        self._titles_by_protein: dict[str, dict[str, str]] = {}
+        self._auto_y_title = DEFAULT_Y_TITLE
+        self._error_combo: QComboBox | None = None
+        self._points_check: QCheckBox | None = None
+        self._export_sheets_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
         self._suppress_item_changed = False
@@ -1934,24 +2038,22 @@ class ColumnTableWindow(QMainWindow):
         self._auto_figure_timer.setSingleShot(True)
         self._auto_figure_timer.setInterval(250)
         self._auto_figure_timer.timeout.connect(self.auto_generate_figure)
-        self.setWindowTitle("Column Table")
+        self.setWindowTitle("Data table")
         self.resize(840, 520)
         self._build_ui()
 
     def set_language(self, language: str) -> None:
         """Update visible table terminology while retaining the underlying data."""
         self._language = language
-        self.setWindowTitle(tr("Column Table", language))
+        self.setWindowTitle(tr("Data table", language))
         root = self._content_widget or self.centralWidget()
         if root is not None:
-            _translate_widget_tree(root, language)
+            translate_widget_tree(root, language, combo_items=False)
         if self._figure_preview_host is not None:
-            _translate_widget_tree(self._figure_preview_host, language)
+            translate_widget_tree(self._figure_preview_host, language, combo_items=False)
         self._refresh_table_language()
         if self._figure_control_dialog is not None:
             self._figure_control_dialog.set_language(language)
-        for dialog in self._figure_dialogs:
-            dialog.set_language(language)
 
     def _display_group_name(self, name: str) -> str:
         if self._language != LANG_ZH_CN:
@@ -1969,14 +2071,20 @@ class ColumnTableWindow(QMainWindow):
             top_row = rep_index * self._ROWS_PER_REPLICATE
             labels = (
                 (top_row, 0, tr("Replicate {number}", self._language, number=rep_index + 1)),
-                (top_row, 1, tr("Target", self._language)),
-                (top_row + 1, 1, tr("Loading", self._language)),
-                (top_row + 2, 1, tr("Ratio", self._language)),
+                (top_row, 1, self._target_name or tr("Target", self._language)),
+                (top_row + 1, 1, self._reference_label()),
+                (top_row + 2, 1, tr("Ratio" if self._divided else "Relative", self._language)),
             )
             for row, column, text in labels:
                 item = self._table.item(row, column)
                 if item is not None:
                     item.setText(text)
+
+    def _reference_label(self) -> str:
+        """The row label of what the target is divided by."""
+        if not self._divided:
+            return "—"
+        return self._reference_name or tr("Loading", self._language)
 
     def _build_ui(self) -> None:
         central = QWidget(self)
@@ -1994,10 +2102,47 @@ class ColumnTableWindow(QMainWindow):
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(6)
-        title = QLabel("Column Table")
+        title = QLabel("Data table")
         title.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {COLOR_TEXT};")
         top_row.addWidget(title)
+        # Which target protein the table and the chart show (only with several).
+        protein_combo = QComboBox()
+        protein_combo.setObjectName("columnTableProteinCombo")
+        protein_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        protein_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        protein_combo.setToolTip(
+            "The target protein shown in the table and the chart. "
+            "Every protein is exported."
+        )
+        protein_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        protein_combo.currentIndexChanged.connect(self._on_protein_combo_changed)
+        top_row.addWidget(protein_combo)
+        self._protein_combo = protein_combo
+        self._fill_protein_combo()
         top_row.addStretch(1)
+
+        # Which measured value fills the table and the chart.
+        values_label = QLabel("Values")
+        values_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
+        top_row.addWidget(values_label)
+        self._values_label = values_label
+        values_label.setVisible(len(self._proteins) <= 1)
+        metric_combo = QComboBox()
+        metric_combo.setObjectName("columnTableMetricCombo")
+        metric_combo.addItem("Net volume", METRIC_NET)
+        metric_combo.addItem("Raw volume", METRIC_RAW)
+        metric_combo.setCurrentIndex(0 if self._metric == METRIC_NET else 1)
+        metric_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        # Never cut short by the protein chooser that joins this line.
+        metric_combo.setMinimumWidth(114)
+        metric_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        metric_combo.setToolTip(
+            "Net volume: the band's summed intensity minus its local background "
+            "(recommended). Raw volume: the summed intensity as measured."
+        )
+        metric_combo.currentIndexChanged.connect(self._on_metric_combo_changed)
+        top_row.addWidget(metric_combo)
+        self._metric_combo = metric_combo
 
         # Table size is edited in place; no setup dialog needed.
         groups_label = QLabel("Groups")
@@ -2024,8 +2169,11 @@ class ColumnTableWindow(QMainWindow):
         replicates_spin.valueChanged.connect(self._on_size_spin_changed)
         top_row.addWidget(replicates_spin)
         self._replicates_spin = replicates_spin
+        # One height for the fields of this line.
+        metric_combo.setFixedHeight(samples_spin.sizeHint().height())
+        protein_combo.setFixedHeight(samples_spin.sizeHint().height())
 
-        self._negative_btn = QPushButton("Select Negative Control")
+        self._negative_btn = QPushButton("Choose baseline group")
         self._negative_btn.setObjectName("selectNegativeControlButton")
         self._negative_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
         self._negative_btn.clicked.connect(self._on_select_negative_control_clicked)
@@ -2058,7 +2206,7 @@ class ColumnTableWindow(QMainWindow):
             f"border-bottom: 1px solid {COLOR_BORDER_LIGHT};"
             "}"
             "QTableWidget::item {"
-            "padding: 4px 8px;"
+            "padding: 4px 4px;"
             "}"
         )
 
@@ -2066,7 +2214,7 @@ class ColumnTableWindow(QMainWindow):
         table.setHorizontalHeaderLabels(headers)
         header = _GroupHeaderView(Qt.Orientation.Horizontal, table)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setMinimumSectionSize(105)
+        header.setMinimumSectionSize(60)
         header.groupRenameRequested.connect(self._on_group_rename_requested)
         header.groupClicked.connect(self._on_group_header_clicked)
         table.setHorizontalHeader(header)
@@ -2124,8 +2272,8 @@ class ColumnTableWindow(QMainWindow):
             table.setRowHeight(normalized_row, 30)
 
         table.resizeColumnsToContents()
-        table.setColumnWidth(0, 120)
-        table.setColumnWidth(1, 130)
+        table.setColumnWidth(0, 88)
+        table.setColumnWidth(1, 78)
         table.cellClicked.connect(self._on_table_cell_clicked)
         table.deleteRequested.connect(self._on_delete_requested)
         root.addWidget(table, 1)
@@ -2142,36 +2290,29 @@ class ColumnTableWindow(QMainWindow):
         bottom_row = QHBoxLayout()
         bottom_row.setContentsMargins(0, 0, 0, 0)
         bottom_row.setSpacing(8)
-        auto_fill = QCheckBox("Auto-fill after Analyze")
+        auto_fill = QCheckBox("Fill from the images")
         auto_fill.setObjectName("columnTableAutoFillCheck")
         auto_fill.setToolTip(
-            "After each Analyze, write the lane values into the highlighted row "
-            "and move on to the next empty row."
+            "The table follows the band boxes on the images: one column per lane, "
+            "one block per replicate. Untick to type or paste your own values."
         )
         auto_fill.setChecked(self._auto_fill_checked)
         auto_fill.toggled.connect(self._on_auto_fill_toggled)
-        auto_fill.setVisible(self._auto_figure_enabled)
         options_row.addWidget(auto_fill)
         self._auto_fill_checkbox = auto_fill
         options_row.addStretch(1)
         options_row.addWidget(self._negative_btn)
         root.addLayout(options_row)
         bottom_row.addStretch(1)
-        reset_btn = QPushButton("Reset")
+        reset_btn = QPushButton("Clear table")
+        reset_btn.setObjectName("columnTableClearButton")
         reset_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        reset_btn.setToolTip("Empty every cell of a hand-typed table.")
         reset_btn.clicked.connect(self._on_reset_table_clicked)
         bottom_row.addWidget(reset_btn)
-        export_table_btn = QPushButton("Export")
-        export_table_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
-        export_table_btn.clicked.connect(self._on_export_table_clicked)
-        bottom_row.addWidget(export_table_btn)
-        figures_btn = QPushButton("Plot")
-        figures_btn.setObjectName("figuresGenerationButton")
-        self._figures_btn = figures_btn
-        figures_btn.setStyleSheet(_BTN_PRIMARY_STYLE)
-        figures_btn.clicked.connect(self._on_figures_generation_clicked)
-        bottom_row.addWidget(figures_btn)
+        self._reset_btn = reset_btn
         root.addLayout(bottom_row)
+        self._sync_fill_controls()
 
         self._install_content_widget(central)
         self._refresh_header_visuals()
@@ -2244,7 +2385,8 @@ class ColumnTableWindow(QMainWindow):
         control_name = self._group_names[self._negative_control_group_index] if self._negative_control_group_index is not None else "N/A"
         note = QLabel(
             tr(
-                "Baseline group: {name} (mean target ÷ loading = {value})",
+                "Baseline group: {name} (mean target ÷ loading = {value})"
+                if self._divided else "Baseline group: {name} (mean = {value})",
                 self._language,
                 name=self._display_group_name(control_name),
                 value=f"{baseline_mean:.4g}",
@@ -2252,6 +2394,41 @@ class ColumnTableWindow(QMainWindow):
         )
         note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
         root.addWidget(note)
+        # The choices for this chart on a line of their own, so none is cut short.
+        note_row = QHBoxLayout()
+        note_row.setContentsMargins(0, 0, 0, 0)
+        note_row.setSpacing(6)
+        # What the error bars show: chosen on the chart, written into every export.
+        # A spread needs two values: with one replicate there is nothing to choose.
+        has_spread = any(len(values) >= 2 for values in grouped_values)
+        error_label = QLabel("Error bars" if has_spread else "Error bars (need 2 replicates)")
+        error_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
+        note_row.addWidget(error_label)
+        error_combo = QComboBox()
+        error_combo.setObjectName("chartErrorBarCombo")
+        for kind, label in ERROR_KINDS:
+            error_combo.addItem(label, kind)
+        error_combo.setCurrentIndex(
+            max(0, error_combo.findData(self._figure_style_config.error_kind))
+        )
+        error_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        error_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        error_combo.setToolTip(ERROR_KIND_TOOLTIP if has_spread else NO_SPREAD_TOOLTIP)
+        error_combo.setEnabled(has_spread)
+        error_combo.currentIndexChanged.connect(self._on_error_combo_changed)
+        note_row.addWidget(error_combo)
+        self._error_combo = error_combo
+        # Every replicate as a point on its bar, beside the mean and its error bar.
+        points_check = QCheckBox("Data points")
+        points_check.setObjectName("chartDataPointsCheck")
+        points_check.setChecked(bool(self._figure_style_config.show_scatter))
+        points_check.setToolTip(DATA_POINTS_TOOLTIP)
+        points_check.toggled.connect(self.set_data_points_shown)
+        note_row.addSpacing(10)
+        note_row.addWidget(points_check)
+        note_row.addStretch(1)
+        self._points_check = points_check
+        root.addLayout(note_row)
         scroll = _PreviewScrollArea(panel)
         scroll.setWidgetResizable(False)
         scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -2274,11 +2451,18 @@ class ColumnTableWindow(QMainWindow):
             means=means,
             errors=errors,
             style_config=self._figure_style_config,
+            title_hints={
+                "x_title": tr("X axis title", self._language),
+                "y_title": tr("Y axis title", self._language),
+                "tip": tr("Double-click to edit", self._language),
+            },
             parent=scroll,
         )
         plot.clicked.connect(lambda: self.panelFocusRequested.emit("figure"))
         plot.openControlPanel.connect(self._on_plot_open_control_panel)
         plot.styleEdited.connect(self._on_style_config_changed)
+        plot.textEdited.connect(self._on_plot_text_edited)
+        plot.groupNameEdited.connect(self._on_plot_group_renamed)
         plot.apply_auto_width()
         preferred = plot.preferred_size()
         self._preview_plot = plot
@@ -2287,18 +2471,8 @@ class ColumnTableWindow(QMainWindow):
         self._apply_figure_zoom()
         scroll.setWidget(plot)
         root.addWidget(scroll, 1)
-        button_row = QHBoxLayout()
-        button_row.setContentsMargins(0, 0, 0, 0)
-        button_row.addStretch(1)
-        export_figure_btn = QPushButton("Export Figure")
-        export_figure_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
-        export_figure_btn.clicked.connect(self._on_export_figure_clicked)
-        button_row.addWidget(export_figure_btn)
-        root.addLayout(button_row)
         return panel
 
-    def _set_hint(self, text: str) -> None:
-        _ = text
 
     def _refresh_figure_control_dialog(self) -> None:
         if self._figure_control_dialog is None:
@@ -2340,6 +2514,187 @@ class ColumnTableWindow(QMainWindow):
                 self._preview_plot.update()
             except RuntimeError:
                 self._preview_plot = None
+        self._sync_error_combo()
+        self._sync_points_check()
+
+    def data_points_shown(self) -> bool:
+        """Whether every replicate is drawn as a point on its bar."""
+        return bool(self._figure_style_config.show_scatter)
+
+    def set_data_points_shown(self, shown: bool) -> None:
+        if bool(shown) == bool(self._figure_style_config.show_scatter):
+            return
+        self._figure_style_config.show_scatter = bool(shown)
+        self._on_style_config_changed()
+
+    def _sync_points_check(self) -> None:
+        """The box on the chart follows "Show data points" in the Chart Style window."""
+        check = self._points_check
+        if check is None or not isValid(check):
+            self._points_check = None
+            return
+        shown = bool(self._figure_style_config.show_scatter)
+        if check.isChecked() != shown:
+            check.blockSignals(True)
+            check.setChecked(shown)
+            check.blockSignals(False)
+
+    def error_kind(self) -> str:
+        """What the error bars of the chart show: sd, sem or ci95."""
+        return self._figure_style_config.error_kind
+
+    def set_error_kind(self, kind: str) -> None:
+        if kind not in dict(ERROR_KINDS) or kind == self._figure_style_config.error_kind:
+            return
+        self._figure_style_config.error_kind = kind
+        self._on_style_config_changed()
+        self.errorKindChanged.emit(kind)
+
+    def _on_error_combo_changed(self, _index: int) -> None:
+        combo = self._error_combo
+        if combo is not None and isValid(combo):
+            self.set_error_kind(combo.currentData() or ERROR_SD)
+
+    def _sync_error_combo(self) -> None:
+        """The chooser on the chart follows a choice made in the settings window."""
+        combo = self._error_combo
+        if combo is None or not isValid(combo):
+            self._error_combo = None
+            return
+        index = combo.findData(self._figure_style_config.error_kind)
+        if index >= 0 and index != combo.currentIndex():
+            combo.blockSignals(True)
+            combo.setCurrentIndex(index)
+            combo.blockSignals(False)
+
+    # ── Target proteins ───────────────────────────────────────────────────────
+
+    def proteins(self) -> list[tuple[str, str]]:
+        return list(self._proteins)
+
+    def current_protein(self) -> str | None:
+        return self._protein_id
+
+    def set_proteins(self, proteins: list[tuple[str, str]], current: str | None = None) -> str | None:
+        """Offer these target proteins (id, name) and return the one now shown.
+
+        The one shown stays when it is still on offer; else ``current``, else
+        the first.  No signal is sent: the caller fills the table next.
+        """
+        self._proteins = [(str(key), str(name)) for key, name in proteins]
+        keys = [key for key, _name in self._proteins]
+        chosen = self._protein_id if self._protein_id in keys else None
+        if chosen is None:
+            chosen = current if current in keys else (keys[0] if keys else None)
+        self._switch_protein(chosen)
+        self._fill_protein_combo()
+        return self._protein_id
+
+    def select_protein(self, protein: str) -> None:
+        """Show another target protein, as if it had been picked in the chooser."""
+        if protein == self._protein_id or protein not in [key for key, _n in self._proteins]:
+            return
+        self._switch_protein(protein)
+        self._fill_protein_combo()
+        self.proteinChanged.emit(protein)
+
+    def _switch_protein(self, protein: str | None) -> None:
+        """Each protein keeps the chart titles typed for it; the look is shared."""
+        if protein == self._protein_id:
+            return
+        cfg = self._figure_style_config
+        if self._protein_id is not None:
+            self._titles_by_protein[self._protein_id] = {
+                "title": cfg.title, "x_title": cfg.x_title, "y_title": cfg.y_title,
+                "auto_y": self._auto_y_title,
+            }
+        self._protein_id = protein
+        kept = self._titles_by_protein.get(protein or "")
+        if kept is not None:
+            cfg.title, cfg.x_title, cfg.y_title = kept["title"], kept["x_title"], kept["y_title"]
+            self._auto_y_title = kept["auto_y"]
+        elif self._titles_by_protein:
+            # A protein seen for the first time starts without the other one's
+            # titles; the X title (the treatment) is the same for all of them.
+            cfg.title = ""
+            cfg.y_title = DEFAULT_Y_TITLE
+            self._auto_y_title = DEFAULT_Y_TITLE
+        self._figure_style_history.clear()
+        self._figure_style_last_snapshot = _clone_style_config(cfg)
+
+    def _fill_protein_combo(self) -> None:
+        combo = self._protein_combo
+        if combo is None or not isValid(combo):
+            return
+        combo.blockSignals(True)
+        combo.clear()
+        for position, (key, name) in enumerate(self._proteins, start=1):
+            combo.addItem(name or tr("Target {number}", self._language, number=position), key)
+        index = combo.findData(self._protein_id)
+        combo.setCurrentIndex(max(0, index))
+        combo.blockSignals(False)
+        combo.setVisible(len(self._proteins) > 1)
+        # The line has no room for both: the chooser beside it says "… volume".
+        label = getattr(self, "_values_label", None)
+        if label is not None and isValid(label):
+            label.setVisible(len(self._proteins) <= 1)
+
+    def _on_protein_combo_changed(self, index: int) -> None:
+        combo = self._protein_combo
+        if combo is None or index < 0:
+            return
+        self.select_protein(str(combo.itemData(index)))
+
+    def _apply_auto_y_title(self) -> None:
+        """Name the protein on the Y axis until the user types a title of their own."""
+        cfg = self._figure_style_config
+        if not self._target_name:
+            wanted = DEFAULT_Y_TITLE
+        elif self._divided and self._reference_name:
+            wanted = f"{self._target_name} / {self._reference_name} (relative)"
+        else:
+            wanted = f"{self._target_name} (relative)"
+        if cfg.y_title == self._auto_y_title and wanted != cfg.y_title:
+            cfg.y_title = wanted
+            self._figure_style_last_snapshot = _clone_style_config(cfg)
+        if cfg.y_title == wanted:
+            self._auto_y_title = wanted
+
+    def _on_plot_text_edited(self) -> None:
+        """A title was retyped on the chart: resize the page, keep the settings window in step."""
+        self._on_style_config_changed()
+        dialog = self._figure_control_dialog
+        if dialog is None:
+            return
+        # Its text fields still show the old title; build it again where it was.
+        section = "general"
+        row = dialog._sidebar.currentRow()
+        if 0 <= row < len(dialog._SECTIONS):
+            section = dialog._SECTIONS[row][1]
+        reopen = dialog.isVisible()
+        before = self._figure_style_before_dialog
+        self._refresh_figure_control_dialog()
+        if reopen:
+            self._show_figure_control_dialog(section)
+            self._figure_style_before_dialog = before
+
+    def _on_plot_group_renamed(self, group_index: int, name: str) -> None:
+        """A group name was retyped under its bar: the table header follows."""
+        self._rename_group(group_index, name)
+
+    def _rename_group(self, group_index: int, name: str) -> bool:
+        """Give a group another name everywhere: table header, chart and figure."""
+        name = str(name).strip()
+        if not name or not 0 <= group_index < self._samples:
+            return False
+        if name == self._group_names[group_index]:
+            return False
+        self._group_names[group_index] = name
+        self._refresh_header_visuals()
+        # The chart and the figure take their lane names from here.
+        self.auto_generate_figure()
+        self.groupNamesChanged.emit()
+        return True
 
     def _on_figure_style_undo_clicked(self) -> None:
         if not self._figure_style_history:
@@ -2414,9 +2769,12 @@ class ColumnTableWindow(QMainWindow):
         hfont = header.font()
         hfont.setPointSizeF(max(7.0, 11.0 * scale))
         header.setFont(hfont)
-        header.setMinimumSectionSize(max(70, int(105 * scale)))
-        self._table.setColumnWidth(0, max(92, int(120 * scale)))
-        self._table.setColumnWidth(1, max(105, int(130 * scale)))
+        # Narrow columns: six lanes should fit beside the image without scrolling.
+        header.setMinimumSectionSize(max(48, int(60 * scale)))
+        self._table.setColumnWidth(0, max(68, int(88 * scale)))
+        self._table.setColumnWidth(1, max(60, int(78 * scale)))
+        for column in range(2, self._table.columnCount()):
+            self._table.setColumnWidth(column, max(60, int(84 * scale)))
         row_h = max(22, int(30 * scale))
         for row in range(self._table.rowCount()):
             self._table.setRowHeight(row, row_h)
@@ -2498,6 +2856,12 @@ class ColumnTableWindow(QMainWindow):
                 default_type = "Target band" if row_idx == top_row else ("Loading control" if row_idx == bottom_row else "Normalized result")
                 # The table shows short row labels; exports keep the full wording.
                 band_type = tr(default_type, self._language)
+                if row_idx == top_row and self._target_name:
+                    band_type = f"{band_type} ({self._target_name})"
+                elif row_idx == bottom_row and not self._divided:
+                    band_type = tr("Not divided", self._language)
+                elif row_idx == bottom_row and self._reference_name:
+                    band_type = f"{tr('Divided by', self._language)} ({self._reference_name})"
                 row_data: dict[str, str] = {
                     "Replicate": rep_name,
                     "Band Type": band_type,
@@ -2509,27 +2873,124 @@ class ColumnTableWindow(QMainWindow):
                 rows.append(row_data)
         return pd.DataFrame(rows)
 
+    def export_sections(self) -> list[tuple[str, pd.DataFrame, tuple[pd.DataFrame, pd.DataFrame] | None]]:
+        """Per target protein: its name, its data table and its calculations.
+
+        A table typed by hand, or a session with one target protein, is one
+        section.  With several proteins each is shown in turn (the chooser
+        ends where it was), so what is written is what the screen showed.
+        """
+        if not self._auto_fill_checked or len(self._proteins) <= 1:
+            return [(self._target_name, self.table_to_dataframe(), self._build_figure_export_frames())]
+        shown = self._protein_id
+        sections = []
+        for key, name in self._proteins:
+            self.select_protein(key)
+            sections.append(
+                (self._target_name or name, self.table_to_dataframe(), self._build_figure_export_frames())
+            )
+        if shown is not None:
+            self.select_protein(shown)
+        return sections
+
+    @staticmethod
+    def _sheet_name(base: str, protein: str, used: set[str]) -> str:
+        """A workbook sheet name: at most 31 characters, none of []:*?/\\, not used twice."""
+        clean = re.sub(r"[\[\]:*?/\\]", "-", protein).strip()
+        name = f"{base} ({clean})" if clean else base
+        if len(name) > 31:
+            room = max(1, 31 - len(base) - 3)
+            name = f"{base} ({clean[:room]})"[:31]
+        candidate, counter = name, 2
+        while candidate.casefold() in used:
+            tail = f" {counter}"
+            candidate = name[: 31 - len(tail)] + tail
+            counter += 1
+        used.add(candidate.casefold())
+        return candidate
+
     def export_table_xlsx(self, path: Path) -> None:
-        raw_df = self.table_to_dataframe()
-        figure_frames = self._build_figure_export_frames()
+        sections = self.export_sections()
+        several = len(sections) > 1
+        used: set[str] = set()
 
         with pd.ExcelWriter(path, engine="openpyxl") as writer:
-            raw_df.to_excel(writer, sheet_name="Column Table", index=False)
-            if figure_frames is None:
-                pd.DataFrame(
-                    [
-                        {
-                            "Status": (
-                                "Figure calculation data is unavailable. "
-                                "Select a valid negative control and ensure Target/Loading values are filled in."
-                            )
-                        }
-                    ]
-                ).to_excel(writer, sheet_name="Figure Calculations", index=False)
-            else:
-                detail_df, summary_df = figure_frames
-                detail_df.to_excel(writer, sheet_name="Figure Calculations", index=False)
-                summary_df.to_excel(writer, sheet_name="Figure Summary", index=False)
+            for position, (protein, raw_df, figure_frames) in enumerate(sections, start=1):
+                # One protein keeps the plain sheet names; several are told apart by name.
+                label = (protein or f"Target {position}") if several else ""
+                raw_df.to_excel(
+                    writer, sheet_name=self._sheet_name("Data table", label, used), index=False
+                )
+                if figure_frames is None:
+                    pd.DataFrame(
+                        [
+                            {
+                                "Status": (
+                                    "Figure calculation data is unavailable. "
+                                    "Select a valid negative control and ensure Target/Loading values are filled in."
+                                )
+                            }
+                        ]
+                    ).to_excel(
+                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
+                        index=False,
+                    )
+                else:
+                    detail_df, summary_df = figure_frames
+                    detail_df.to_excel(
+                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
+                        index=False,
+                    )
+                    summary_df.to_excel(
+                        writer, sheet_name=self._sheet_name("Summary" if several else "Figure Summary", label, used),
+                        index=False,
+                    )
+            # Every measured box and how it was measured, so each number in
+            # the table can be traced back to its image.
+            extra = self._export_sheets_provider() if self._export_sheets_provider else {}
+            for sheet_name, frame in extra.items():
+                frame.to_excel(writer, sheet_name=sheet_name, index=False)
+
+    def export_figure_pdfs(self, folder: Path, stem: str = "chart") -> list[Path]:
+        """The chart of every target protein as a vector PDF; the files written.
+
+        One protein gives ``chart.pdf``; several give one file each, named
+        after the protein.
+        """
+        if not self._auto_fill_checked or len(self._proteins) <= 1:
+            path = Path(folder) / f"{stem}.pdf"
+            return [path] if self.export_current_figure_pdf(path) else []
+        shown = self._protein_id
+        written: list[Path] = []
+        names: set[str] = set()
+        for position, (key, name) in enumerate(self._proteins, start=1):
+            self.select_protein(key)
+            safe = re.sub(r"[^\w.+-]+", "_", name, flags=re.UNICODE).strip("_") or f"target_{position}"
+            candidate, counter = safe, 2
+            while candidate.casefold() in names:
+                candidate = f"{safe}_{counter}"
+                counter += 1
+            names.add(candidate.casefold())
+            path = Path(folder) / f"{stem}_{candidate}.pdf"
+            if self.export_current_figure_pdf(path):
+                written.append(path)
+        if shown is not None:
+            self.select_protein(shown)
+        return written
+
+    def set_export_sheets_provider(self, provider) -> None:
+        """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
+        self._export_sheets_provider = provider
+
+    def baseline_group_name(self) -> str:
+        """The group every ratio is expressed relative to ("" before a chart exists)."""
+        index = self._negative_control_group_index
+        if index is None or not 0 <= index < len(self._group_names):
+            return ""
+        return self._group_names[index]
+
+    def has_data(self) -> bool:
+        return self._table is not None and self._table_has_data()
 
     def has_generated_figure(self) -> bool:
         return self._preview_plot is not None
@@ -2542,7 +3003,7 @@ class ColumnTableWindow(QMainWindow):
         """
         if self._preview_plot is None:
             return False
-        size = self._preview_plot.preferred_size()
+        size = self._preview_plot.preferred_size(for_export=True)
         if size.width() <= 0 or size.height() <= 0:
             return False
         resolution = 300
@@ -2581,88 +3042,32 @@ class ColumnTableWindow(QMainWindow):
             if painter.isActive():
                 painter.end()
 
-    def _on_export_table_clicked(self) -> None:
-        default_name = str(Path.home() / "WB_column_table.xlsx")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Table",
-            default_name,
-            "Excel (*.xlsx)",
-        )
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".xlsx":
-            target = target.with_suffix(".xlsx")
-        try:
-            self.export_table_xlsx(target)
-            QMessageBox.information(self, "Export Table", f"Saved table to:\n{target}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Export Table Error", str(exc))
-
     def _on_reset_table_clicked(self) -> None:
-        if self._auto_figure_enabled:
-            # In the workspace the size is edited in place, so Reset only
-            # clears the values (after asking, since it cannot be undone).
-            if self._table_has_data():
-                answer = QMessageBox.question(
-                    self,
-                    tr("Reset", self._language),
-                    tr("Clear every value in the data table?", self._language),
-                )
-                if answer != QMessageBox.StandardButton.Yes:
-                    return
-            self._reset_to_column_table(self._samples, self._replicates)
-            return
-        chooser = FigureTypeDialog(self)
-        chooser.set_language(self._language)
-        if chooser.exec() != QDialog.DialogCode.Accepted:
-            return
-        selection = chooser.selection
-        if selection == "grouped":
-            QMessageBox.information(
+        """Empty the table (after asking, since it cannot be undone)."""
+        if self._table_has_data():
+            answer = MessageBox.question(
                 self,
-                "Figure Generation",
-                "Grouped workflow is not implemented yet.",
+                tr("Clear table", self._language),
+                tr("Clear every value in the data table?", self._language),
             )
-            return
-        if selection != "column":
-            return
-
-        setup = ColumnSetupDialog(self)
-        setup.set_language(self._language)
-        if setup.exec() != QDialog.DialogCode.Accepted:
-            return
-        values = setup.get_input()
-        if values.samples <= 0 or values.replicates <= 0:
-            QMessageBox.warning(
-                self,
-                "Invalid Input",
-                "Number of samples and replicates must be positive integers.",
-            )
-            return
-        self._reset_to_column_table(values.samples, values.replicates)
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self._reset_to_column_table(self._samples, self._replicates)
 
     def _reset_to_column_table(self, samples: int, replicates: int) -> None:
         if self._header_editor is not None:
             self._header_editor.deleteLater()
             self._header_editor = None
             self._editing_group_index = None
-        for dialog in list(self._figure_dialogs):
-            dialog.close()
-            dialog.deleteLater()
-        self._figure_dialogs.clear()
         self._refresh_figure_control_dialog()
 
         self._samples = int(samples)
         self._replicates = int(replicates)
         self._table = None
-        self._active_target_row = None
         self._group_names = [f"Group {_index_to_group_label(i)}" for i in range(self._samples)]
         self._negative_control_group_index = None
         self._negative_control_selection_mode = False
         self._negative_btn = None
-        self._hint_label = None
         self._header_view = None
         self._table_zoom_factor = 1.0
         self._figure_zoom_factor = 1.0
@@ -2670,50 +3075,23 @@ class ColumnTableWindow(QMainWindow):
         self._preview_plot_base_size = None
         self._preview_scroll_area = None
         self._figure_style_config = FigureStyleConfig()
+        self._auto_y_title = DEFAULT_Y_TITLE
+        self._error_combo = None
+        self._points_check = None
         self._figure_style_history.clear()
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
         self._figure_style_before_dialog = None
 
-        if self._figure_preview_host is not None:
-            placeholder = QLabel("Generated figure preview will appear here.")
-            placeholder.setStyleSheet(f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px;")
-            placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._replace_host_widget(self._figure_preview_host, placeholder)
+        self._show_chart_placeholder()
 
         self._build_ui()
         self.set_language(self._language)
         self.panelFocusRequested.emit("table")
 
-    def _on_export_figure_clicked(self) -> None:
-        if not self.has_generated_figure():
-            QMessageBox.information(self, "Export Figure", "No generated figure is available yet.")
-            return
-        default_name = str(Path.home() / "WB_figure.pdf")
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Export Figure",
-            default_name,
-            "PDF (*.pdf)",
-        )
-        if not path:
-            return
-        target = Path(path)
-        if target.suffix.lower() != ".pdf":
-            target = target.with_suffix(".pdf")
-        try:
-            if not self.export_current_figure_pdf(target):
-                QMessageBox.warning(self, "Export Figure", "Figure export is unavailable.")
-                return
-            QMessageBox.information(self, "Export Figure", f"Saved figure to:\n{target}")
-        except Exception as exc:
-            QMessageBox.critical(self, "Export Figure Error", str(exc))
-
     def _on_select_negative_control_clicked(self) -> None:
         self._negative_control_selection_mode = True
         if self._negative_btn is not None:
-            self._negative_btn.setText("Click a Group Header…")
-        self._set_hint("Negative control mode: click one group header at the top.")
-        self.tutorialEvent.emit("negative_control_requested")
+            self._negative_btn.setText("Click a group header…")
 
     def _on_group_header_clicked(self, group_index: int) -> None:
         self.panelFocusRequested.emit("table")
@@ -2727,13 +3105,10 @@ class ColumnTableWindow(QMainWindow):
             self._negative_control_group_index = group_index
             self._negative_control_selection_mode = False
             if self._negative_btn is not None:
-                self._negative_btn.setText("Select Negative Control")
+                self._negative_btn.setText("Choose baseline group")
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
-            self._set_hint(f"Negative control selected: {self._group_names[group_index]}")
-            self.tutorialEvent.emit("negative_control_selected")
-            if self._auto_figure_enabled:
-                self.auto_generate_figure()
+            self.auto_generate_figure()
 
     def _on_group_rename_requested(self, group_index: int) -> None:
         self._begin_inline_header_edit(group_index)
@@ -2781,14 +3156,8 @@ class ColumnTableWindow(QMainWindow):
         self._editing_group_index = None
         updated = editor.text().strip()
         editor.deleteLater()
-        if group_index is None or group_index < 0 or group_index >= self._samples:
-            return
-        if not updated:
-            return
-        self._group_names[group_index] = updated
-        self._refresh_header_visuals()
-        if self._negative_control_group_index == group_index:
-            self._set_hint(f"Negative control selected: {updated}")
+        if group_index is not None:
+            self._rename_group(group_index, updated)
 
     def _refresh_header_visuals(self) -> None:
         if self._table is None:
@@ -2807,9 +3176,8 @@ class ColumnTableWindow(QMainWindow):
                 item.setData(Qt.ItemDataRole.BackgroundRole, None)
                 item.setData(Qt.ItemDataRole.ForegroundRole, None)
 
-    def _on_table_cell_clicked(self, row: int, _column: int) -> None:
+    def _on_table_cell_clicked(self, _row: int, _column: int) -> None:
         self.panelFocusRequested.emit("table")
-        self.set_active_target_row(row)
 
     def _clear_single_data_cell(self, row: int, col: int) -> bool:
         if self._table is None:
@@ -2847,7 +3215,6 @@ class ColumnTableWindow(QMainWindow):
             idx = selected[0]
             row = idx.row()
             col = idx.column()
-            self.set_active_target_row(row)
             if self._clear_single_data_cell(row, col):
                 return
             # Single selected label cell means row-target delete.
@@ -2859,7 +3226,6 @@ class ColumnTableWindow(QMainWindow):
         rows = {idx.row() for idx in selected}
         if len(rows) == 1:
             row = next(iter(rows))
-            self.set_active_target_row(row)
             self._clear_row_data_cells(row)
 
     def _retint_table_for_theme(self) -> None:
@@ -2875,75 +3241,14 @@ class ColumnTableWindow(QMainWindow):
         item.setData(Qt.ItemDataRole.BackgroundRole, color if color is not None else None)
 
     def _refresh_row_and_column_highlights(self) -> None:
+        """Tint the column of the baseline group."""
         if self._table is None:
             return
-        row_color = theming.color(QColor(220, 235, 226))
         col_color = theming.color(QColor(253, 236, 240))
-        both_color = theming.color(QColor(248, 221, 229))
         neg_col = None if self._negative_control_group_index is None else 2 + self._negative_control_group_index
         for row in range(self._table.rowCount()):
             for col in range(1, self._table.columnCount()):
-                is_row = row == self._active_target_row
-                is_neg_col = col == neg_col
-                if is_row and is_neg_col:
-                    self._set_cell_background(row, col, both_color)
-                elif is_row:
-                    self._set_cell_background(row, col, row_color)
-                elif is_neg_col:
-                    self._set_cell_background(row, col, col_color)
-                else:
-                    self._set_cell_background(row, col, None)
-
-    def set_active_target_row(self, row: int) -> bool:
-        if self._table is None:
-            return False
-        if row < 0 or row >= self._table.rowCount():
-            return False
-        if row % self._ROWS_PER_REPLICATE == 2:
-            return False
-        self._active_target_row = row
-        self._refresh_row_and_column_highlights()
-        self.activeTargetRowChanged.emit(row)
-        return True
-
-    def has_active_target_row(self) -> bool:
-        return self._active_target_row is not None
-
-    def active_target_description(self) -> str:
-        if self._active_target_row is None:
-            return "No active row"
-        replicate_idx = (self._active_target_row // self._ROWS_PER_REPLICATE) + 1
-        row_kind = self._active_target_row % self._ROWS_PER_REPLICATE
-        band_type = ("Target band", "Loading control", "Normalized result")[row_kind]
-        return f"Replicate {replicate_idx} — {band_type}"
-
-    def active_target_description_localized(self) -> str:
-        if self._active_target_row is None:
-            return ""
-        replicate_idx = (self._active_target_row // self._ROWS_PER_REPLICATE) + 1
-        row_kind = self._active_target_row % self._ROWS_PER_REPLICATE
-        band_type = ("Target band", "Loading control", "Normalized result")[row_kind]
-        return (
-            tr("Replicate {number}", self._language, number=replicate_idx)
-            + " — "
-            + tr(band_type, self._language)
-        )
-
-    def autofill_active_row(self, values: list[str]) -> int:
-        if self._table is None or self._active_target_row is None:
-            return 0
-        if not values:
-            return 0
-        limit = min(self._samples, len(values))
-        for i in range(limit):
-            col = 2 + i
-            item = self._table.item(self._active_target_row, col)
-            if item is None:
-                item = QTableWidgetItem("")
-                item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                self._table.setItem(self._active_target_row, col, item)
-            item.setText(str(values[i]))
-        return limit
+                self._set_cell_background(row, col, col_color if col == neg_col else None)
 
     @staticmethod
     def _parse_float_from_item(item: QTableWidgetItem | None) -> float | None:
@@ -2957,77 +3262,82 @@ class ColumnTableWindow(QMainWindow):
         except ValueError:
             return None
 
+    def _table_lines(self) -> tuple[list[list[float | None]], list[list[float | None]]]:
+        """The typed or measured values: per replicate, the target and the reference line."""
+        target: list[list[float | None]] = []
+        reference: list[list[float | None]] = []
+        if self._table is None:
+            return target, reference
+        for rep_index in range(self._replicates):
+            row = rep_index * self._ROWS_PER_REPLICATE
+            target.append([
+                self._parse_float_from_item(self._table.item(row, 2 + group))
+                for group in range(self._samples)
+            ])
+            reference.append([
+                self._parse_float_from_item(self._table.item(row + 1, 2 + group))
+                for group in range(self._samples)
+            ])
+        return target, reference
+
     def _collect_target_loading_ratios(self) -> list[list[float]]:
+        """Per group, target ÷ reference of every replicate that has both values."""
         if self._table is None:
             return []
-        per_group: list[list[float]] = [[] for _ in range(self._samples)]
-        for group_index in range(self._samples):
-            col = 2 + group_index
-            for rep_index in range(self._replicates):
-                target_row = rep_index * self._ROWS_PER_REPLICATE
-                loading_row = target_row + 1
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
-                if target_val is None or loading_val is None:
-                    continue
-                if loading_val == 0:
-                    continue
-                per_group[group_index].append(target_val / loading_val)
-        return per_group
+        target, reference = self._table_lines()
+        ratios = normalization.group_ratios(target, reference, divided=self._divided)
+        return ratios + [[] for _ in range(self._samples - len(ratios))]
 
     def _populate_normalized_result_rows(self, baseline_mean: float) -> None:
-        """Write each replicate's (Target/Loading)/baseline value into the table."""
+        """Write each replicate's (target ÷ reference) ÷ baseline value into the table."""
         if self._table is None or baseline_mean == 0:
             return
+        target, reference = self._table_lines()
         for rep_index in range(self._replicates):
-            target_row = rep_index * self._ROWS_PER_REPLICATE
-            loading_row = target_row + 1
-            normalized_row = target_row + 2
+            normalized_row = rep_index * self._ROWS_PER_REPLICATE + 2
             for group_index in range(self._samples):
                 col = 2 + group_index
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
                 result_item = self._table.item(normalized_row, col)
                 if result_item is None:
                     result_item = QTableWidgetItem("")
                     result_item.setFlags(result_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     result_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                     self._table.setItem(normalized_row, col, result_item)
-                if target_val is None or loading_val is None or loading_val == 0:
-                    result_item.setText("")
-                else:
-                    normalized = (target_val / loading_val) / baseline_mean
-                    result_item.setText(f"{normalized:.6g}")
+                value = normalization.ratio(
+                    target[rep_index][group_index], reference[rep_index][group_index],
+                    divided=self._divided,
+                )
+                result_item.setText("" if value is None else f"{value / baseline_mean:.6g}")
 
     def _build_figure_export_frames(self) -> tuple[pd.DataFrame, pd.DataFrame] | None:
         if self._table is None or self._negative_control_group_index is None:
             return None
 
-        detail_rows: list[dict[str, float | int | str]] = []
+        detail_rows: list[dict[str, float | int | str | None]] = []
         ratios_by_group: list[list[float]] = [[] for _ in range(self._samples)]
+        target, reference = self._table_lines()
 
         for group_index in range(self._samples):
             group_name = self._group_names[group_index]
-            col = 2 + group_index
             for rep_index in range(self._replicates):
-                target_row = rep_index * self._ROWS_PER_REPLICATE
-                loading_row = target_row + 1
-                target_val = self._parse_float_from_item(self._table.item(target_row, col))
-                loading_val = self._parse_float_from_item(self._table.item(loading_row, col))
-                if target_val is None or loading_val is None or loading_val == 0:
+                target_val = target[rep_index][group_index]
+                loading_val = reference[rep_index][group_index]
+                ratio = normalization.ratio(target_val, loading_val, divided=self._divided)
+                if ratio is None:
                     continue
-
-                ratio = float(target_val / loading_val)
                 ratios_by_group[group_index].append(ratio)
-                detail_rows.append(
-                    {
-                        "Group": group_name,
-                        "Replicate": rep_index + 1,
-                        "Target Band Intensity": target_val,
-                        "Loading Control Intensity": loading_val,
-                        "Target/Loading Ratio": ratio,
-                    }
-                )
+                row: dict[str, float | int | str | None] = {}
+                if self._target_name:
+                    row["Protein"] = self._target_name
+                    row["Divided by"] = self._reference_name if self._divided else "Nothing"
+                row.update({
+                    "Group": group_name,
+                    "Replicate": rep_index + 1,
+                    "Target Band Intensity": target_val,
+                    "Loading Control Intensity": loading_val if self._divided else None,
+                    "Target/Loading Ratio": ratio,
+                })
+                detail_rows.append(row)
 
         if not detail_rows:
             return None
@@ -3046,43 +3356,229 @@ class ColumnTableWindow(QMainWindow):
         detail_df["Baseline Mean (Target/Loading)"] = baseline_mean
         detail_df["Normalized Value"] = detail_df["Target/Loading Ratio"] / baseline_mean
 
-        summary_rows: list[dict[str, float | int | str]] = []
+        shown = normalization.error_label(self._figure_style_config.error_kind)
+        summary_rows: list[dict[str, float | int | str | None]] = []
         for group_index, group_name in enumerate(self._group_names):
-            group_mask = detail_df["Group"] == group_name
-            group_values = detail_df.loc[group_mask, "Normalized Value"].astype(float).to_numpy()
-            if len(group_values) == 0:
-                normalized_mean = 0.0
-                normalized_sd = 0.0
-            else:
-                normalized_mean = float(np.mean(group_values))
-                normalized_sd = float(np.std(group_values, ddof=1)) if len(group_values) > 1 else 0.0
-            summary_rows.append(
-                {
-                    "Group": group_name,
-                    "Normalized Mean": normalized_mean,
-                    "Normalized SD": normalized_sd,
-                    "Valid Replicates": int(len(group_values)),
-                    "Negative Control Group": control_group_name,
-                    "Baseline Mean (Target/Loading)": baseline_mean,
-                }
-            )
+            values = [value / baseline_mean for value in ratios_by_group[group_index]]
+            stats = normalization.summary(values)
+            row = {"Protein": self._target_name} if self._target_name else {}
+            row.update({
+                "Group": group_name,
+                "Normalized Mean": stats["mean"] if stats["mean"] is not None else 0.0,
+                # Empty with one replicate: a spread cannot be calculated from one value.
+                "Normalized SD": stats["sd"],
+                "Normalized SEM": stats["sem"],
+                "95% CI half-width": stats["ci95"],
+                "Valid Replicates": int(stats["n"] or 0),
+                "Error bars on the chart": shown,
+                "Negative Control Group": control_group_name,
+                "Baseline Mean (Target/Loading)": baseline_mean,
+            })
+            summary_rows.append(row)
 
         summary_df = pd.DataFrame(summary_rows)
         return detail_df, summary_df
 
-    # ── Workspace conveniences ────────────────────────────────────────────────
+    # ── Saved with an experiment ──────────────────────────────────────────────
 
-    def set_auto_figure_enabled(self, enabled: bool) -> None:
-        """Let results flow into the table and redraw the chart automatically."""
-        self._auto_figure_enabled = bool(enabled)
-        if self._auto_fill_checkbox is not None:
-            self._auto_fill_checkbox.setVisible(self._auto_figure_enabled)
+    def state(self) -> dict:
+        """The table and the chart as plain data, for an experiment file.
+
+        Measured values are not part of it while the table follows the
+        images (they are measured again from the boxes); values typed by hand
+        are.
+        """
+        cfg = self._figure_style_config
+        titles = {key: dict(kept) for key, kept in self._titles_by_protein.items()}
+        if self._protein_id is not None:
+            titles[self._protein_id] = {
+                "title": cfg.title, "x_title": cfg.x_title, "y_title": cfg.y_title,
+                "auto_y": self._auto_y_title,
+            }
+        values: list[list] = []
+        if self._table is not None and not self._auto_fill_checked:
+            for rep_index in range(self._replicates):
+                for kind in (0, 1):
+                    row = rep_index * self._ROWS_PER_REPLICATE + kind
+                    for group in range(self._samples):
+                        item = self._table.item(row, 2 + group)
+                        text = item.text().strip() if item is not None else ""
+                        if text:
+                            values.append([rep_index, kind, group, text])
+        return {
+            "groups": self._samples,
+            "replicates": self._replicates,
+            "group_names": list(self._group_names),
+            "baseline": self._negative_control_group_index,
+            "follow_images": self._auto_fill_checked,
+            "metric": self._metric,
+            "style": style_config_to_dict(cfg),
+            "auto_y_title": self._auto_y_title,
+            "protein": self._protein_id,
+            "titles_by_protein": titles,
+            "values": values,
+        }
+
+    def restore_state(self, state: dict) -> None:
+        """Take back what ``state`` gave.  The caller fills in measured values next."""
+        if self._table is None or not isinstance(state, dict):
+            return
+        self._auto_fill_checked = bool(state.get("follow_images", True))
+        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+            self._metric = state["metric"]
+        samples = max(1, min(24, int(state.get("groups") or self._samples)))
+        replicates = max(1, min(12, int(state.get("replicates") or self._replicates)))
+        # Builds the table again at this size, with the choosers showing the
+        # values set above.
+        self._reset_to_column_table(samples, replicates)
+        for index, name in enumerate(list(state.get("group_names") or [])[: self._samples]):
+            if str(name).strip():
+                self._group_names[index] = str(name).strip()
+        baseline = state.get("baseline")
+        if isinstance(baseline, int) and 0 <= baseline < self._samples:
+            self._negative_control_group_index = baseline
+        _copy_style_config_into(
+            self._figure_style_config, style_config_from_dict(state.get("style"))
+        )
+        self._auto_y_title = str(state.get("auto_y_title") or DEFAULT_Y_TITLE)
+        self._titles_by_protein = {
+            str(key): {
+                "title": str(kept.get("title", "")), "x_title": str(kept.get("x_title", "")),
+                "y_title": str(kept.get("y_title", DEFAULT_Y_TITLE)),
+                "auto_y": str(kept.get("auto_y", DEFAULT_Y_TITLE)),
+            }
+            for key, kept in (state.get("titles_by_protein") or {}).items()
+            if isinstance(kept, dict)
+        }
+        # The protein to show; it stays when the caller offers it again.
+        self._protein_id = state.get("protein") or None
+        self._figure_style_history.clear()
+        self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
+        self._suppress_item_changed = True
+        try:
+            for entry in state.get("values") or []:
+                try:
+                    rep_index, kind, group, text = entry
+                    row = int(rep_index) * self._ROWS_PER_REPLICATE + int(kind)
+                    item = self._table.item(row, 2 + int(group))
+                except (TypeError, ValueError):
+                    continue
+                if item is not None and int(kind) in (0, 1):
+                    item.setText(str(text))
+        finally:
+            self._suppress_item_changed = False
+        self._refresh_table_language()
+        self._refresh_header_visuals()
+        self._refresh_row_and_column_highlights()
+        self._sync_error_combo()
+        if not self.auto_generate_figure():
+            self._clear_chart()
+        self.groupNamesChanged.emit()
+
+    # ── Filled from the images ────────────────────────────────────────────────
 
     def auto_fill_enabled(self) -> bool:
-        return self._auto_figure_enabled and self._auto_fill_checked
+        return self._auto_fill_checked
 
     def _on_auto_fill_toggled(self, checked: bool) -> None:
         self._auto_fill_checked = bool(checked)
+        self._sync_fill_controls()
+        if checked:
+            # Ask for the measured values again.
+            self.metricChanged.emit(self._metric)
+
+    def _sync_fill_controls(self) -> None:
+        """A table that follows the images sizes itself and is not cleared by hand."""
+        following = self._auto_fill_checked
+        for spin in (self._samples_spin, self._replicates_spin):
+            if spin is not None:
+                spin.setEnabled(not following)
+        if self._reset_btn is not None:
+            self._reset_btn.setVisible(not following)
+
+    def value_metric(self) -> str:
+        return self._metric
+
+    def _on_metric_combo_changed(self, _index: int) -> None:
+        if self._metric_combo is None:
+            return
+        metric = self._metric_combo.currentData() or METRIC_NET
+        if metric != self._metric:
+            self._metric = metric
+            self.metricChanged.emit(metric)
+
+    def group_names(self) -> list[str]:
+        """Lane / group names as typed in the table header (left to right)."""
+        return list(self._group_names)
+
+    def set_measured_rows(self, measured: dict, names: dict | None = None) -> None:
+        """Show the measured band rows: one column per lane, one block per replicate.
+
+        ``measured`` is ``QuantSession.table()`` and ``names`` its
+        ``describe()``: the protein, what it is divided by, and whether it is
+        divided at all.  The table takes the size of the data, every data
+        cell is rewritten, and the chart is redrawn.
+        """
+        if self._table is None:
+            return
+        names = names or {}
+        self._target_name = str(names.get("name") or "")
+        self._reference_name = str(names.get("reference_name") or "")
+        self._divided = not names.get("unnormalized", False)
+        self._apply_auto_y_title()
+        lanes = int(measured.get("lanes") or 0)
+        replicates = int(measured.get("replicates") or 0)
+        if lanes and replicates:
+            self.resize_table(min(lanes, 24), min(replicates, 12), redraw=False)
+        self._suppress_item_changed = True
+        try:
+            for rep_index in range(self._replicates):
+                for kind, key in ((0, "target"), (1, "loading")):
+                    lines = measured.get(key) or []
+                    line = lines[rep_index] if rep_index < len(lines) else None
+                    row = rep_index * self._ROWS_PER_REPLICATE + kind
+                    for group in range(self._samples):
+                        value = line[group] if line is not None and group < len(line) else None
+                        item = self._table.item(row, 2 + group)
+                        if item is not None:
+                            item.setText("" if value is None else _format_value(value))
+        finally:
+            self._suppress_item_changed = False
+        self._refresh_table_language()
+        if not self.auto_generate_figure():
+            self._clear_chart()
+
+    def _show_chart_placeholder(self) -> None:
+        if self._figure_preview_host is None:
+            return
+        placeholder = QLabel(tr("The chart appears here once a target row and its "
+                                "loading control are measured.", self._language))
+        placeholder.setWordWrap(True)
+        placeholder.setStyleSheet(
+            f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;"
+        )
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._replace_host_widget(self._figure_preview_host, placeholder)
+
+    def _clear_chart(self) -> None:
+        """No target ÷ loading pair is left: empty the ratio rows and the chart."""
+        if self._table is not None:
+            self._suppress_item_changed = True
+            try:
+                for row in range(2, self._table.rowCount(), self._ROWS_PER_REPLICATE):
+                    for col in range(2, self._table.columnCount()):
+                        item = self._table.item(row, col)
+                        if item is not None:
+                            item.setText("")
+            finally:
+                self._suppress_item_changed = False
+        if self._preview_plot is None:
+            return
+        self._preview_plot = None
+        self._preview_plot_base_size = None
+        self._preview_scroll_area = None
+        self._refresh_figure_control_dialog()
+        self._show_chart_placeholder()
 
     def table_dimensions(self) -> tuple[int, int]:
         return self._samples, self._replicates
@@ -3108,46 +3604,7 @@ class ColumnTableWindow(QMainWindow):
     def _table_has_data(self) -> bool:
         return any(not self._row_is_empty(row) for row in self._data_rows())
 
-    def _next_empty_data_row(self, after: int = -1) -> int | None:
-        rows = self._data_rows()
-        ordered = [r for r in rows if r > after] + [r for r in rows if r <= after]
-        for row in ordered:
-            if self._row_is_empty(row):
-                return row
-        return None
-
-    def autofill_next(self, values: list[str]) -> tuple[str, int] | None:
-        """Write one analysis run into the table and advance to the next row.
-
-        The highlighted row is used when there is one (the user clicked it,
-        or the previous run advanced to it); otherwise the first empty row.
-        Returns (row description, values written), or None when nothing fit.
-        """
-        if self._table is None or not values:
-            return None
-        if not self._table_has_data() and len(values) != self._samples:
-            # First run decides the number of groups: one column per lane.
-            self.resize_table(min(max(len(values), 1), 24), self._replicates)
-        row = self._active_target_row
-        if row is None:
-            row = self._next_empty_data_row()
-        if row is None or self._table is None:
-            return None
-        self.set_active_target_row(row)
-        description = self.active_target_description_localized()
-        written = self.autofill_active_row(values)
-        if written <= 0:
-            return None
-        next_row = self._next_empty_data_row(after=row)
-        if next_row is not None and next_row != row:
-            self.set_active_target_row(next_row)
-        else:
-            self._active_target_row = None
-            self._refresh_row_and_column_highlights()
-        self.auto_generate_figure()
-        return description, written
-
-    def resize_table(self, samples: int, replicates: int) -> None:
+    def resize_table(self, samples: int, replicates: int, *, redraw: bool = True) -> None:
         """Change the table size in place, keeping every value that still fits."""
         samples = max(1, int(samples))
         replicates = max(1, int(replicates))
@@ -3164,11 +3621,12 @@ class ColumnTableWindow(QMainWindow):
                         kept[(rep_index, kind, group)] = text
         names = list(self._group_names)
         negative = self._negative_control_group_index
-        had_figure = self.has_generated_figure()
         style = _clone_style_config(self._figure_style_config)
+        auto_y_title = self._auto_y_title
 
         self._reset_to_column_table(samples, replicates)
         _copy_style_config_into(self._figure_style_config, style)
+        self._auto_y_title = auto_y_title
         self._figure_style_last_snapshot = _clone_style_config(self._figure_style_config)
 
         for index, name in enumerate(names[: self._samples]):
@@ -3189,7 +3647,7 @@ class ColumnTableWindow(QMainWindow):
         self._refresh_table_language()
         self._refresh_header_visuals()
         self._refresh_row_and_column_highlights()
-        if had_figure or self._auto_figure_enabled:
+        if redraw:
             self.auto_generate_figure()
 
     def _on_size_spin_changed(self, _value: int) -> None:
@@ -3201,57 +3659,28 @@ class ColumnTableWindow(QMainWindow):
         QTimer.singleShot(0, lambda: self.resize_table(samples, replicates))
 
     def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
-        if self._suppress_item_changed or not self._auto_figure_enabled:
+        if self._suppress_item_changed:
             return
         if item.column() < 2 or item.row() % self._ROWS_PER_REPLICATE == 2:
             return
         self._auto_figure_timer.start()
 
     def auto_generate_figure(self) -> bool:
-        """Redraw the chart from the table without any message boxes."""
-        if self._table is None:
+        """Redraw the chart from the table.  False when there is nothing to plot."""
+        if self._table is None or self._figure_preview_host is None:
             return False
-        return bool(self._on_figures_generation_clicked(silent=True))
-
-    def _on_figures_generation_clicked(self, _checked: bool = False, *, silent: bool = False) -> bool:
-        if silent and self._negative_control_group_index is None:
-            # Until the user chooses otherwise the first group is the baseline.
-            ratios = self._collect_target_loading_ratios()
-            if not ratios or not ratios[0]:
-                return False
-            self._negative_control_group_index = 0
+        ratios_by_group = self._collect_target_loading_ratios()
+        if not any(ratios_by_group):
+            return False
+        baseline = self._negative_control_group_index
+        if baseline is None or baseline >= len(ratios_by_group) or not ratios_by_group[baseline]:
+            # Until the user chooses otherwise, the first lane with data is the baseline.
+            baseline = next(index for index, values in enumerate(ratios_by_group) if values)
+            self._negative_control_group_index = baseline
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
-        def _warn(title: str, message: str) -> None:
-            if not silent:
-                QMessageBox.warning(self, title, message)
-
-        if self._negative_control_group_index is None:
-            _warn(
-                "Negative Control Required",
-                "Please click 'Select Negative Control' and choose one group header first.",
-            )
-            return False
-
-        ratios_by_group = self._collect_target_loading_ratios()
-        if not ratios_by_group:
-            _warn("No Data", "No valid Target/Loading values were found.")
-            return False
-
-        control_ratios = ratios_by_group[self._negative_control_group_index]
-        if not control_ratios:
-            _warn(
-                "Invalid Negative Control",
-                "The selected negative control group has no valid Target/Loading values.",
-            )
-            return False
-
-        baseline_mean = float(np.mean(control_ratios))
+        baseline_mean = float(np.mean(ratios_by_group[baseline]))
         if baseline_mean == 0:
-            _warn(
-                "Invalid Baseline",
-                "Negative control baseline mean is zero and cannot be used for normalization.",
-            )
             return False
 
         self._suppress_item_changed = True
@@ -3260,10 +3689,9 @@ class ColumnTableWindow(QMainWindow):
         finally:
             self._suppress_item_changed = False
 
-        normalized_by_group: list[list[float]] = []
-        for group_vals in ratios_by_group:
-            normalized_by_group.append([float(v / baseline_mean) for v in group_vals])
-
+        normalized_by_group = [
+            [float(value / baseline_mean) for value in values] for values in ratios_by_group
+        ]
         means: list[float] = []
         errors: list[float] = []
         for values in normalized_by_group:
@@ -3271,53 +3699,20 @@ class ColumnTableWindow(QMainWindow):
                 means.append(0.0)
                 errors.append(0.0)
                 continue
-            arr = np.array(values, dtype=np.float64)
-            means.append(float(np.mean(arr)))
-            if len(values) > 1:
-                errors.append(float(np.std(arr, ddof=1)))
-            else:
-                errors.append(0.0)
-
-        if not any(len(vals) > 0 for vals in normalized_by_group):
-            _warn("No Data", "No groups contain valid data for plotting.")
-            return False
-
-        if self._figure_preview_host is not None:
-            preview = self._build_figure_preview_widget(
-                grouped_values=normalized_by_group,
-                means=means,
-                errors=errors,
-                baseline_mean=baseline_mean,
+            means.append(float(np.mean(np.array(values, dtype=np.float64))))
+            errors.append(
+                normalization.error_bar(values, self._figure_style_config.error_kind) or 0.0
             )
-            self._replace_host_widget(self._figure_preview_host, preview)
-            _translate_widget_tree(preview, self._language)
-            # Geometry is only reliable after the new preview has entered the
-            # layout, so fit on the next event-loop turn.
-            QTimer.singleShot(0, self.fit_figure_preview)
-            self.tutorialEvent.emit("figure_generated")
-            return True
 
-        if silent:
-            return False
-        dialog = _FiguresDialog(
-            group_names=list(self._group_names),
+        preview = self._build_figure_preview_widget(
             grouped_values=normalized_by_group,
             means=means,
             errors=errors,
-            negative_control_name=self._group_names[self._negative_control_group_index],
             baseline_mean=baseline_mean,
-            style_config=self._figure_style_config,
-            parent=self,
         )
-        dialog.set_language(self._language)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
-        def _cleanup_dialog(_obj=None, closed_dialog=dialog) -> None:
-            self._figure_dialogs = [d for d in self._figure_dialogs if d is not closed_dialog]
-
-        dialog.destroyed.connect(_cleanup_dialog)
-        self._figure_dialogs.append(dialog)
-        dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
-        self.tutorialEvent.emit("figure_generated")
+        self._replace_host_widget(self._figure_preview_host, preview)
+        translate_widget_tree(preview, self._language, combo_items=False)
+        # Geometry is only reliable after the new preview has entered the
+        # layout, so fit on the next event-loop turn.
+        QTimer.singleShot(0, self.fit_figure_preview)
         return True

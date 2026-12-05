@@ -18,6 +18,12 @@ def main() -> None:
     for note in migrate_legacy_data():
         log.info("%s", note)
 
+    if "--batch" in sys.argv[1:]:
+        # Experiments and blots are run without the window (see batch.py).
+        import batch
+
+        sys.exit(batch.run([argument for argument in sys.argv[1:] if argument != "--batch"]))
+
     QApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
@@ -38,6 +44,11 @@ def main() -> None:
     # Remember dragged panel dividers between launches (off in tests).
     window._persist_layout_on_close = True
     window.show()
+    # An experiment file given on the command line (or opened with the app).
+    for argument in app.arguments()[1:]:
+        if argument.lower().endswith(".wbexp"):
+            window.open_experiment(argument)
+            break
 
     sys.exit(app.exec())
 

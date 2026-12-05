@@ -30,19 +30,17 @@ VIDEO_SIZE = QSize(1920, 1080)
 STEP_TITLES = (
     "Import",
     "Straighten",
-    "Adjust display",
-    "Box the bands",
-    "Analyze",
-    "Loading control",
-    "Replicates",
-    "Plot",
+    "Detect bands",
+    "Loading & replicates",
+    "Edit the chart",
     "Build the figure",
+    "Or from scratch",
     "Export",
 )
 # Second at which each step starts in the video.
-STEP_STARTS = (4.5, 8.2, 11.0, 15.2, 20.8, 25.0, 31.8, 38.2, 41.8, 60.0)
+STEP_STARTS = (4.5, 7.6, 13.0, 21.1, 28.2, 32.8, 41.3, 55.6)
 # The step list is on screen between these two times.
-STEPS_VISIBLE = (4.5, 66.0)
+STEPS_VISIBLE = (4.5, 60.6)
 # Step rows in video pixels: x, first row y, width, row height, row pitch.
 _STEP_X, _STEP_Y0, _STEP_W, _STEP_H, _STEP_PITCH = 44.0, 156.0, 370.0, 58.0, 64.0
 # Land slightly inside the step so its caption and highlight are already shown.
@@ -183,7 +181,7 @@ class _VideoSurface(QWidget):
 class VideoTutorialWindow(QDialog):
     """Plays the quick-start video; clicking a step in it jumps there."""
 
-    practiceRequested = Signal()
+    exampleRequested = Signal()
 
     def __init__(self, parent=None, *, language: str = "en") -> None:
         super().__init__(parent)
@@ -233,10 +231,10 @@ class VideoTutorialWindow(QDialog):
         self._mute_btn.setFixedWidth(40)
         self._mute_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         bar.addWidget(self._mute_btn)
-        self._practice_btn = QPushButton()
-        self._practice_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._practice_btn.clicked.connect(self._on_practice)
-        bar.addWidget(self._practice_btn)
+        self._example_btn = QPushButton()
+        self._example_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._example_btn.clicked.connect(self._on_example)
+        bar.addWidget(self._example_btn)
         root.addSpacing(8)
         root.addLayout(bar)
 
@@ -291,9 +289,9 @@ class VideoTutorialWindow(QDialog):
     def set_language(self, language: str) -> None:
         self._language = language
         self.setWindowTitle(tr("User Tutorial", language))
-        self._practice_btn.setText(tr("Hands-on practice", language))
-        self._practice_btn.setToolTip(
-            tr("Close the video and practise step by step with two built-in images.", language)
+        self._example_btn.setText(tr("Open example blot", language))
+        self._example_btn.setToolTip(
+            tr("Close the video and open the built-in example blot to try it yourself.", language)
         )
         self._play_btn.setToolTip(tr("Play / Pause", language))
         self._mute_btn.setToolTip(tr("Mute / Unmute", language))
@@ -319,9 +317,9 @@ class VideoTutorialWindow(QDialog):
             self._player.play()
 
     # ── internals ───────────────────────────────────────────────────────────
-    def _on_practice(self) -> None:
+    def _on_example(self) -> None:
         self.close()
-        self.practiceRequested.emit()
+        self.exampleRequested.emit()
 
     def _toggle_mute(self) -> None:
         self._audio.setMuted(not self._audio.isMuted())
@@ -397,9 +395,16 @@ class VideoTutorialWindow(QDialog):
         self._message.setGeometry(self._surface.rect())
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        self._player.stop()
+        self._stop_player()
         super().closeEvent(event)
 
     def reject(self) -> None:
-        self._player.stop()
+        self._stop_player()
         super().reject()
+
+    def _stop_player(self) -> None:
+        # Where the player could not be made (no multimedia libraries on this
+        # computer) the window has none, and must still close.
+        player = getattr(self, "_player", None)
+        if player is not None:
+            player.stop()

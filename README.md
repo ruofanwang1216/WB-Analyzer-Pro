@@ -1,48 +1,194 @@
 # WB Analyzer Pro
 
-Desktop app for Western blot band densitometry. Pure-Python analysis engine — no external tools required.
+Desktop app for Western blot quantification and figure layout, for Windows and
+macOS. The analysis runs in Python inside the app: no ImageJ or other program
+is needed.
 
-## Requirements
+## Install
 
-- macOS (primary target)
-- Python 3.10+
+Download the installer for your computer from the
+[Releases page](https://github.com/ruofanwang1216/WB-Analyzer-Pro/releases):
+a setup program for Windows, a `.dmg` for macOS.
 
-## Setup
+The macOS app is not notarised by Apple, so the first launch is refused with a
+message that the developer cannot be verified. Open **System Settings →
+Privacy & Security** and click **Open Anyway** (on macOS 14 and earlier you
+can also Control-click the app and choose **Open**). This is asked once.
 
-```bash
-cd WB-analyzer
-./run.sh
-```
+## How it works
 
-`run.sh` is the recommended launcher. It automatically selects a Python
-interpreter that already has the required GUI and analysis dependencies.
-It first checks the project-local `.venv`, then known local Python installs,
-and launches the app with the first compatible interpreter it finds.
+The app has two workspaces and one Export button.
 
-If you want to prepare a specific interpreter manually:
+### ① Quantify & Plot
 
-```bash
-python3 -m pip install -r requirements.txt
-python3 check_env.py
-```
+1. **Import** a blot: a Bio-Rad Image Lab document (`.scn`) or a TIFF. Drag the
+   file onto the window or click **Import Images**.
+2. Select the blot and click **Detect Band**, in the bar above the image. A box
+   is placed on every band and
+   measured: each row of bands appears in the **Band rows** list, the **data
+   table** fills itself, and the **bar chart** is drawn. From then on every
+   change updates the numbers. Nothing is detected until you ask for it.
+   Separate groups of bands in one row (two sets of samples, replicates, an IP
+   beside its input) are boxed on their own and listed as their own rows.
+   A darkened image corner that reaches the border is not taken for a band,
+   and on a grainy image (a long exposure of faint bands) bumps far weaker
+   than the bands are not either; a real band that faint is boxed by drawing
+   a box round it.
+   Every box is then checked for a band that stands out of its background. An
+   image that shows only noise, or a single spot, is not boxed at all, and a
+   row in which no box holds a band is left out; the status line says so. A
+   box without a band among good ones (an empty lane, or a box that sits
+   beside its band) is drawn dashed on the image and named under the
+   **Band rows** list, for you to move the box onto its band or leave it as
+   an empty lane.
+3. **Check and adjust** only what needs it:
+   - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
+     give the total to keep side-by-side groups in one row);
+   - wrong place: drag a box round the row of bands yourself (the boxes of a
+     row share one width, wide enough for the widest band from end to end);
+   - move a box by dragging it, resize a whole row by dragging an edge, nudge
+     with the arrow keys, remove with Delete;
+   - changed your mind: **Undo** (or Ctrl+Z / ⌘Z) puts the boxes back as they
+     were before the last change (Detect Band, another lane count, a box
+     drawn or moved, Clear boxes, a deleted row), with the roles and
+     protein names the rows had, up to 30 steps back;
+   - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
+     and the export use these names, and rows with the same name count as
+     replicates of that protein. With more than one target, each target has
+     a **Divide by** chooser (the loading control, another target such as the
+     total protein, or nothing), and the data table and the chart switch
+     between the proteins;
+   - set each row's **role** (target, loading control, ignore). Beside each
+     row the **Band rows** list has one line per box, under the number the
+     box carries on the image (#1, #2, …), with everything measured in it:
+     area, mean, min, max, raw volume, background, net volume and saturated
+     pixels. The list scrolls sideways. Rows you box yourself are numbered
+     in the order you box them, wherever they sit on the blot: the first
+     stays Row 1 with boxes #1, #2, #3…, the next one counts on from there,
+     and the first stays the target. **Ignore** keeps a row for later; the ⊗
+     in front of a row deletes it together with its boxes;
+   - name the lanes in the data table header or by double-clicking a group
+     name under its bar: table, chart and figure always show the same names.
+     Double-clicking an axis title on the chart edits it in place, as in Prism.
 
-## Workflow
+The chart shows the mean of the replicates with an error bar of your choice:
+**SD**, **SEM** or the **95% CI** (chooser on the chart). The export says
+which one was drawn. An error bar needs at least two replicates of the
+protein (two rows with the same name, usually on two blots): with one, none
+is drawn and the chooser is greyed. **Data points** beside the chooser draws
+every replicate as a point on its bar.
 
-1. **Import Images** — TIFF files or Bio-Rad Image Lab documents
-2. **Set lanes** — choose the number of lanes
-3. **Draw ROIs** — draw a lane ROI, then draw a band ROI
-4. **Analyze** — app measures the selected band ROIs
-5. **Export** — save only the outputs you explicitly request (CSV/Excel/TIFF export actions)
+The value in the table and chart is the **net volume**: the sum of the pixel
+values inside the box minus the local background (the median of the strips
+directly above and below the box, times the box area). **Raw volume** can be
+chosen instead.
 
-## Project Folder And Persistence
+When the two strips differ by more than twice their pixel noise, one of them
+is nearly always touching other signal (a second band, a smear), and the strip
+with less signal is used alone. Only when a second strip beyond each one shows
+that the membrane itself gets steadily brighter across the box (a sloped
+background) is the level midway between the two strips used. On raw ChemiDoc
+blots the pixel noise is 10 to 20% of the background, a slope does not make
+the strips differ, and both strips are used. The workbook says for every box
+which it was (**Background from**).
 
-Everything the app saves lives in one per-user folder:
+The app warns, in a line under the **Band rows** list and in the export, when
+
+- a band contains **saturated pixels**: pixels clipped at the signal end of
+  the file's range (the largest value for bright bands, 0 for dark bands on a
+  light ground, in 16-bit and 8-bit files alike). Such a band is stronger than
+  its number says; it needs an image taken with a shorter exposure, since
+  changing the contrast on screen does not bring the clipped values back;
+- a box **looks empty** (the strongest third of the box's lines stands less
+  than 2 pixel-noise levels above the background strips, and the box is either
+  within the noise of a box of its size or under a quarter of the strongest
+  band of its image, so faint bands on a noisy blot are kept); the workbook
+  has a **Band seen** column;
+- a **band reaches past its box** at the top and bottom, so that the
+  background strips lie on the band itself and part of it is subtracted (the
+  strips stand more than 8% of the band's height above the strips beyond
+  them): make the box taller. The workbook has a **Box cuts band** column;
+- **no ratio is calculated** for a lane, because the box it would be divided
+  by holds no band or measures zero or less. The lane is left empty in the
+  data table and does not count as a replicate.
+
+For every box the workbook also gives a **robustness range**: the columns
+**Net volume low**, **Net volume high** and **Net volume range (±%)**. The
+box is measured again at 26 places beside the drawn one (moved by 2 px left,
+right, up and down, and with every side 1 px further out or in, each with its
+own background strips), and the lowest and highest net volume are reported.
+A band well inside its box changes by a few percent; a fuzzy, cut or
+saturated band changes far more, and its number depends on where exactly the
+box was drawn. The net volume itself is not changed by this.
+
+An 8-bit or colour picture is an export made for display, not the detector's
+data: the methods text of the export says so when one was measured.
+
+Measurements are always taken from the unmodified image file. Contrast,
+rotation and flips change the display only.
+
+### ② Figure Layout
+
+The figure is there when the workspace opens: it is built from the rows
+measured in Quantify & Plot, one strip per target and loading row, cropped
+round its boxes and labelled with the protein names and the lane names (lane
+names too wide for their lanes are set smaller, so they do not run into each
+other). **Use Measured Bands** builds it again after changes in Quantify &
+Plot. Everything stays editable: frames, labels, conditions table, text and
+lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
+and **Saved Templates** / **Saved Blots** reuse earlier work.
+
+**Size marks.** Sizes are typed on the figure, not in Quantify & Plot: **kDa
+Marks** shows a mark to the left of every strip; double-click a mark to type
+its size (42 kDa). The marks are off until you switch them on, and they are
+what you type: nothing is read from a ladder.
+
+The blot frames of a figure have one size, in every panel: the tallest strip
+sets the height, and frames that are still empty take it too. A frame filled
+with the wrong bands is emptied with **Delete** (select the frame first): it
+goes back to "no image" and can be filled again.
+
+### Save an experiment
+
+**Experiment → Save Experiment** keeps the work in one file (`.wbexp`), in the
+folder you choose: the blots you imported (the `.scn` and TIFF files
+themselves), their boxes, roles and protein names, what each target is divided
+by, lane names, the baseline and the look of the chart. **Open Experiment**
+brings all of it back, on this or another computer; the numbers are measured
+again from the stored blots. **Recent Experiments** lists the files saved or
+opened lately; moving one to the Trash there removes the file itself. The app
+asks before closing work that is not saved. The Figure Layout figure is saved
+in the same file, with its labels, size marks, texts and lines.
+
+### Export
+
+**Export** in the top bar writes one folder with everything a submission needs:
+
+| File | Content |
+| --- | --- |
+| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
+| `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
+| `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
+| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
+| `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
+| `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
+
+The methods and legend text are generated from what was actually done (net or
+raw volume, loading control, baseline, number of replicates, saturation, gamma).
+
+## Language, theme, help
+
+The top bar switches between English and Chinese and between a light and a
+dark theme. **User Tutorial** plays a short video and can open a built-in
+example blot.
+
+## Where the app keeps its files
 
 ```
 <data folder>/
-├── config.json            # lightweight app/debug/UI state
-├── templates/             # your saved figure templates
-└── blot_files/            # your saved Blot Files and their images
+├── config.json     # window and language settings
+├── templates/      # your saved figure templates
+└── blot_files/     # your saved Blot Files and their images
 ```
 
 | Platform | Data folder | Logs |
@@ -52,12 +198,75 @@ Everything the app saves lives in one per-user folder:
 
 Versions up to 0.3.1 kept templates and Blot Files in `~/.wb_analyzer`. On
 first launch the app copies them into the data folder; the old folder is left
-untouched and can be deleted once you have confirmed everything is there.
+untouched.
 
-Analysis results are kept in memory during a session and are only written to disk
-when you explicitly export.
+Results are written to disk only when you click Export, and an experiment only
+when you save it, where you choose.
 
-## Notes
+## Run from source
 
-- ROI selection uses the manual lane-and-band workflow
-- The app no longer auto-saves per-run analysis artifacts
+Python 3.10 or newer.
+
+```bash
+python3 -m pip install -r requirements.txt
+python3 main.py
+```
+
+On macOS `./run.sh` picks an interpreter that has the dependencies, and
+`python3 check_env.py` lists what is missing.
+
+## Run many analyses without the window
+
+For a set of blots, or to repeat saved experiments (for a revision, or to
+check that the numbers come out the same), run from the source folder:
+
+```bash
+python3 main.py --batch --out results  run1.wbexp run2.wbexp   # saved experiments
+python3 main.py --batch --out results  blots/                  # every blot in a folder
+python3 main.py --batch --out results --lanes 8  blot.scn      # Detect Band with 8 lanes
+```
+
+- An **experiment file** (`.wbexp`) is repeated as it was saved: its blots are
+  opened, the boxes, roles and names are put back, every band is measured
+  again and the export is written.
+- A **blot** (`.scn` or TIFF) gets one Detect Band, with the lane count
+  estimated unless `--lanes` is given, and the same export. Nobody checks the
+  boxes in a batch: a blot on which no clear band row is found is reported as
+  "nothing boxed", and boxes without a band are counted in the summary.
+
+These are the steps the window runs, so the numbers are the ones you see on
+screen. The output folder holds one export folder per input, and two tables:
+
+| File | What it is |
+| --- | --- |
+| `batch_summary.csv` | one line per input: exported or not, band rows, boxes, boxes without a band, boxes with saturated pixels, what was left out |
+| `batch_bands.csv` | one line per measured box of every input: image, row, protein, lane, box position, raw and net volume, background |
+
+The command ends with exit code 0 when every input was exported.
+
+## Development
+
+`requirements.txt` gives the oldest library versions that work.
+`requirements-lock.txt` fixes the exact set the installers are built with and
+the tests run on (Python 3.11), so that two builds of one version calculate
+with the same libraries. The tests (`python -m pytest tests`) run on GitHub on
+every push, on Linux, Windows and macOS; `tests/test_known_answer.py` measures
+made-up blots whose band amounts are known and states how far the result may
+be from them.
+
+```
+main.py        entry point
+batch.py       analyses without the window (python main.py --batch)
+config/        settings and file locations
+core/          detection, measurement, session, layout and export (no Qt widgets)
+gui/           the two workspaces
+utils/         translations (one catalog: utils/i18n.py), logging, settings file
+tests/         automated tests
+```
+
+Run the tests with `python -m pytest` (the Qt tests need
+`QT_QPA_PLATFORM=offscreen` on a machine without a display).
+
+Installers are built by `.github/workflows/build-release.yml` for both
+platforms, and the same workflow runs the tests; `build_macos_local.sh` builds
+the macOS `.dmg` locally.

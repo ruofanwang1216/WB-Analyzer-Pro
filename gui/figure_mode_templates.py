@@ -7,7 +7,6 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
@@ -34,12 +33,13 @@ from gui.figure_mode_widgets import (
     _TemplatePreviewCanvas,
 )
 from utils.i18n import tr
+from gui.localization import MessageBox
 
 
 class TemplateLibraryMixin:
     """Step 1 sidebar and the saved figure-template library."""
 
-    def _build_step1(self) -> _CollapseGroup:
+    def _build_layout_step(self) -> _CollapseGroup:
         grp = _CollapseGroup("Step 1: Choose Layout", step_number=1)
         bl = grp.body_layout()
         bl.setContentsMargins(0, 0, 0, 0)
@@ -110,26 +110,36 @@ class TemplateLibraryMixin:
             button.setStyleSheet(sheet.replace("{{", "{").replace("}}", "}"))
             return button
 
+        # The shortest way to a figure: the rows already boxed in Quantify.
+        self._measured_btn = styled(
+            QPushButton("Use Measured Bands"), "step1MeasuredButton", "primary",
+            "Build the figure from the band rows measured in Quantify & Plot: "
+            "one strip per target and loading row, cropped round its boxes, "
+            "with the lane names from the data table.", 36,
+        )
+        self._measured_btn.clicked.connect(self._on_use_measured_bands)
+        actions_layout.addWidget(self._measured_btn, 0, 0, 1, 2)
+
         create_btn = styled(
-            QPushButton("New Blot Frames"), "step1PrimaryButton", "primary",
-            "New layout: choose how many blot frames and lanes", 36,
+            QPushButton("New Blot Frames"), "step1PrimaryButton", "outline",
+            "Empty layout: choose how many blot frames and lanes", 36,
         )
         create_btn.clicked.connect(self._on_create_template)
-        actions_layout.addWidget(create_btn, 0, 0, 1, 2)
+        actions_layout.addWidget(create_btn, 1, 0, 1, 2)
 
         create_condition_btn = styled(
             QPushButton("Add Conditions"), "step1SecondaryButton", "outline",
             "Add the +/− condition labels above the lanes", 36,
         )
         create_condition_btn.clicked.connect(self._on_create_condition_template)
-        actions_layout.addWidget(create_condition_btn, 1, 0, 1, 2)
+        actions_layout.addWidget(create_condition_btn, 2, 0, 1, 2)
 
         self._saved_templates_btn = styled(
             QPushButton("Saved Templates"), "step1SavedTemplatesButton", "plain",
             "Reuse a saved layout", 30,
         )
         self._saved_templates_btn.clicked.connect(self._show_saved_templates_dialog)
-        actions_layout.addWidget(self._saved_templates_btn, 2, 0)
+        actions_layout.addWidget(self._saved_templates_btn, 3, 0)
 
         add_blot_btn = styled(
             QPushButton("+ Frame"), "step1TextButton", "plain",
@@ -137,14 +147,29 @@ class TemplateLibraryMixin:
             30,
         )
         add_blot_btn.clicked.connect(self._on_add_blot_frame)
-        actions_layout.addWidget(add_blot_btn, 3, 0, 1, 2)
+        actions_layout.addWidget(add_blot_btn, 4, 0)
+
+        # Size marks ("42 kDa") to the left of every strip, on or off.
+        self._size_marks_btn = styled(
+            QPushButton("kDa Marks"), "step1SizeMarksButton", "plain",
+            "Show a size mark (for example 42 kDa) to the left of every strip. "
+            "Double-click a mark to type its size.", 30,
+        )
+        self._size_marks_btn.setCheckable(True)
+        self._size_marks_btn.setStyleSheet(
+            self._size_marks_btn.styleSheet()
+            + "QPushButton#step1SizeMarksButton:checked { background:#E3EFE8; "
+              "border-color:#1F6B4A; color:#134A32; font-weight:600; }"
+        )
+        self._size_marks_btn.clicked.connect(self._on_size_marks_toggled)
+        actions_layout.addWidget(self._size_marks_btn, 4, 1)
 
         self._saved_blot_files_btn = styled(
             QPushButton("Saved Blots"), "step1SavedBlotFilesButton", "plain",
             "Reopen a figure you saved earlier", 30,
         )
         self._saved_blot_files_btn.clicked.connect(self._show_saved_blot_files_dialog)
-        actions_layout.addWidget(self._saved_blot_files_btn, 2, 1)
+        actions_layout.addWidget(self._saved_blot_files_btn, 3, 1)
         bl.addWidget(actions)
 
         # Hidden state controls keep structure values in sync with loaded or
@@ -152,7 +177,7 @@ class TemplateLibraryMixin:
         # never leaves this window holding deleted Qt children.
         self._panels_spin = self._make_structure_spin(1, 15, 1)
         self._blots_spin = self._make_structure_spin(1, 15, 2)
-        self._lanes_spin = self._make_structure_spin(2, 12, 4)
+        self._lanes_spin = self._make_structure_spin(1, 24, 4)
         for spin in (self._panels_spin, self._blots_spin, self._lanes_spin):
             spin.setParent(self)
             spin.hide()
@@ -368,14 +393,11 @@ class TemplateLibraryMixin:
 
     def _on_delete_template(self, template_id: str) -> None:
         tmpl = TemplateEngine.get_template(template_id)
-        action = (
-            "Hide built-in Figure Template"
-            if TemplateEngine.is_builtin(template_id)
-            else "Delete Figure Template"
-        )
-        reply = QMessageBox.question(
+        reply = MessageBox.question(
             self, "Delete Figure Template",
-            f'{action} "{tmpl.display_name}"?',
+            f'Hide built-in Figure Template "{tmpl.display_name}"?'
+            if TemplateEngine.is_builtin(template_id)
+            else f'Delete Figure Template "{tmpl.display_name}"?',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -407,7 +429,7 @@ class TemplateLibraryMixin:
         try:
             TemplateEngine.rename_user_template(template_id, name)
         except Exception as exc:
-            QMessageBox.critical(self, "Rename Figure Template", f"Failed:\n{exc}")
+            MessageBox.critical(self, "Rename Figure Template", f"Failed:\n{exc}")
             return
         self._populate_template_list()
         self._select_template_id(template_id)
