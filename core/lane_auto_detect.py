@@ -735,8 +735,8 @@ def detect_lanes_in_roi(
     averaged is boxed (see ``_faint_row_signal``, and ``noise_from_steps`` of
     ``_signal_and_grain`` for a region drawn closely round strong bands); a
     band that is uneven along its length keeps both ends (see ``_band_end``);
-    and where several places of a box hold its whole band, the one with the
-    band in the middle is taken.  Give ``light_on_dark`` of the whole image
+    and, when the region holds one row, where several places of a box hold its
+    whole band the one with the band in the middle is taken.  Give ``light_on_dark`` of the whole image
     with it: a small region does not tell it reliably.
 
     When a faint band sits right next to a main band, boxes wrap the main band
@@ -1016,7 +1016,9 @@ def detect_lanes_in_roi(
                 sums[off] = val
                 if val > best_val + 1e-9 or (abs(val - best_val) <= 1e-9 and abs(off) < abs(best_off)):
                     best_off, best_val = off, val
-            if drawn_by_hand and best_val > 0.02 * box_h:
+            if drawn_by_hand and len(rows) == 1 and best_val > 0.02 * box_h:
+                # (With a second row in the region the largest sum is what
+                # keeps a box off the other row's bands.)
                 best_off = _offset_with_band_in_the_middle(column, base_top, box_h, sums, best_off, pad)
             lane_shifts = row.get("lane_shifts")
             if lane_shifts is not None and best_val > 0.02 * box_h:

@@ -193,6 +193,19 @@ class BandInTheMiddleTests(unittest.TestCase):
         self.assertGreaterEqual(sums[chosen], (1.0 - lane_auto_detect.BOX_SAME_SUM) * sums[best])
 
 
+    def test_with_two_rows_in_the_region_each_box_stays_where_it_holds_most(self) -> None:
+        # Drawn round both rows of the strong made-up blot: the largest sum
+        # is what keeps a box of one row off the bands of the other.
+        image = _long_exposure(0, faint=9000.0)
+        region = (24.0, 33.0, 104.0, 30.0)
+        plain = detect_lanes_in_roi(image, region, 3, light_on_dark=True)
+        by_hand = detect_lanes_in_roi(image, region, 3, light_on_dark=True, drawn_by_hand=True)
+        self.assertEqual(len(plain["rows"]), 2)
+        self.assertEqual(
+            [(rect[1], rect[3]) for rect in _rects(by_hand)], [(rect[1], rect[3]) for rect in _rects(plain)],
+        )
+
+
 class PolarityTests(unittest.TestCase):
     def test_the_whole_image_tells_light_bands_from_dark(self) -> None:
         image = _long_exposure(0)
