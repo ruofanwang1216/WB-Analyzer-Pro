@@ -89,7 +89,7 @@ def ai_and_extract(pg, idx, n, orig, row_boxes, crop_y0, shotbase):
     try:
         pg.locator(".ant-modal-wrap").filter(has_text="Extract Band Data").wait_for(state="hidden", timeout=15000)
         bqlib.wait_quiet(pg)
-        return "manual (lane 1 box + spacing slider)", msg, ai_s, time.time() - t3, err, f"calibration corr {cal['corr']:.3f}"
+        return "manual (lane 1 box + spacing slider)", msg, ai_s, time.time() - t3, err, f"calibration corr y {cal['corr']:.3f} x {cal['corr_x']:.3f}"
     except Exception:
         note = " | ".join(pg.locator(".ant-message-notice").all_inner_texts())
         pg.get_by_role("button", name="Cancel").last.click()
@@ -132,7 +132,7 @@ with sync_playwright() as p:
                     bqlib.crop_item(pg, i, 0, H, W, H)
             for i, (rid, bl, y0, y1) in enumerate(plan):
                 n = len(bl) if bl else 6
-                res = ai_and_extract(pg, i, n, orig, bl, y0, str(out / "shots" / f"{stem}_row{rid}"))
+                res = ai_and_extract(pg, i, n, orig, bl, y0, str(out / "shots" / f"{tag}__{stem}_row{rid}"))
                 results.append(res)
                 print(f"{stem} row {rid}: {res[0]}  ai {res[2]:.1f}s  {res[1][:90]}  err {res[4]}", flush=True)
             exported = None
@@ -141,7 +141,7 @@ with sync_playwright() as p:
                     pg.get_by_role("button", name="Export Data (CSV)").click()
                 exported = out / "exports" / f"{tag}__{stem}.csv"
                 d.value.save_as(exported)
-            pg.screenshot(path=str(out / "shots" / f"{stem}_result.png"), full_page=True)
+            pg.screenshot(path=str(out / "shots" / f"{tag}__{stem}_result.png"), full_page=True)
             lines = list(csv.reader(open(exported, encoding="utf-8-sig")))[1:] if exported else []
             li = 0
             for (rid, bl, y0, y1), res in zip(plan, results):
@@ -158,7 +158,7 @@ with sync_playwright() as p:
             traceback.print_exc()
             w.writerow([stem, "", "", "", "error", "", "", "", "", "", "", "", repr(e)[:300]])
             try:
-                pg.screenshot(path=str(out / "shots" / f"{stem}_error.png"))
+                pg.screenshot(path=str(out / "shots" / f"{tag}__{stem}_error.png"))
             except Exception:
                 pass
         pg.close()

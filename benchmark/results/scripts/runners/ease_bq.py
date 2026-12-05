@@ -19,6 +19,7 @@ import bqlib
 from steplog import StepLog
 
 img, boxes_csv, shots, md, rel = sys.argv[1:6]
+INV = len(sys.argv) > 6 and sys.argv[6] == "inv"
 name = Path(img).name
 orig = np.array(Image.open(img)); H, W = orig.shape[:2]
 rows = defaultdict(list)
@@ -35,7 +36,7 @@ roles = ["target", "loading control"]
 with sync_playwright() as p:
     br = p.chromium.launch()
     pg = br.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
-    L = StepLog(pg, shots, md, f"BandQuant (Guest Mode) — {name}", rel)
+    L = StepLog(pg, shots, md, f"BandQuant (Guest Mode) — {name}" + (" (inverted copy)" if INV else ""), rel)
 
     t = time.time(); pg.goto(bqlib.URL); pg.get_by_role("button", name="Guest Mode (Speed)").wait_for(timeout=60000)
     L.step("page open", "Open https://www.tiaodaibao.com/?locale=en-US", "the site opens on a login page", time.time() - t)
@@ -65,9 +66,9 @@ with sync_playwright() as p:
         L.step("button click", "Click the zoom-out button", "at 100 % the right edge of the blot is outside the crop stage", None)
         stage = pg.locator(".ant-modal canvas").first.evaluate(
             "e => { const r = e.parentElement.parentElement.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }")
-        r = bqlib.image_rect(pg, {"x": max(stage["x"], 0), "y": stage["y"], "width": min(stage["width"], 1440 - stage["x"]), "height": stage["height"]})
+        r = bqlib.crop_stage_rect(pg, {"x": max(stage["x"], 0), "y": stage["y"], "width": min(stage["width"], 1440 - stage["x"]), "height": stage["height"]}, W, H)
         s = ((r[2] - r[0]) / W + (r[3] - r[1]) / H) / 2
-        bqlib.drag(pg, (r[0] + 0.5, r[1] + y0 * s), (r[0] + W * s - 0.5, r[1] + y1 * s))
+        bqlib.crop_drag(pg, (r[0] + 0.5, r[1] + y0 * s), (r[0] + W * s - 0.5, r[1] + y1 * s))
         L.step("drag", f"Drag a rectangle round the {roles[i]} row (image y {y0}–{y1}, full width)", "select the strip", None)
         t = time.time(); pg.get_by_role("button", name="Confirm").click(); pg.wait_for_timeout(2500)
         L.step("button click", "Click 'Confirm'", "apply the crop", time.time() - t - 2.5)
@@ -128,10 +129,15 @@ with sync_playwright() as p:
     dst2 = Path(md).with_name(Path(md).stem + "_intden.csv"); d.value.save_as(dst2)
     L.step("export", "Click 'Signal Intensity (IntDen)', then 'Export Data (CSV)'", f"also save the raw IntDen table ({dst2.name})", None)
     pg.screenshot(path=str(Path(shots) / "final_full.png"), full_page=True)
-    L.note("'Extract Data' always posts the strip image to the server's /api/invert-colors and measures the inverted 8-bit canvas: "
+    if INV:
+        L.note("Input here is the inverted copy (65535 - pixel, 16-bit): dark bands on a light background, as BandQuant expects. "
+               "'Extract Data' still posts the strip to the server's /api/invert-colors, which turns the bands bright again before measuring.")
+    else:
+     L.note("'Extract Data' always posts the strip image to the server's /api/invert-colors and measures the inverted 8-bit canvas: "
            "it assumes dark bands on a light background, so on raw chemiluminescence (bright bands on dark) the numbers measure the background, not the bands. "
            "There is no setting to turn this off.")
-    L.note("16-bit TIFF is decoded in the browser and drawn on an 8-bit canvas; the measurement uses 8-bit values.")
+    if True:
+     L.note("16-bit TIFF is drawn on an 8-bit canvas as value ÷ 257 (fixed scale, no contrast stretch) and that 8-bit PNG is what the server measures; see ../bit_depth/README.md.")
     L.write(f"Full-page final view: [final_full.png]({rel}/final_full.png)")
     br.close()
     print(len(L.steps))

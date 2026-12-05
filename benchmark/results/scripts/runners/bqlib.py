@@ -8,12 +8,35 @@ from PIL import Image
 URL = "https://www.tiaodaibao.com/?locale=en-US"
 
 
-def image_rect(pg, clip, bg=(240, 240, 240)):
-    """Find the displayed blot inside clip (dict x,y,width,height): pixels unlike the light-grey stage."""
+def image_rect(pg, clip, bg=(240, 240, 240), aspect=None):
+    """Find the displayed blot inside clip (dict x,y,width,height): pixels unlike the light-grey stage.
+    aspect (width/height of the blot), when given, picks the threshold whose rectangle matches it."""
     png = pg.screenshot(clip=clip)
     a = np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(int)
+    d = np.abs(a - np.array(bg)).sum(axis=2)
     # stage is (240,240,240)-ish, the dashed border is light too; the blot differs
-    diff = np.abs(a - np.array(bg)).sum(axis=2) > 100
+    r = _rect_from_diff(d > 100, clip)
+
+    def ok(rr):
+        return rr is not None and abs((rr[2] - rr[0]) / max(rr[3] - rr[1], 1) / aspect - 1) < 0.03
+
+    def area(rr):
+        return 0 if rr is None else (rr[2] - rr[0]) * (rr[3] - rr[1])
+
+    if aspect is not None and ok(r):
+        return r
+    # light (inverted) blots are close to the stage colour: try small thresholds
+    for thr in (12, 8, 20):
+        r2 = _rect_from_diff(d > thr, clip)
+        if aspect is not None:
+            if ok(r2):
+                return r2
+        elif area(r2) > 1.2 * area(r):
+            return r2
+    return r
+
+
+def _rect_from_diff(diff, clip):
     # ignore the zoom controls at the bottom right: keep the biggest dense block
     rows = np.where(diff.mean(axis=1) > 0.3)[0]
     if len(rows) == 0:
@@ -28,6 +51,19 @@ def image_rect(pg, clip, bg=(240, 240, 240)):
     if cols is None:
         return None
     return (clip["x"] + cols[0], clip["y"] + r0, clip["x"] + cols[1], clip["y"] + r1)
+
+
+def crop_stage_rect(pg, clip, W, H):
+    """Blot rectangle on the crop stage after one zoom-out.  Found by colour; for light
+    (inverted) blots, whose colour is almost the stage's, the tool's own geometry is used:
+    the image is centred and drawn at 0.72 x the fit-to-stage scale (checked on dark blots)."""
+    r = image_rect(pg, clip, aspect=W / H)
+    s = 0.72 * min(clip["width"] / W, clip["height"] / H)
+    cx, cy = clip["x"] + clip["width"] / 2, clip["y"] + clip["height"] / 2
+    g = (cx - W * s / 2, cy - H * s / 2, cx + W * s / 2, cy + H * s / 2)
+    if r is None or max(abs(a - b) for a, b in zip(r, g)) > 4:
+        return g
+    return r
 
 
 def longest_run(mask):
@@ -85,7 +121,7 @@ def crop_item(pg, idx, y0, y1, W, H, log=None, shot=None, label=""):
         "e => { const r = e.parentElement.parentElement.getBoundingClientRect(); return {x:r.x,y:r.y,width:r.width,height:r.height}; }")
     clip = {"x": max(stage["x"], 0), "y": max(stage["y"], 0),
             "width": min(stage["width"], 1440 - stage["x"]), "height": stage["height"]}
-    r = image_rect(pg, clip)
+    r = crop_stage_rect(pg, clip, W, H)
     if r is None:
         raise RuntimeError("blot not found on crop stage")
     x0s, y0s, x1s, y1s = r
@@ -97,11 +133,7 @@ def crop_item(pg, idx, y0, y1, W, H, log=None, shot=None, label=""):
         raise RuntimeError(f"blot not fully visible on crop stage: {r} sx={sx:.3f} sy={sy:.3f}")
     ax, bx = x0s + 0.5, x0s + W * s - 0.5
     ay, by = y0s + y0 * s, y0s + y1 * s
-    pg.mouse.move(ax, ay)
-    pg.mouse.down()
-    pg.mouse.move((ax + bx) / 2, (ay + by) / 2, steps=8)
-    pg.mouse.move(bx, by, steps=8)
-    pg.mouse.up()
+    crop_drag(pg, (ax, ay), (bx, by))
     pg.wait_for_timeout(600)
     if shot: pg.screenshot(path=shot)
     pg.get_by_role("button", name="Confirm").click()
@@ -172,11 +204,31 @@ def editor_image_rect(pg, cw=None, ch=None):
     for _ in range(20):
         cv = pg.locator(".ant-modal canvas").last.bounding_box()
         clip = {"x": cv["x"], "y": cv["y"], "width": cv["width"], "height": cv["height"]}
-        r = image_rect(pg, clip, bg=(255, 255, 255))
+        r = image_rect(pg, clip, bg=(255, 255, 255), aspect=(cw / ch if cw else None))
         if r and (cw is None or abs((r[2] - r[0]) - (r[3] - r[1]) * cw / ch) < 4):
             return r
         pg.wait_for_timeout(500)
     raise RuntimeError(f"editor blot not found: {r}")
+
+
+def crop_drag(pg, a, b):
+    """Drag the crop selection from a to b (screen coordinates measured before the drag).
+    Pressing the mouse on the crop stage makes the left panel grow (Cancel/Confirm appear),
+    which moves the stage canvas; the end point is moved by the same shift."""
+    cv = pg.locator(".ant-modal canvas").first
+    before = cv.bounding_box()
+    pg.mouse.move(*a)
+    pg.mouse.down()
+    pg.mouse.move(a[0] + 3, a[1] + 3, steps=2)
+    pg.wait_for_timeout(500)
+    after = cv.bounding_box()
+    dx, dy = after["x"] - before["x"], after["y"] - before["y"]
+    b = (b[0] + dx, b[1] + dy)
+    pg.mouse.move((a[0] + dx + b[0]) / 2, (a[1] + dy + b[1]) / 2, steps=6)
+    pg.mouse.move(*b, steps=6)
+    pg.mouse.up()
+    pg.wait_for_timeout(250)
+    return dx, dy
 
 
 def drag(pg, a, b):
@@ -228,6 +280,14 @@ def calibrate_editor(pg, orig, y_guess):
         clip = {"x": cv["x"], "y": cv["y"], "width": cv["width"], "height": cv["height"]}
         png = pg.screenshot(clip=clip)
         r = image_rect(pg, clip, bg=(255, 255, 255))
+        # the tool draws the strip centred at 80 % of the canvas width; light (inverted)
+        # strips are almost white, so check the found width and fall back to the geometry
+        gx0, gx1 = cv["x"] + 0.1 * cv["width"], cv["x"] + 0.9 * cv["width"]
+        if r is None or abs(r[0] - gx0) > 3 or abs(r[2] - gx1) > 3:
+            g = np.asarray(Image.open(io.BytesIO(png)).convert("L")).astype(float)
+            band = g[:, int(0.15 * g.shape[1]):int(0.85 * g.shape[1])].mean(axis=1)
+            run = longest_run(band < 253.5)
+            r = None if run is None else (gx0, cv["y"] + run[0], gx1, cv["y"] + run[1])
         if r:
             break
         pg.wait_for_timeout(500)
@@ -246,7 +306,12 @@ def calibrate_editor(pg, orig, y_guess):
         c = abs(np.corrcoef(seg, disp)[0, 1])  # abs: the display may be inverted
         if best is None or c > best[0]:
             best = (c, y0)
-    return dict(x0s=x0s, y0s=y0s, s=s, crop_y0=best[1], corr=best[0], cw=W, ch=ch)
+    # check the x mapping too: displayed column profile vs the original's, full width assumed
+    dcol = a.mean(axis=0)
+    xs = (np.arange(len(dcol)) + 0.5) / s
+    ocol = np.interp(xs, np.arange(W), orig[best[1]:best[1] + ch].astype(float).mean(axis=0))
+    corr_x = abs(np.corrcoef(ocol, dcol)[0, 1]) if ocol.std() and dcol.std() else float("nan")
+    return dict(x0s=x0s, y0s=y0s, s=s, crop_y0=best[1], corr=best[0], corr_x=corr_x, cw=W, ch=ch)
 
 
 def green_boxes(pg, yc, x_lo, x_hi):
