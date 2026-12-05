@@ -65,3 +65,15 @@ image,row,lane,intden,method,ai_message,ai_s,extract_s,crop_y0,crop_y1,lanes_exp
 06_four_groups_faint_lane,4,1,195103,AI Auto Box,AI detection complete! Found 3 bands.,5.4,4.0,136,171,3,,
 06_four_groups_faint_lane,4,2,187927,AI Auto Box,AI detection complete! Found 3 bands.,5.4,4.0,136,171,3,,
 06_four_groups_faint_lane,4,3,182675,AI Auto Box,AI detection complete! Found 3 bands.,5.4,4.0,136,171,3,,
+07_strong_vs_faint,1,1,214103,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,50,86,3,,
+07_strong_vs_faint,1,2,214939,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,50,86,3,,
+07_strong_vs_faint,1,3,211684,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,50,86,3,,
+07_strong_vs_faint,2,1,72577,manual (lane 1 box + spacing slider),Detected 4 bands; expected 3. Only real detections are shown. Please review or adjust them manually.,1.9,6.4,45,86,3,"[0.1, 0.1, 0.0]",calibration corr 0.991
+07_strong_vs_faint,2,2,43216,manual (lane 1 box + spacing slider),Detected 4 bands; expected 3. Only real detections are shown. Please review or adjust them manually.,1.9,6.4,45,86,3,"[0.1, 0.1, 0.0]",calibration corr 0.991
+07_strong_vs_faint,2,3,65134,manual (lane 1 box + spacing slider),Detected 4 bands; expected 3. Only real detections are shown. Please review or adjust them manually.,1.9,6.4,45,86,3,"[0.1, 0.1, 0.0]",calibration corr 0.991
+07_strong_vs_faint,3,1,202565,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,205,241,3,,
+07_strong_vs_faint,3,2,200978,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,205,241,3,,
+07_strong_vs_faint,3,3,199044,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,205,241,3,,
+07_strong_vs_faint,4,1,408544,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,196,240,3,,
+07_strong_vs_faint,4,2,408952,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,196,240,3,,
+07_strong_vs_faint,4,3,360827,AI Auto Box,AI detection complete! Found 3 bands.,1.9,2.5,196,240,3,,
