@@ -1528,6 +1528,56 @@ class ImageCanvas(QGraphicsView):
                 label.setPos(rect.x() + 2.0, label_y)
             label.setZValue(12)
             self._auto_band_labels.append(label)
+        self._add_auto_row_labels()
+
+    def auto_row_label_texts(self) -> list[str]:
+        """The row marks drawn beside the boxes ("R1", "R2", ...), top row first."""
+        return [
+            label.toPlainText() for label in self._auto_band_labels
+            if label.data(0) == "row"
+        ]
+
+    def _add_auto_row_labels(self) -> None:
+        """ "R1", "R2" left of the first box of each row: the Row of the Band rows list.
+
+        The mark stands beside the row at the height of its boxes, so it lies
+        on no band of that row; where the image ends left of the row it goes
+        to the right of the last box instead.
+        """
+        scene = self._scene.sceneRect()
+        for number, row in enumerate(self._auto_band_item_rows(), start=1):
+            if not row:
+                continue
+            first, last = row[0].scene_rect(), row[-1].scene_rect()
+            label = self._scene.addText(f"R{number}")
+            label.setData(0, "row")
+            label.setDefaultTextColor(QColor("#8C4F21"))
+            font = label.font()
+            font.setBold(True)
+            font.setPointSize(11 if self._auto_quiet_lanes else 8)
+            label.setFont(font)
+            label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            size = label.boundingRect()
+            # Room for the mark, in image pixels at the present zoom.
+            scale = self.transform().m11() or 1.0
+            needed = (size.width() + 2.0) / scale if self._auto_quiet_lanes else size.width() + 2.0
+            on_the_left = first.left() - needed >= scene.left()
+            anchor_x = first.left() if on_the_left else last.right()
+            anchor_y = (first if on_the_left else last).center().y()
+            if self._auto_quiet_lanes:
+                # Constant on-screen size, like the "#N" marks.
+                label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+                label.setPos(anchor_x, anchor_y)
+                label.setTransform(QTransform.fromTranslate(
+                    -size.width() - 1.0 if on_the_left else 1.0, -size.height() / 2.0,
+                ))
+            else:
+                label.setPos(
+                    anchor_x - size.width() - 1.0 if on_the_left else anchor_x + 1.0,
+                    anchor_y - size.height() / 2.0,
+                )
+            label.setZValue(12)
+            self._auto_band_labels.append(label)
 
     def _auto_band_item_rows(self) -> list[list[EditableBandRectItem]]:
         """Band boxes grouped into rows (top row first), each left to right."""
