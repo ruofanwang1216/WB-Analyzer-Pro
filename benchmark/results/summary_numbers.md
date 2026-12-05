@@ -11,22 +11,22 @@ Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04
 | Fiji rolling ball 50 + RawIntDen | 12.6 | 2.2 | 24.0 | 341.1 | 0 |
 | Fiji RawIntDen, no background | 76.4 | 49.5 | 141.1 | 1122.6 | 0 |
 | WispLab (auto, dark background) | 2.5 | 0.4 | 5.4 | 40.6 | 67 |
-| BandQuant (Guest Mode) | – | – | – | – | no data |
+| BandQuant (Guest Mode) | 269.8 | 205.3 | 531.5 | 3721.4 | 0 |
 
 ### Per image: norm err mean % (base images)
 
-| Image | app | fiji_gel | fiji_rb | fiji_raw | wisplab |
-|---|---|---|---|---|---|
-| S01_dilution_flat | 0.3 | 2.4 | 5.3 | 93.8 | 0.2 |
-| S02_dilution_gradient | 0.9 | 4.2 | 4.7 | 169.6 | 2.0 |
-| S03_dilution_uneven | 1.8 | 1.3 | 2.1 | 109.9 | 13.0 |
-| S04_two_groups_fold2 | 0.2 | 0.1 | 0.3 | 6.4 | 0.1 |
-| S05_unequal_loading | 0.3 | 0.3 | 0.3 | 8.5 | 0.3 |
-| S06_smile_tilt | 0.4 | 2.5 | 5.0 | 93.9 | 0.2 |
-| S07_saturated_top | 38.4 | 39.0 | 39.9 | 69.1 | 37.3 |
-| S08_low_signal | 5.3 | 40.5 | 99.1 | 331.6 | – |
-| S09_fuzzy_wide | 0.9 | 7.4 | 5.7 | 291.3 | – |
-| S10_close_rows | 0.6 | 2.7 | 5.3 | 93.9 | 0.2 |
+| Image | app | fiji_gel | fiji_rb | fiji_raw | wisplab | bandquant |
+|---|---|---|---|---|---|---|
+| S01_dilution_flat | 0.3 | 2.4 | 5.3 | 93.8 | 0.2 | 635.7 |
+| S02_dilution_gradient | 0.9 | 4.2 | 4.7 | 169.6 | 2.0 | 632.5 |
+| S03_dilution_uneven | 1.8 | 1.3 | 2.1 | 109.9 | 13.0 | 648.2 |
+| S04_two_groups_fold2 | 0.2 | 0.1 | 0.3 | 6.4 | 0.1 | 34.1 |
+| S05_unequal_loading | 0.3 | 0.3 | 0.3 | 8.5 | 0.3 | 30.4 |
+| S06_smile_tilt | 0.4 | 2.5 | 5.0 | 93.9 | 0.2 | 633.0 |
+| S07_saturated_top | 38.4 | 39.0 | 39.9 | 69.1 | 37.3 | 1362.7 |
+| S08_low_signal | 5.3 | 40.5 | 99.1 | 331.6 | – | 577.6 |
+| S09_fuzzy_wide | 0.9 | 7.4 | 5.7 | 291.3 | – | 601.4 |
+| S10_close_rows | 0.6 | 2.7 | 5.3 | 93.9 | 0.2 | 635.4 |
 
 ## App and Fiji on all 50 synthetic images (every base image × 5)
 
@@ -46,12 +46,12 @@ Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04
 | Fiji rolling ball 50 + RawIntDen | 0.5 | 0.6 | 0.2 | 2.3 | 0.9 |
 | Fiji RawIntDen, no background | 0.1 | 2.4 | 0.4 | 0.4 | 0.8 |
 | WispLab (auto, dark background) | 0.3 | 0.2 | 0.3 | – | 0.3 |
-| BandQuant (Guest Mode) | – | – | – | – | – |
+| BandQuant (Guest Mode) | 0.3 | 0.8 | 0.4 | 0.1 | 0.4 |
 
 ## Same image three times (S04, unchanged)
 
 - WispLab: identical values in all three runs (12 bands)
-- BandQuant: not all three runs available
+- BandQuant: identical values in all three runs (12 bands)
 - WB Analyzer Pro and Fiji: deterministic (the .scn and raw-TIFF batches gave identical boxes and numbers; Fiji RawIntDen equals the app's raw volume on all 234 real boxes).
 
 ## Real samples (24 raw TIFFs)
@@ -63,6 +63,6 @@ Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04
 | Fiji rolling ball 50 + RawIntDen | 21 | 234 | boxes = the app's boxes |
 | Fiji RawIntDen, no background | 21 | 234 | boxes = the app's boxes |
 | WispLab (auto, dark background) | 6 | 20 |  |
-| BandQuant (Guest Mode) | 1 | 6 | rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes |
+| BandQuant (Guest Mode) | 21 | 234 | rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes |
 - fiji_gel vs app, lane/lane-1 ratios on the same boxes: median difference 7.0%, 90th percentile 39.5% (167 lanes)
 - fiji_rb vs app, lane/lane-1 ratios on the same boxes: median difference 5.9%, 90th percentile 42.3% (169 lanes)
