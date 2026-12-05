@@ -38,9 +38,9 @@ STEP_TITLES = (
     "Export",
 )
 # Second at which each step starts in the video.
-STEP_STARTS = (4.5, 7.6, 13.0, 21.1, 28.2, 32.8, 41.3, 55.6)
+STEP_STARTS = (4.5, 10.0, 15.0, 23.1, 30.2, 34.8, 43.35, 59.55)
 # The step list is on screen between these two times.
-STEPS_VISIBLE = (4.5, 60.6)
+STEPS_VISIBLE = (4.5, 64.45)
 # Step rows in video pixels: x, first row y, width, row height, row pitch.
 _STEP_X, _STEP_Y0, _STEP_W, _STEP_H, _STEP_PITCH = 44.0, 156.0, 370.0, 58.0, 64.0
 # Land slightly inside the step so its caption and highlight are already shown.
