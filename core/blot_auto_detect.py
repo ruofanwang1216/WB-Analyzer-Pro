@@ -404,14 +404,33 @@ def _estimate_from_layouts(layouts: list[dict], *, grouped: bool | None = None) 
     return int(min(MAX_LANES, max(MIN_LANES, max(counts))))
 
 
-def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool, bool] | None:
-    """Signal, strong rows, cropped margin, polarity and whether the image is grainy."""
-    gray = lad._to_float_gray(pixels)
+def _inner_region(gray: np.ndarray) -> tuple[np.ndarray, int] | None:
+    """The image without its border (where scanners leave an edge), and the border's width."""
     img_h, img_w = gray.shape
     margin = max(3, int(round(min(img_h, img_w) * 0.02)))
     if img_h - 2 * margin < 12 or img_w - 2 * margin < 12:
         return None
-    region = gray[margin:img_h - margin, margin:img_w - margin]
+    return gray[margin:img_h - margin, margin:img_w - margin], margin
+
+
+def image_light_on_dark(pixels: np.ndarray) -> bool:
+    """Whether the bands of this image are brighter than its membrane.
+
+    Told from the whole image, as Detect Band does: a small region round one
+    faint row does not tell it reliably.
+    """
+    gray = lad._to_float_gray(pixels)
+    inner = _inner_region(gray)
+    return bool(lad.infer_light_on_dark(gray if inner is None else inner[0]))
+
+
+def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool, bool] | None:
+    """Signal, strong rows, cropped margin, polarity and whether the image is grainy."""
+    gray = lad._to_float_gray(pixels)
+    inner = _inner_region(gray)
+    if inner is None:
+        return None
+    region, margin = inner
     light_on_dark = lad.infer_light_on_dark(region)
     signal, grain = lad._signal_and_grain(region, light_on_dark)
     rows = _strong_rows(signal)
