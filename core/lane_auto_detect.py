@@ -659,11 +659,11 @@ def _band_end(
 
     The walk ends where the line is at ``foot_v`` or lower.  A clear rise on
     the way is taken for the neighbour's shoulder and ends the walk before it
-    (``_RISE_STOPS``, the rule of whole-image detection).  In a region drawn by
-    hand a band that is stronger at one end than in its middle must keep both
-    ends: where a real gap separates it from its neighbour the walk goes over
-    the rise (``_RISE_PASSES``), and at the outer side of a row it does so when
-    the line comes down to the foot again before the limit (``_RISE_MAY_PASS``).
+    (``_RISE_STOPS``).  With ``whole_bands`` a band that is stronger at one end
+    than in its middle keeps both ends: where a real gap separates it from its
+    neighbour the walk goes over the rise (``_RISE_PASSES``), and at the outer
+    side of a row it does so when the line comes down to the foot again
+    before the limit (``_RISE_MAY_PASS``).
     """
     pos = int(start)
     lowest = float(line[pos])
@@ -726,6 +726,7 @@ def detect_lanes_in_roi(
     light_on_dark: bool | None = None,
     include_adjacent: bool = False,
     drawn_by_hand: bool = False,
+    whole_bands: bool | None = None,
 ) -> dict[str, Any]:
     """Detect ``lane_count`` lanes and their band boxes inside ``roi``.
 
@@ -734,10 +735,14 @@ def detect_lanes_in_roi(
     pixel, a row that still stands out once every line of the region is
     averaged is boxed (see ``_faint_row_signal``, and ``noise_from_steps`` of
     ``_signal_and_grain`` for a region drawn closely round strong bands); a
-    band that is uneven along its length keeps both ends (see ``_band_end``);
-    and, when the region holds one row, where several places of a box hold its
-    whole band the one with the band in the middle is taken.  Give ``light_on_dark`` of the whole image
-    with it: a small region does not tell it reliably.
+    band that is uneven along its length keeps both ends (``whole_bands``, see
+    ``_band_end``); and, when the region holds one row, where several places
+    of a box hold its whole band the one with the band in the middle is taken.
+    Give ``light_on_dark`` of the whole image with it: a small region does not
+    tell it reliably.
+
+    ``whole_bands`` alone switches on only the second of these; left out, it
+    follows ``drawn_by_hand``.
 
     When a faint band sits right next to a main band, boxes wrap the main band
     only unless ``include_adjacent`` is set; ``result["adjacent_rows"]`` lists
@@ -769,6 +774,8 @@ def detect_lanes_in_roi(
     if light_on_dark is None:
         light_on_dark = infer_light_on_dark(region)
     result["light_on_dark"] = bool(light_on_dark)
+    if whole_bands is None:
+        whole_bands = drawn_by_hand
     signal = _prepare_signal(region, light_on_dark)
     one_faint_row = False
     if drawn_by_hand and not signal.any():
@@ -894,7 +901,7 @@ def detect_lanes_in_roi(
             peaks.append(peak_x)
         # How the walk to a band's foot treats a rise on each side of each lane.
         rises = [[_RISE_STOPS, _RISE_STOPS] for _ in lanes]
-        if drawn_by_hand:
+        if whole_bands:
             for lane_i in range(len(lanes)):
                 if lane_i == 0 or peaks[lane_i - 1] is None:
                     rises[lane_i][0] = _RISE_MAY_PASS

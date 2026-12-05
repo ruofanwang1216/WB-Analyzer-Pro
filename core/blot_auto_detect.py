@@ -54,6 +54,13 @@ EDGE_EMPTY_SHARE = 0.10
 GROUP_GAP_PITCHES = 0.8
 # Groups count as equal while the widest is at most this much wider than the narrowest.
 GROUP_WIDTH_RATIO = 1.6
+# A row takes over the groups of a neighbouring row although haze or grain
+# lies beside its bands: no more than this share of the row's signal outside
+# the groups (rows of the 24 raw sample blots that do not belong to the
+# groups: 96 % and more), and nothing there as high as this share of the
+# row's strongest band (that would be a band of its own).
+GROUP_STRAY_SHARE = 0.25
+GROUP_STRAY_HEIGHT = 0.25
 # From this grain (lad._signal_and_grain) on, the grain of the image makes bumps
 # of its own along a row of bands.  The 24 raw sample blots: 0.019 and less on
 # clean exposures, 0.027 to 0.050 on the noisy ones.
@@ -368,7 +375,14 @@ def _own_groups(layout: dict) -> bool:
 
 
 def _fits_groups(line: np.ndarray, groups: list[tuple[int, int]]) -> bool:
-    """True when every band stretch of a row lies inside one of the groups."""
+    """True when the band stretches of a row lie inside the groups.
+
+    A long exposure leaves haze and grain beside the bands that count as
+    stretches of their own.  Low stretches outside the groups, together under
+    ``GROUP_STRAY_SHARE`` of the row's signal, are passed over (and not
+    boxed); a stretch as high as ``GROUP_STRAY_HEIGHT`` of the strongest band
+    is a band, and the row then does not fit.
+    """
     clusters = _band_clusters(line)
     pitch = _lane_pitch(clusters)
     if not clusters:
@@ -378,10 +392,16 @@ def _fits_groups(line: np.ndarray, groups: list[tuple[int, int]]) -> bool:
     slack = 0.5 * (pitch or 0.0)
     if not clusters:
         return False
-    return all(
-        any(left - slack <= c["left"] and c["right"] <= right + slack for left, right in groups)
-        for c in clusters
-    )
+    stray = [
+        c for c in clusters
+        if not any(left - slack <= c["left"] and c["right"] <= right + slack for left, right in groups)
+    ]
+    if not stray:
+        return True
+    top = float(line.max())
+    if any(float(line[c["left"]:c["right"] + 1].max()) >= GROUP_STRAY_HEIGHT * top for c in stray):
+        return False
+    return sum(c["mass"] for c in stray) <= GROUP_STRAY_SHARE * sum(c["mass"] for c in clusters)
 
 
 def estimate_lane_count(pixels: np.ndarray) -> int | None:
@@ -753,6 +773,7 @@ def _detect_rows(
                 pixels, roi, part["lanes"],
                 light_on_dark=light_on_dark,
                 include_adjacent=include_adjacent,
+                whole_bands=True,
             )
             centre_y = margin + part["centre"]
             lanes = []
