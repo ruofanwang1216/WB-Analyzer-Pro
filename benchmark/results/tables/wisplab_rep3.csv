@@ -1,0 +1,13 @@
+image,row,lane,value
+S04_two_groups_fold2,Loading,1,10881553
+S04_two_groups_fold2,Loading,2,11420227
+S04_two_groups_fold2,Loading,3,10321304
+S04_two_groups_fold2,Loading,4,10867590
+S04_two_groups_fold2,Loading,5,9765625
+S04_two_groups_fold2,Loading,6,11955166
+S04_two_groups_fold2,Target,1,10891365
+S04_two_groups_fold2,Target,2,11985519
+S04_two_groups_fold2,Target,3,9784442
+S04_two_groups_fold2,Target,4,21787925
+S04_two_groups_fold2,Target,5,23971052
+S04_two_groups_fold2,Target,6,19555675

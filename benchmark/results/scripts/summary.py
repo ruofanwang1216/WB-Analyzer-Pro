@@ -1,0 +1,149 @@
+"""Score every tool and write results/summary_numbers.md.
+
+    python summary.py WORK_DIR RESULTS_DIR
+"""
+import csv
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+work, res = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(res.parent))           # benchmark/ for score.py
+from score import load, score  # noqa: E402
+
+T = res / "tables"
+truth_all = load(work / "synthetic" / "truth.csv", "true_signal")
+run_imgs = {l.strip().split("/")[-1][:-4] for l in open(work / "syn_list.txt") if l.strip()}
+truth26 = {k: v for k, v in truth_all.items() if k[0] in run_imgs}
+
+TOOLS = [("WB Analyzer Pro (net volume)", "app"), ("Fiji Gel-Analyzer style (straight baseline)", "fiji_gel"),
+         ("Fiji rolling ball 50 + RawIntDen", "fiji_rb"), ("Fiji RawIntDen, no background", "fiji_raw"),
+         ("WispLab (auto, dark background)", "wisplab"), ("BandQuant (Guest Mode)", "bandquant")]
+
+
+def tool(path):
+    return load(path, "value") if path.exists() and path.stat().st_size > 20 else {}
+
+
+def cv_table(val):
+    groups = defaultdict(set)
+    for im, _, _ in val:
+        groups[re.sub(r"_r\d+$", "", im)].add(im)
+    out = {}
+    for base in sorted(groups):
+        copies = sorted(groups[base])
+        if len(copies) < 3:
+            continue
+        lanes = sorted({l for (im, _, l) in val if im == base})
+        cvs = []
+        for lane in lanes[1:]:
+            rs = []
+            for im in copies:
+                try:
+                    rs.append((val[(im, "Target", lane)] / val[(im, "Loading", lane)])
+                              / (val[(im, "Target", 1)] / val[(im, "Loading", 1)]))
+                except (KeyError, ZeroDivisionError):
+                    pass
+            rs = [r for r in rs if np.isfinite(r)]
+            if len(rs) >= 3:
+                cvs.append(abs(np.std(rs, ddof=1) / np.mean(rs)) * 100)
+        if cvs:
+            out[base] = (len(copies), np.mean(cvs), np.max(cvs))
+    return out
+
+
+L = ["# Benchmark numbers", "",
+     "Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04, S08 (26 images, 412 bands) "
+     "were run in every tool. `band err` = mean |error| of each band relative to lane 1 of its row; "
+     "`norm err` = |error| of (target/loading) relative to lane 1; `missing` = bands the tool gave no value for.", "",
+     "## Accuracy on the 26 synthetic images", "",
+     "| Tool | band err % | norm err median % | norm err mean % | norm err max % | missing of 412 |",
+     "|---|---|---|---|---|---|"]
+per_tool = {}
+for label, key in TOOLS:
+    t = tool(T / f"{key}_syn.csv")
+    if not t:
+        L.append(f"| {label} | – | – | – | – | no data |")
+        continue
+    t26 = {k: v for k, v in t.items() if k[0] in run_imgs}
+    per, tot = score(truth26, t26)
+    per_tool[key] = per
+    L.append(f"| {label} | {tot[0]:.1f} | {tot[1]:.1f} | {tot[2]:.1f} | {tot[3]:.1f} | {tot[4]} |")
+
+L += ["", "### Per image: norm err mean % (base images)", "",
+      "| Image | " + " | ".join(k for _, k in TOOLS if k in per_tool) + " |",
+      "|---|" + "---|" * len(per_tool)]
+for im in sorted(i for i in run_imgs if not re.search(r"_r\d$", i)):
+    cells = []
+    for _, k in TOOLS:
+        if k in per_tool:
+            v = per_tool[k].get(im, (np.nan, np.nan, np.nan))[1]
+            cells.append("–" if np.isnan(v) else f"{v:.1f}")
+    L.append(f"| {im} | " + " | ".join(cells) + " |")
+
+L += ["", "## App and Fiji on all 50 synthetic images (every base image × 5)", "",
+      "| Tool | band err % | norm err median % | norm err mean % | norm err max % | missing of 760 |", "|---|---|---|---|---|---|"]
+for label, key in TOOLS[:4]:
+    per, tot = score(truth_all, tool(T / f"{key}_syn.csv"))
+    L.append(f"| {label} | {tot[0]:.1f} | {tot[1]:.1f} | {tot[2]:.1f} | {tot[3]:.1f} | {tot[4]} |")
+
+L += ["", "## Spread across noisy copies (CV % of target/loading vs lane 1, base + _r1.._r4)", "",
+      "| Tool | S01 | S03 | S04 | S08 | mean |", "|---|---|---|---|---|---|"]
+for label, key in TOOLS:
+    t = tool(T / f"{key}_syn.csv")
+    t = {k: v for k, v in t.items() if k[0] in run_imgs}
+    c = cv_table(t)
+    cells = []
+    for b in ("S01_dilution_flat", "S03_dilution_uneven", "S04_two_groups_fold2", "S08_low_signal"):
+        cells.append(f"{c[b][1]:.1f}" if b in c else "–")
+    m = np.mean([v[1] for v in c.values()]) if c else np.nan
+    L.append(f"| {label} | " + " | ".join(cells) + f" | {'–' if np.isnan(m) else f'{m:.1f}'} |")
+
+L += ["", "## Same image three times (S04, unchanged)", ""]
+for key, name in (("wisplab", "WispLab"), ("bandquant", "BandQuant")):
+    runs = [tool(T / f"{key}_rep{i}.csv") for i in (1, 2, 3)]
+    if not all(runs):
+        L.append(f"- {name}: not all three runs available")
+        continue
+    keys = sorted(set().union(*runs))
+    same = all(r.get(k) == runs[0].get(k) for r in runs for k in keys)
+    if same:
+        L.append(f"- {name}: identical values in all three runs ({len(keys)} bands)")
+    else:
+        spread = [np.ptp([r.get(k, np.nan) for r in runs]) / np.mean([r.get(k, np.nan) for r in runs]) * 100 for k in keys]
+        L.append(f"- {name}: values differ between runs; max spread {np.nanmax(spread):.2f}% of the mean (median {np.nanmedian(spread):.2f}%)")
+L.append("- WB Analyzer Pro and Fiji: deterministic (the .scn and raw-TIFF batches gave identical boxes and numbers; Fiji RawIntDen equals the app's raw volume on all 234 real boxes).")
+
+# real samples
+L += ["", "## Real samples (24 raw TIFFs)", "",
+      "| Tool | images with ≥1 band | bands measured | note |", "|---|---|---|---|"]
+for label, key in TOOLS:
+    p = T / f"{key}_real.csv"
+    rows = list(csv.DictReader(open(p))) if p.exists() else []
+    ims = {r["image"] for r in rows if r["value"] not in ("", "nan")}
+    note = "boxes = the app's boxes" if key.startswith("fiji") else ""
+    if key == "bandquant":
+        note = "rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes"
+    L.append(f"| {label} | {len(ims)} | {len(rows)} | {note} |")
+
+# Fiji vs app on real: agreement of within-row relative values (lane / lane 1)
+app = tool(T / "app_real.csv")
+for key in ("fiji_gel", "fiji_rb"):
+    f = tool(T / f"{key}_real.csv")
+    d = []
+    for (im, row, lane), v in app.items():
+        if lane == 1 or (im, row, 1) not in app:
+            continue
+        a = v / app[(im, row, 1)]
+        f1 = f.get((im, row, 1), np.nan)
+        b = f.get((im, row, lane), np.nan) / f1 if f1 else np.nan
+        if np.isfinite(a) and np.isfinite(b) and a > 0:
+            d.append(abs(b / a - 1) * 100)
+    if d:
+        L.append(f"- {key} vs app, lane/lane-1 ratios on the same boxes: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
+
+(res / "summary_numbers.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+print("\n".join(L))
