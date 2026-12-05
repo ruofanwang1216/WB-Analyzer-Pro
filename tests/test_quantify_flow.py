@@ -620,6 +620,51 @@ class QuantifyFlowTests(FlowCase):
         # Row 1 of the list is the row boxed first, the lower one.
         self.assertGreater(marks["R1"], marks["R2"])
 
+    def test_marks_of_rows_that_lie_close_together_stay_off_the_other_boxes(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(3)
+        # Three rows boxed by hand, one right under the other.
+        for top in (18, 40, 62):
+            canvas.roi_changed.emit(QRectF(20, top, 90, 20))
+            self._pump(0.05)
+        rows = canvas.ordered_auto_band_rows()
+        self.assertEqual([len(row) for row in rows], [3, 3, 3])
+        boxes = [rect for row in rows for rect, _lane in row]
+
+        texts = [label.toPlainText() for label in canvas._auto_band_labels]
+        # Every row is named, and every box number is on the image once:
+        # beside its box, or in the mark of a row with no room for numbers.
+        row_marks = canvas.auto_row_label_texts()
+        self.assertEqual([text.split()[0] for text in row_marks], ["R1", "R2", "R3"])
+        named = {text for text in texts if text.startswith("#")}
+        for mark in row_marks:
+            if "#" in mark:
+                first, last = mark.split("#")[1].split("–")
+                named |= {f"#{n}" for n in range(int(first), int(last) + 1)}
+        self.assertEqual(named, {f"#{n}" for n in range(1, 10)})
+        scale = canvas.transform().m11()
+        for label in canvas._auto_band_labels:
+            if label.data(0) == "row":
+                continue
+            size = label.boundingRect()
+            origin = label.pos() + label.transform().map(size.topLeft()) / scale
+            letters = QRectF(
+                origin.x() + 4 / scale, origin.y() + 4 / scale,
+                (size.width() - 8) / scale, (size.height() - 8) / scale,
+            )
+            self.assertFalse(
+                any(box.intersects(letters) for box in boxes), label.toPlainText()
+            )
+
+        # Zoomed far out the marks are large beside the boxes: the row in the
+        # middle, with a row above and one below, then names its boxes in its
+        # row mark instead of laying numbers on its neighbours.
+        while canvas.transform().m11() > 0.6:
+            canvas.zoom_out()
+        middle = next(text for text in canvas.auto_row_label_texts() if text.startswith("R2"))
+        self.assertEqual(middle, "R2 #4–6")
+
     def test_a_long_file_name_does_not_widen_the_list_and_its_edges_can_be_dragged(self) -> None:
         from gui import results_panel
 

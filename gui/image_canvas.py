@@ -15,6 +15,7 @@ from PySide6.QtGui import (
     QMouseEvent, QKeyEvent, QTransform,
 )
 from PySide6.QtWidgets import (
+    QGraphicsTextItem,
     QGraphicsView, QGraphicsScene, QGraphicsPixmapItem,
     QGraphicsRectItem, QGraphicsItem, QGraphicsLineItem, QGraphicsSimpleTextItem,
 )
@@ -1495,6 +1496,23 @@ class ImageCanvas(QGraphicsView):
             item.setRect(QRectF(0, 0, size.width(), size.height()))
             item.setPos(QPointF(x, y))
 
+    # Marks beside the boxes: "#N" of each box and "R1" of each row.
+    _MARK_COLOR = "#8C4F21"
+    _MARK_POINT_SIZE = 9
+
+    def scale(self, sx: float, sy: float) -> None:  # noqa: D102 - Qt override
+        super().scale(sx, sy)
+        self._marks_follow_zoom()
+
+    def fitInView(self, *args, **kwargs) -> None:  # noqa: N802, D102 - Qt override
+        super().fitInView(*args, **kwargs)
+        self._marks_follow_zoom()
+
+    def _marks_follow_zoom(self) -> None:
+        """The marks keep their size on screen, so their room changes with the zoom."""
+        if getattr(self, "_auto_band_items", None) and self._auto_quiet_lanes:
+            self._refresh_auto_band_labels()
+
     def _refresh_auto_band_labels(self) -> None:
         for label in self._auto_band_labels:
             self._scene.removeItem(label)
@@ -1502,82 +1520,149 @@ class ImageCanvas(QGraphicsView):
 
         if not self._auto_band_items:
             return
+        if not self._auto_quiet_lanes:
+            self._add_plain_band_labels()
+            return
 
-        ordered_items = self._ordered_auto_band_items_row_major()
+        rows = self._auto_band_item_rows()
+        boxes = [item.scene_rect() for row in rows for item in row]
+        scale = abs(self.transform().m11()) or 1.0
+        scene = self._scene.sceneRect()
+        number = 0
+        taken: list[QRectF] = []     # where marks already stand, in image pixels
+        for row_number, row in enumerate(rows, start=1):
+            if not row:
+                continue
+            first_number = number + 1
+            marks = []
+            for item in row:
+                number += 1
+                marks.append((item.scene_rect(), self._new_mark(f"#{number}")))
+            # A whole row carries its numbers on one side: above when nothing
+            # is in the way there, else below, else not at all (the row mark
+            # then names them), so that no number lies on a neighbouring box.
+            side = None
+            for candidate in ("above", "below"):
+                areas = [self._number_area(rect, mark, candidate, scale) for rect, mark in marks]
+                apart = all(
+                    left.right() <= right.left() for left, right in zip(areas, areas[1:])
+                )
+                if apart and all(
+                    self._mark_is_free(area, rect, boxes + taken, scene)
+                    for area, (rect, _mark) in zip(areas, marks)
+                ):
+                    side = candidate
+                    taken.extend(areas)
+                    break
+            for rect, mark in marks:
+                if side is None:
+                    self._scene.removeItem(mark)
+                    continue
+                size = mark.boundingRect()
+                clearance = min(4.0, max(2.0, round(rect.height() / 4.0)))
+                if side == "above":
+                    mark.setPos(rect.x(), rect.y() - clearance)
+                    mark.setTransform(QTransform.fromTranslate(-4.0, 3.0 - size.height()))
+                else:
+                    mark.setPos(rect.x(), rect.bottom() + clearance)
+                    mark.setTransform(QTransform.fromTranslate(-4.0, -3.0))
+                self._auto_band_labels.append(mark)
+
+            text = f"R{row_number}"
+            if side is None:
+                text += f" #{first_number}" if len(row) == 1 else f" #{first_number}–{number}"
+            taken.append(self._add_row_mark(
+                text, row[0].scene_rect(), row[-1].scene_rect(), scale, scene, boxes + taken,
+            ))
+
+    def _new_mark(self, text: str) -> QGraphicsTextItem:
+        mark = self._scene.addText(text)
+        mark.setDefaultTextColor(QColor(self._MARK_COLOR))
+        font = mark.font()
+        font.setBold(True)
+        font.setPointSize(self._MARK_POINT_SIZE)
+        mark.setFont(font)
+        # Constant on-screen size, beside the box instead of on top of the band.
+        mark.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        mark.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        mark.setZValue(12)
+        return mark
+
+    @staticmethod
+    def _number_area(rect: QRectF, mark: QGraphicsTextItem, side: str, scale: float) -> QRectF:
+        """Where the letters of a "#N" mark would stand, in image pixels."""
+        size = mark.boundingRect()
+        width = max(1.0, size.width() - 8.0) / scale
+        height = max(1.0, size.height() - 8.0) / scale
+        clearance = min(4.0, max(2.0, round(rect.height() / 4.0)))
+        if side == "above":
+            return QRectF(rect.x(), rect.y() - clearance - height - 1.0 / scale, width, height)
+        return QRectF(rect.x(), rect.bottom() + clearance + 1.0 / scale, width, height)
+
+    @staticmethod
+    def _mark_is_free(area: QRectF, own: QRectF, boxes: list[QRectF], scene: QRectF) -> bool:
+        if area.top() < scene.top() or area.bottom() > scene.bottom():
+            return False
+        return not any(box != own and box.intersects(area) for box in boxes)
+
+    def _add_row_mark(
+        self, text: str, first: QRectF, last: QRectF, scale: float, scene: QRectF,
+        occupied: list[QRectF],
+    ) -> QRectF:
+        """ "R1" left of the first box of a row: the Row of the Band rows list.
+
+        It stands at the height of its boxes, so it lies on no band of that
+        row; where the image ends there or another box or mark is in the way,
+        it goes to the right of the last box instead.  Returns its place.
+        """
+        mark = self._new_mark(text)
+        mark.setData(0, "row")
+        size = mark.boundingRect()
+        width = max(1.0, size.width() - 6.0) / scale
+        height = max(1.0, size.height() - 8.0) / scale
+        gap = 2.0 / scale
+
+        def place(on_the_left: bool) -> QRectF:
+            anchor = first if on_the_left else last
+            x = anchor.left() - gap - width if on_the_left else anchor.right() + gap
+            return QRectF(x, anchor.center().y() - height / 2.0, width, height)
+
+        def free(area: QRectF) -> bool:
+            return (
+                area.left() >= scene.left() and area.right() <= scene.right()
+                and not any(other.intersects(area) for other in occupied)
+            )
+
+        on_the_left = free(place(True)) or not free(place(False))
+        anchor = first if on_the_left else last
+        mark.setPos(anchor.left() if on_the_left else anchor.right(), anchor.center().y())
+        mark.setTransform(QTransform.fromTranslate(
+            -size.width() - 1.0 if on_the_left else 1.0, -size.height() / 2.0,
+        ))
+        self._auto_band_labels.append(mark)
+        return place(on_the_left)
+
+    def _add_plain_band_labels(self) -> None:
+        """ "#N" above each box, in image pixels (the view with lane frames)."""
         scene_top = self._scene.sceneRect().top()
-        for index, item in enumerate(ordered_items, start=1):
+        for index, item in enumerate(self._ordered_auto_band_items_row_major(), start=1):
             rect = item.scene_rect()
             label = self._scene.addText(f"#{index}")
-            label.setDefaultTextColor(QColor("#8C4F21"))
+            label.setDefaultTextColor(QColor(self._MARK_COLOR))
             font = label.font()
             font.setPointSize(8)
             font.setBold(True)
             label.setFont(font)
-            if self._auto_quiet_lanes:
-                # Constant on-screen size, sitting above the box and its
-                # background strip instead of on top of the band.
-                font.setPointSize(11)
-                label.setFont(font)
-                label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-                clearance = min(4.0, max(2.0, round(rect.height() / 4.0)))
-                label.setPos(rect.x(), max(scene_top, rect.y() - clearance))
-                label.setTransform(QTransform.fromTranslate(-4.0, -24.0))
-            else:
-                label_y = max(scene_top + 2.0, rect.y() - 14.0)
-                label.setPos(rect.x() + 2.0, label_y)
+            label.setPos(rect.x() + 2.0, max(scene_top + 2.0, rect.y() - 14.0))
             label.setZValue(12)
             self._auto_band_labels.append(label)
-        self._add_auto_row_labels()
 
     def auto_row_label_texts(self) -> list[str]:
-        """The row marks drawn beside the boxes ("R1", "R2", ...), top row first."""
+        """The row marks drawn beside the boxes ("R1", "R2", ...), in row order."""
         return [
             label.toPlainText() for label in self._auto_band_labels
             if label.data(0) == "row"
         ]
-
-    def _add_auto_row_labels(self) -> None:
-        """ "R1", "R2" left of the first box of each row: the Row of the Band rows list.
-
-        The mark stands beside the row at the height of its boxes, so it lies
-        on no band of that row; where the image ends left of the row it goes
-        to the right of the last box instead.
-        """
-        scene = self._scene.sceneRect()
-        for number, row in enumerate(self._auto_band_item_rows(), start=1):
-            if not row:
-                continue
-            first, last = row[0].scene_rect(), row[-1].scene_rect()
-            label = self._scene.addText(f"R{number}")
-            label.setData(0, "row")
-            label.setDefaultTextColor(QColor("#8C4F21"))
-            font = label.font()
-            font.setBold(True)
-            font.setPointSize(11 if self._auto_quiet_lanes else 8)
-            label.setFont(font)
-            label.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-            size = label.boundingRect()
-            # Room for the mark, in image pixels at the present zoom.
-            scale = self.transform().m11() or 1.0
-            needed = (size.width() + 2.0) / scale if self._auto_quiet_lanes else size.width() + 2.0
-            on_the_left = first.left() - needed >= scene.left()
-            anchor_x = first.left() if on_the_left else last.right()
-            anchor_y = (first if on_the_left else last).center().y()
-            if self._auto_quiet_lanes:
-                # Constant on-screen size, like the "#N" marks.
-                label.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-                label.setPos(anchor_x, anchor_y)
-                label.setTransform(QTransform.fromTranslate(
-                    -size.width() - 1.0 if on_the_left else 1.0, -size.height() / 2.0,
-                ))
-            else:
-                label.setPos(
-                    anchor_x - size.width() - 1.0 if on_the_left else anchor_x + 1.0,
-                    anchor_y - size.height() / 2.0,
-                )
-            label.setZValue(12)
-            self._auto_band_labels.append(label)
 
     def _auto_band_item_rows(self) -> list[list[EditableBandRectItem]]:
         """Band boxes grouped into rows (top row first), each left to right."""
