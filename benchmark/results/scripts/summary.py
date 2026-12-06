@@ -130,6 +130,15 @@ for label, key in TOOLS:
         note = "rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes"
         if key == "bandquant_inv":
             note += "; input = 65535 − pixel"
+        lp = res / "bandquant" / ("inv_real_long.csv" if key == "bandquant_inv" else "real_long.csv")
+        if lp.exists():
+            lr = list(csv.DictReader(open(lp)))
+            fails = sorted({r["image"] for r in lr if r["method"] == "failed"})
+            if fails:
+                note += f"; AI box count wrong and no app boxes to draw from: {', '.join(f[:2] for f in fails)}"
+            bad = sorted({r["image"] for r in lr if r["method"] == "error"})
+            if bad:
+                note += f"; automation timed out (twice) on {', '.join(b[:2] for b in bad)}, rows after row 1 missing"
     L.append(f"| {label} | {len(ims)} | {len(rows)} | {note} |")
 
 # Fiji vs app on real: agreement of within-row relative values (lane / lane 1)
@@ -178,6 +187,16 @@ for label, name in (("raw input, synthetic", "box_alignment_syn.csv"), ("inverte
         okn = sum(r["verdict"] == "ok" for r in g)
         L.append(f"| {label} | {'AI Auto Box' if src == 'ai' else 'hand-drawn (lane 1 box + equal spacing)'} | {len(g)} | {okn} | {len(g) - okn} | "
                  f"{np.median([abs(float(r['dx_px'])) for r in g]):.1f} | {np.median([float(r['app_box_covered']) for r in g]):.2f} |")
+
+# background
+L += ["", "## BandQuant: background (see bandquant/background_check.md)", "",
+      "- In Guest Mode BandQuant does not subtract background: its `POST /api/subtract-background` is refused with 403 "
+      "(\"no token provided\"), and the page shows \"Response status:403\". The image that `measure-rectangles` measures is exactly "
+      "255 − the 8-bit canvas, so the exported IntDen is a plain box sum including the membrane background. This holds for AI boxes "
+      "and hand-drawn boxes alike. A rolling-ball background option exists only in the logged-in pages, which were not tested "
+      "(registration needs an e-mail code that did not arrive).",
+      "- This is why the inverted-input errors track Fiji RawIntDen with no background (S01 97.5 vs 93.8%, S02 175.7 vs 169.6%, "
+      "S03 111.2 vs 109.9%), and why raw input (bright bands on dark, inverted by the tool) mostly measures background."]
 
 # bit depth
 L += ["", "## Bit depth (see bit_depth/README.md)", "",
