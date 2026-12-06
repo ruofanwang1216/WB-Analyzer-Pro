@@ -65,6 +65,14 @@ _HEADERS = (
     + [title for title, _key in _VALUE_COLUMNS]
 )
 _LINE_HEIGHT = 24
+# Columns holding a button or a field: their width does not follow a text.
+_WIDGET_COLUMN_WIDTHS = {
+    _DELETE_COLUMN: 26, _ROW_COLUMN: 80, _PROTEIN_COLUMN: 112,
+    _ROLE_COLUMN: 100, _REFERENCE_COLUMN: 124,
+}
+# The name of a band row ("Row 1 · file name") is cut off at this width; the
+# whole name is in its tooltip, and the column edge can be dragged wider.
+_ROW_NAME_WIDTH = 170
 _WARNING_COLOR = "#B4532A"
 
 
@@ -93,8 +101,10 @@ class ResultsPanel(QWidget):
         self._holders: list[QWidget] = []     # the cell widgets now in the table
         self._warnings: list[tuple[str, dict[str, Any]]] = []
         self._session: QuantSession | None = None
-        self._updating = False
+        self._widths_set_by_hand: set[int] = set()   # columns whose edge the user dragged
+        self._updating = True
         self._build_ui()
+        self._updating = False
         theming.on_change(self._on_theme_changed)
 
     # ── Build ──────────────────────────────────────────────────────────────────
@@ -121,7 +131,7 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT};
             }}
             QTableWidget::item {{
-                padding: 3px 7px;
+                padding: 3px 5px;
                 border-bottom: 1px solid {COLOR_BORDER_LIGHT};
             }}
             QHeaderView::section {{
@@ -129,7 +139,7 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT_MUTED};
                 font-size: 12px;
                 font-weight: 600;
-                padding: 5px 10px;
+                padding: 5px 6px;
                 border: none;
                 border-bottom: 1px solid {COLOR_BORDER};
                 border-right: 1px solid {COLOR_BORDER_LIGHT};
@@ -183,19 +193,20 @@ class ResultsPanel(QWidget):
         # Wider than the panel: it scrolls sideways, a little at a time.
         self._rows_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         header = self._rows_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        # Every column edge can be dragged; a width set by hand is kept.
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionsMovable(False)
+        self._rows_table.setTextElideMode(Qt.TextElideMode.ElideRight)
         # The delete column is only as wide as its button needs.
         self._rows_table.setItemDelegateForColumn(
             _DELETE_COLUMN, _WholeCellDelegate(self._rows_table)
         )
         # Before the widths: a column cannot be set narrower than this minimum.
         header.setMinimumSectionSize(20)
-        for column, width in (
-            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
-            (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
-        ):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(_DELETE_COLUMN, QHeaderView.ResizeMode.Fixed)
+        for column, width in _WIDGET_COLUMN_WIDTHS.items():
             self._rows_table.setColumnWidth(column, width)
+        header.sectionResized.connect(self._on_column_resized)
         self._rows_table.setVisible(False)
         root.addWidget(self._rows_table, 1)
 
@@ -374,9 +385,14 @@ class ResultsPanel(QWidget):
             # A cell that runs down several lines is not counted when Qt fits
             # a column to its contents: the name column is given its width here.
             header = table.horizontalHeader()
-            table.setColumnWidth(_ROW_COLUMN, max(
-                header.sectionSizeHint(_ROW_COLUMN), label_width + 24,
-            ))
+            if _ROW_COLUMN not in self._widths_set_by_hand:
+                table.setColumnWidth(_ROW_COLUMN, max(
+                    header.sectionSizeHint(_ROW_COLUMN), min(label_width + 24, _ROW_NAME_WIDTH),
+                ))
+            # The measured columns are as wide as their numbers need.
+            for column in range(_REPLICATE_COLUMN, len(_HEADERS)):
+                if column not in self._widths_set_by_hand:
+                    table.resizeColumnToContents(column)
             table.setColumnHidden(_REFERENCE_COLUMN, not choosing)
         finally:
             self._updating = False
@@ -384,6 +400,14 @@ class ResultsPanel(QWidget):
         self._empty_label.setVisible(not has_rows)
         table.setVisible(has_rows)
         self._show_warnings()
+
+    def _on_column_resized(self, column: int, _old: int, _new: int) -> None:
+        """A column edge dragged by the user: that width stays as it was set."""
+        if not self._updating:
+            self._widths_set_by_hand.add(column)
+
+    def column_width(self, column: int) -> int:
+        return self._rows_table.columnWidth(column)
 
     def clear(self) -> None:
         self.show_session(QuantSession())

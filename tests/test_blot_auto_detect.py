@@ -186,6 +186,61 @@ def test_row_with_empty_lanes_takes_the_groups_of_the_row_above():
     ]
 
 
+def _haze(image, top, bottom, left, right, lift):
+    """Lift a patch of the image by a little: haze beside the bands."""
+    hazy = image.astype(np.float64)
+    hazy[top:bottom, left:right] += lift
+    return np.clip(hazy, 0, 65535).astype(np.uint16)
+
+
+def test_haze_beside_the_bands_does_not_keep_a_row_from_taking_the_groups():
+    # Lower row: three bands | one band, and a long low patch of haze further
+    # right.  The haze is no third group; the row is two groups of three like
+    # the row above, and the haze is not boxed.
+    image = _grouped_blot(
+        [(50, 3), (190, 3)], rows=(70, 170), skip={(1, 1, 1), (1, 1, 2)},
+    )
+    image = _haze(image, 166, 175, 285, 335, 1500.0)
+    signal, rows = bad._prepare(image)[:2]
+    line = bad._row_line(signal, rows[1])
+    assert any(cluster["left"] > 270 for cluster in bad._band_clusters(line)), "the haze counts as a stretch"
+
+    result = bad.detect_blot(image, lane_count=3)
+
+    assert [(row["line"], len(row["lanes"])) for row in result["rows"]] == [
+        (1, 3), (1, 3), (2, 3), (2, 3),
+    ]
+    for row in result["rows"]:
+        assert max(end for _start, end in _box_spans(row)) < 280
+
+
+def test_a_row_mostly_outside_the_groups_does_not_take_them():
+    groups = [(40, 140), (180, 280)]
+    bands = [(60, 10, 12), (90, 8, 12), (120, 9, 12), (200, 9, 12)]
+    assert bad._fits_groups(_line(bands), groups)
+    assert bad._fits_groups(_line(bands + [(318, 1.2, 14)]), groups)       # haze: a tenth of a band
+    assert not bad._fits_groups(_line(bands + [(318, 9, 12)]), groups)     # a band of its own
+
+
+def test_a_band_weak_in_its_middle_keeps_both_ends_in_whole_image_detection():
+    # Each band of the second group is strong at its left end, weak in its
+    # middle and stronger again at its right end.
+    image = _grouped_blot([(50, 3), (200, 3)], pitch=34.0).astype(np.float64)
+    yy, xx = np.mgrid[0:image.shape[0], 0:image.shape[1]]
+    for lane in range(3):
+        centre = 200 + lane * 34.0
+        dip = np.exp(-(((xx - (centre + 1.0)) / 2.5) ** 2) - (((yy - 80) / 6.0) ** 2))
+        image -= 0.55 * (image - 900.0) * dip
+    image = np.clip(image, 0, 65535).astype(np.uint16)
+
+    result = bad.detect_blot(image, lane_count=3)
+
+    assert [len(row["lanes"]) for row in result["rows"]] == [3, 3]
+    for lane, (start, end) in enumerate(_box_spans(result["rows"][1])):
+        centre = 200 + lane * 34.0
+        assert start <= centre - 9.0 and end >= centre + 9.0, (lane, start, end)
+
+
 # ── Grainy images: a long exposure of faint bands ────────────────────────────
 
 

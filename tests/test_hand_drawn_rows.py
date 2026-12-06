@@ -1,0 +1,263 @@
+"""Rows boxed by hand: a region drawn round one row of bands, on made-up blots.
+
+A drawn region is small, so three things that hold for a whole image do not
+hold in it: the darker half of its pixels need not be membrane, its bands may
+be fainter than the grain from pixel to pixel, and its own brightness does not
+tell whether bands are light or dark.  Whole-image Detect Band is not changed
+by any of this (see ``test_blot_auto_detect``).
+"""
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+from PySide6.QtCore import QRectF
+from scipy.ndimage import gaussian_filter
+
+from core import lane_auto_detect
+from core.blot_auto_detect import image_light_on_dark
+from core.lane_auto_detect import detect_lanes_in_roi
+from test_lane_auto_detect import _synthetic_blot
+from test_quantify_flow import FlowCase
+
+LEFTS = (30, 62, 94)      # where the three bands of a row begin
+LENGTH = 26               # how long a band is; 6 px of membrane between two
+FAINT_ROW, STRONG_ROW = 40, 54
+
+
+def _long_exposure(
+    seed: int = 0, *, faint: float = 1700.0, strong: float = 12000.0, grain: float = 1300.0,
+    two_ends: bool = False,
+) -> np.ndarray:
+    """A grainy long exposure: a faint row of three bands above a strong one.
+
+    The grain from pixel to pixel is about as high as the faint bands.  With
+    ``two_ends`` every strong band is strong at its left end, weak in the
+    middle (still well above the membrane) and stronger again at its right
+    end, as unevenly loaded or unevenly transferred bands are.
+    """
+    h, w = 90, 200
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    image = np.zeros((h, w))
+    for left in LEFTS:
+        inside = (xx >= left) & (xx < left + LENGTH)
+        image += faint * inside * np.exp(-0.5 * ((yy - FAINT_ROW) / 2.2) ** 2)
+        level = inside.astype(np.float64)
+        if two_ends:
+            level = np.where(inside & (xx >= left + 13), 0.45, level)
+            level = np.where(inside & (xx >= left + 17), 0.6, level)
+        image += strong * level * np.exp(-0.5 * ((yy - STRONG_ROW) / 2.2) ** 2)
+    image = 8000.0 + gaussian_filter(image, 0.8)
+    image += np.random.default_rng(seed).normal(0.0, grain, size=(h, w))
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+def _rects(result: dict) -> list[tuple[float, float, float, float]]:
+    return sorted(band["band_rect"] for lane in result["lanes"] for band in lane["bands"])
+
+
+class FaintRowTests(unittest.TestCase):
+    REGION = (24.0, 33.0, 104.0, 14.0)    # round the faint row
+
+    def test_a_row_fainter_than_the_grain_reads_as_nothing_pixel_by_pixel(self) -> None:
+        # The rule that keeps whole-image detection from boxing plain grain.
+        for seed in range(4):
+            result = detect_lanes_in_roi(_long_exposure(seed), self.REGION, 3, light_on_dark=True)
+            self.assertEqual(_rects(result), [], seed)
+
+    def test_drawn_by_hand_the_faint_row_is_boxed_band_by_band(self) -> None:
+        for seed in range(4):
+            result = detect_lanes_in_roi(
+                _long_exposure(seed), self.REGION, 3, light_on_dark=True, drawn_by_hand=True,
+            )
+            rects = _rects(result)
+            self.assertEqual(len(rects), 3, seed)
+            self.assertEqual(len(result["rows"]), 1, seed)
+            for (x, y, width, height), left in zip(rects, LEFTS):
+                # Each box holds its own band and is not the drawn box cut in three.
+                self.assertLessEqual(x, left + 2, (seed, rects))
+                self.assertGreaterEqual(x + width, left + LENGTH - 2, (seed, rects))
+                self.assertLess(width, 104.0 / 3.0, (seed, rects))
+                self.assertLess(height, 14.0, (seed, rects))
+                self.assertLess(abs(y + height / 2.0 - (FAINT_ROW + 0.5)), 2.5, (seed, rects))
+
+    def test_a_dip_along_the_faint_row_does_not_make_two_rows_of_it(self) -> None:
+        # Drawn very closely, top and bottom: still one row of three boxes.
+        for seed in range(4):
+            result = detect_lanes_in_roi(
+                _long_exposure(seed), (26.0, 35.0, 98.0, 10.0), 3, light_on_dark=True, drawn_by_hand=True,
+            )
+            self.assertLessEqual(len(result["rows"]), 1, seed)
+            self.assertIn(len(_rects(result)), (0, 3), seed)
+
+    def test_plain_grain_drawn_by_hand_is_still_not_boxed(self) -> None:
+        boxed = 0
+        for seed in range(8):
+            image = _long_exposure(seed)
+            result = detect_lanes_in_roi(image, (24.0, 8.0, 104.0, 14.0), 3, light_on_dark=True, drawn_by_hand=True)
+            boxed += bool(_rects(result))
+        self.assertEqual(boxed, 0)
+
+
+class ClosePackedRegionTests(unittest.TestCase):
+    """A region drawn closely round strong bands has no membrane of its own."""
+
+    CENTRES = (50.0, 84.0, 118.0)
+    REGION = (33.0, 32.0, 102.0, 16.0)
+
+    @classmethod
+    def _blot(cls, seed: int = 0) -> np.ndarray:
+        # Long, tall bands that nearly touch: inside REGION most pixels are band.
+        return _synthetic_blot(
+            list(cls.CENTRES), [18000.0, 24000.0, 20000.0], lane_width=30.0, band_height=6.0, seed=seed,
+        )
+
+    def test_the_noise_read_from_the_darker_half_is_the_flanks_of_the_bands(self) -> None:
+        region = lane_auto_detect._to_float_gray(self._blot())[32:48, 33:135]
+        plain = lane_auto_detect._signal_and_grain(region, True)[0]
+        by_steps = lane_auto_detect._signal_and_grain(region, True, noise_from_steps=True)[0]
+        self.assertFalse(plain.any())
+        self.assertTrue(by_steps.any())
+
+    def test_drawn_by_hand_the_bands_are_boxed(self) -> None:
+        for seed in range(4):
+            result = detect_lanes_in_roi(self._blot(seed), self.REGION, 3, light_on_dark=True, drawn_by_hand=True)
+            rects = _rects(result)
+            self.assertEqual(len(rects), 3, seed)
+            for (x, _y, width, _height), centre in zip(rects, self.CENTRES):
+                self.assertLess(abs(x + width / 2.0 - centre), 3.0, (seed, rects))
+
+
+class BandEndsTests(unittest.TestCase):
+    REGION = (24.0, 47.0, 104.0, 14.0)    # round the strong row
+
+    def test_a_band_weak_in_its_middle_keeps_both_ends(self) -> None:
+        for seed in range(4):
+            result = detect_lanes_in_roi(
+                _long_exposure(seed, two_ends=True), self.REGION, 3, light_on_dark=True, drawn_by_hand=True,
+            )
+            rects = _rects(result)
+            self.assertEqual(len(rects), 3, seed)
+            for (x, _y, width, _height), left in zip(rects, LEFTS):
+                self.assertLessEqual(x, left + 1, (seed, rects))
+                self.assertGreaterEqual(x + width, left + LENGTH - 1, (seed, rects))
+            # ... and no box reaches into its neighbour.
+            for first, second in zip(rects, rects[1:]):
+                self.assertLessEqual(first[0] + first[2], second[0] + 1e-6, (seed, rects))
+
+    def test_the_last_band_keeps_its_far_end_at_the_edge_of_the_row(self) -> None:
+        # The region ends right after the last band: nothing lies beyond it.
+        result = detect_lanes_in_roi(
+            _long_exposure(1, two_ends=True), (24.0, 47.0, 100.0, 14.0), 3, light_on_dark=True, drawn_by_hand=True,
+        )
+        x, _y, width, _height = _rects(result)[-1]
+        self.assertGreaterEqual(x + width, LEFTS[-1] + LENGTH - 1)
+
+    def test_bands_that_touch_are_parted_half_way_between_the_lanes_as_before(self) -> None:
+        # No gap between these bands: where one ends is not read off a dip.
+        centres = [40.0, 64.0, 88.0, 112.0, 136.0, 160.0]
+        image = _synthetic_blot(centres, [20000.0] * 6, lane_width=23.0)
+        region = (10.0, 10.0, 240.0, 70.0)
+        plain = detect_lanes_in_roi(image, region, 6, light_on_dark=True)
+        by_hand = detect_lanes_in_roi(image, region, 6, light_on_dark=True, drawn_by_hand=True)
+        self.assertEqual(
+            [(rect[0], rect[2]) for rect in _rects(by_hand)], [(rect[0], rect[2]) for rect in _rects(plain)],
+        )
+
+
+class BandInTheMiddleTests(unittest.TestCase):
+    def test_each_box_has_its_band_in_the_middle(self) -> None:
+        # Drawn with much more room below the row than above it.
+        off = []
+        for seed in range(6):
+            result = detect_lanes_in_roi(
+                _long_exposure(seed), (24.0, 49.0, 104.0, 17.0), 3, light_on_dark=True, drawn_by_hand=True,
+            )
+            rects = _rects(result)
+            self.assertEqual(len(rects), 3, seed)
+            off += [abs(y + height / 2.0 - (STRONG_ROW + 0.5)) for _x, y, _w, height in rects]
+        self.assertLessEqual(max(off), 1.0, off)
+
+    def test_the_box_is_not_moved_off_a_part_of_its_band(self) -> None:
+        # A band with a faint second band right above it: centring on the
+        # main band must not push the other one out of the box by more than
+        # the share that counts as nothing.
+        column = np.zeros(40)
+        column[18:24] = 1.0
+        column[12:18] = 0.25
+        box_h, base_top = 14, 10
+        sums = {off: float(column[base_top + off:base_top + off + box_h].sum()) for off in range(-4, 5)}
+        best = max(sums, key=lambda off: (sums[off], -abs(off)))
+        chosen = lane_auto_detect._offset_with_band_in_the_middle(column, base_top, box_h, sums, best, 4)
+        self.assertGreaterEqual(sums[chosen], (1.0 - lane_auto_detect.BOX_SAME_SUM) * sums[best])
+
+
+    def test_with_two_rows_in_the_region_each_box_stays_where_it_holds_most(self) -> None:
+        # Drawn round both rows of the strong made-up blot: the largest sum
+        # is what keeps a box of one row off the bands of the other.
+        image = _long_exposure(0, faint=9000.0)
+        region = (24.0, 33.0, 104.0, 30.0)
+        plain = detect_lanes_in_roi(image, region, 3, light_on_dark=True)
+        by_hand = detect_lanes_in_roi(image, region, 3, light_on_dark=True, drawn_by_hand=True)
+        self.assertEqual(len(plain["rows"]), 2)
+        self.assertEqual(
+            [(rect[1], rect[3]) for rect in _rects(by_hand)], [(rect[1], rect[3]) for rect in _rects(plain)],
+        )
+
+
+class PolarityTests(unittest.TestCase):
+    def test_the_whole_image_tells_light_bands_from_dark(self) -> None:
+        image = _long_exposure(0)
+        self.assertTrue(image_light_on_dark(image))
+        self.assertFalse(image_light_on_dark(65535 - image))
+
+    def test_a_region_filled_by_its_bands_reads_the_wrong_way_round_by_itself(self) -> None:
+        # Why the window passes the whole image's answer: most of this region
+        # is band, so its "background" is the band and the membrane looks like signal.
+        image = np.full((90, 200), 3000.0)
+        image[38:52, 30:170] = 30000.0
+        image = np.clip(image + np.random.default_rng(1).normal(0, 60, image.shape), 0, 65535).astype(np.uint16)
+        self.assertTrue(image_light_on_dark(image))
+        region = lane_auto_detect._to_float_gray(image)[36:54, 28:172]
+        self.assertFalse(lane_auto_detect.infer_light_on_dark(region))
+
+
+class HandDrawnFlowTests(FlowCase):
+    def test_a_faint_row_boxed_by_hand_gets_boxes_on_its_bands(self) -> None:
+        window = self._open(_long_exposure(2), detect=False, tiff_compression="tiff_lzw")
+        window.param_panel.set_lane_count_quietly(3)
+
+        window.canvas.roi_changed.emit(QRectF(24, 33, 104, 14))
+        self._pump(0.1)
+
+        rows = window.canvas.ordered_auto_band_rows()
+        self.assertEqual([len(row) for row in rows], [3])
+        for (rect, _lane), left in zip(rows[0], LEFTS):
+            self.assertLessEqual(rect.x(), left + 2)
+            self.assertGreaterEqual(rect.right(), left + LENGTH - 2)
+            self.assertLess(rect.height(), 14)
+        self.assertIn("3 lane(s)", window._status_bar.currentMessage())
+
+    def test_the_polarity_of_the_whole_image_goes_with_every_drawn_region(self) -> None:
+        window = self._open(_long_exposure(2), detect=False, tiff_compression="tiff_lzw")
+        window.param_panel.set_lane_count_quietly(3)
+        seen: list[dict] = []
+        real = lane_auto_detect.detect_lanes_in_roi
+
+        def spy(*args, **kwargs):
+            seen.append(kwargs)
+            return real(*args, **kwargs)
+
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", side_effect=spy):
+            window.canvas.roi_changed.emit(QRectF(24, 47, 104, 14))
+        self._pump(0.1)
+
+        self.assertEqual(len(seen), 1)
+        self.assertIs(seen[0]["light_on_dark"], True)
+        self.assertIs(seen[0]["drawn_by_hand"], True)
+        self.assertTrue(window._quant_state(window._active_slot_index)["light_on_dark"])
+
+
+if __name__ == "__main__":
+    unittest.main()

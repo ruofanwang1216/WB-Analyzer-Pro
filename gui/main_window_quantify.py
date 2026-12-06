@@ -76,6 +76,8 @@ class QuantifyMixin:
         self._quant_dirty_slots: set[int] = set()
         self._quant_pixel_cache: dict[int, tuple[tuple, np.ndarray]] = {}
         self._quant_noise_cache: dict[int, tuple[np.ndarray, float]] = {}
+        # Whether the bands of each image are brighter than its membrane.
+        self._quant_polarity_cache: dict[int, tuple[np.ndarray, bool]] = {}
         # What the boxes were before each change, newest last (see _quant_remember).
         self._quant_undo_stack: list[dict] = []
         self._quant_gesture_slot: int | None = None
@@ -108,6 +110,7 @@ class QuantifyMixin:
         self._quant_dirty_slots.discard(slot_index)
         self._quant_pixel_cache.pop(slot_index, None)
         self._quant_noise_cache.pop(slot_index, None)
+        self._quant_polarity_cache.pop(slot_index, None)
         self._quant_forget_undo(slot_index)
         if forget_image:
             self._quant_session.remove_image(forget_image)
@@ -552,6 +555,20 @@ class QuantifyMixin:
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
 
+    def _quant_image_polarity(self, slot_index: int, pixels: np.ndarray) -> bool:
+        """Whether the bands of this image are brighter than its membrane.
+
+        Told from the whole image, once: the box drawn round one faint row is
+        too small to tell it, and every box of an image is measured the same way.
+        """
+        from core.blot_auto_detect import image_light_on_dark
+
+        cached = self._quant_polarity_cache.get(slot_index)
+        if cached is None or cached[0] is not pixels:
+            cached = (pixels, image_light_on_dark(pixels))
+            self._quant_polarity_cache[slot_index] = cached
+        return cached[1]
+
     def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
         from core.lane_auto_detect import detect_lanes_in_roi
 
@@ -569,7 +586,11 @@ class QuantifyMixin:
                 pixels,
                 (roi.x(), roi.y(), roi.width(), roi.height()),
                 lane_count,
+                light_on_dark=self._quant_image_polarity(slot_index, pixels),
                 include_adjacent=include_adjacent,
+                # Drawn by hand round one row: a faint row is boxed too, each
+                # band is held from end to end and sits in the middle of its box.
+                drawn_by_hand=True,
             )
         except Exception:  # detection must never take the window down
             log.exception("Band detection inside the drawn box failed")

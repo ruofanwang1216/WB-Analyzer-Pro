@@ -579,12 +579,118 @@ class QuantifyFlowTests(FlowCase):
         self._pump(0.05)
 
         self.assertEqual(
-            [label.toPlainText() for label in window.canvas._auto_band_labels],
+            [label.toPlainText() for label in window.canvas._auto_band_labels
+             if label.data(0) != "row"],
             [f"#{n}" for n in range(1, 7)],
         )
+        self.assertEqual(window.canvas.auto_row_label_texts(), ["R1"])
         self.assertEqual(panel.row_count(), 1)
         self.assertEqual(panel.row_label(0), "Row 1")
         self.assertEqual(self._band_numbers(window), [f"#{n}" for n in range(1, 7)])
+
+    def test_each_row_is_marked_on_the_image_beside_its_first_box(self) -> None:
+        window = self._open(self._two_row_blot())
+        canvas = window.canvas
+
+        self.assertEqual(canvas.auto_row_label_texts(), ["R1", "R2"])
+        marks = [label for label in canvas._auto_band_labels if label.data(0) == "row"]
+        boxes = canvas.ordered_auto_band_rows()
+        for mark, row in zip(marks, boxes):
+            # At the height of its row, and left of the first box: on no band of it.
+            area = mark.sceneBoundingRect()
+            first = row[0][0]
+            self.assertLessEqual(area.right(), first.left() + 0.5)
+            self.assertLess(abs(area.center().y() - first.center().y()), first.height())
+        # The "#N" marks are all still there.
+        self.assertEqual(self._band_numbers(window), [f"#{n}" for n in range(1, 13)])
+
+    def test_rows_boxed_by_hand_are_marked_in_the_order_of_the_list(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(6)
+        canvas.roi_changed.emit(QRectF(20, 50, 180, 26))      # the lower row first
+        self._pump(0.05)
+        canvas.roi_changed.emit(QRectF(20, 18, 180, 26))      # then the upper row
+        self._pump(0.05)
+
+        marks = {
+            label.toPlainText(): label.sceneBoundingRect().center().y()
+            for label in canvas._auto_band_labels if label.data(0) == "row"
+        }
+        # Row 1 of the list is the row boxed first, the lower one.
+        self.assertGreater(marks["R1"], marks["R2"])
+
+    def test_marks_of_rows_that_lie_close_together_stay_off_the_other_boxes(self) -> None:
+        window = self._open(self._two_row_blot(), detect=False)
+        canvas = window.canvas
+        window.param_panel.set_lane_count_quietly(3)
+        # Three rows boxed by hand, one right under the other.
+        for top in (18, 40, 62):
+            canvas.roi_changed.emit(QRectF(20, top, 90, 20))
+            self._pump(0.05)
+        rows = canvas.ordered_auto_band_rows()
+        self.assertEqual([len(row) for row in rows], [3, 3, 3])
+        boxes = [rect for row in rows for rect, _lane in row]
+
+        texts = [label.toPlainText() for label in canvas._auto_band_labels]
+        # Every row is named, and every box number is on the image once:
+        # beside its box, or in the mark of a row with no room for numbers.
+        row_marks = canvas.auto_row_label_texts()
+        self.assertEqual([text.split()[0] for text in row_marks], ["R1", "R2", "R3"])
+        named = {text for text in texts if text.startswith("#")}
+        for mark in row_marks:
+            if "#" in mark:
+                first, last = mark.split("#")[1].split("–")
+                named |= {f"#{n}" for n in range(int(first), int(last) + 1)}
+        self.assertEqual(named, {f"#{n}" for n in range(1, 10)})
+        scale = canvas.transform().m11()
+        for label in canvas._auto_band_labels:
+            if label.data(0) == "row":
+                continue
+            size = label.boundingRect()
+            origin = label.pos() + label.transform().map(size.topLeft()) / scale
+            letters = QRectF(
+                origin.x() + 4 / scale, origin.y() + 4 / scale,
+                (size.width() - 8) / scale, (size.height() - 8) / scale,
+            )
+            self.assertFalse(
+                any(box.intersects(letters) for box in boxes), label.toPlainText()
+            )
+
+        # Zoomed far out the marks are large beside the boxes: the row in the
+        # middle, with a row above and one below, then names its boxes in its
+        # row mark instead of laying numbers on its neighbours.
+        while canvas.transform().m11() > 0.6:
+            canvas.zoom_out()
+        middle = next(text for text in canvas.auto_row_label_texts() if text.startswith("R2"))
+        self.assertEqual(middle, "R2 #4–6")
+
+    def test_a_long_file_name_does_not_widen_the_list_and_its_edges_can_be_dragged(self) -> None:
+        from gui import results_panel
+
+        window = self._open(self._two_row_blot(), self._one_row_blot())
+        # The list names the file as the title above the image does.
+        second = window._loaded_slot_indices()[-1]
+        window._image_panels[second].filename_label.setText(
+            "a very long file name of a second blot_Exposure_35.0sec.tif"
+        )
+        window._quant_measure_slot(second)
+        panel = window.results_panel
+        table = panel._rows_table
+        row_column = results_panel._ROW_COLUMN
+
+        self.assertIn("a very long file name", panel.row_label(panel.row_count() - 1))
+        self.assertLessEqual(panel.column_width(row_column), results_panel._ROW_NAME_WIDTH)
+        # The whole name is still in the tooltip.
+        last = table.item(panel.first_line(panel.row_count() - 1), row_column)
+        self.assertIn("a very long file name of a second blot_Exposure_35.0sec", last.toolTip())
+
+        # A width set by dragging stays when the list is rebuilt.
+        header = table.horizontalHeader()
+        self.assertEqual(header.sectionResizeMode(row_column), header.ResizeMode.Interactive)
+        header.resizeSection(row_column, 320)
+        panel.show_session(window._quant_session)
+        self.assertEqual(panel.column_width(row_column), 320)
 
     def test_deleting_a_band_row_removes_its_boxes_and_keeps_the_other_rows(self) -> None:
         window = self._open(self._two_row_blot())
