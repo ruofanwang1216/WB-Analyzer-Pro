@@ -1,0 +1,227 @@
+[
+ {
+  "i": 1,
+  "method": "GET",
+  "url": "https://www.tiaodaibao.com/api/currentUser?skipErrorHandler=true",
+  "req": null,
+  "resp": {
+   "timestamp": 1796523611070,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/currentUser?skipErrorHandler=true"
+  }
+ },
+ {
+  "i": 2,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/subtract-background",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAVwAAAAtCAYAAA...(26054 chars)"
+  },
+  "resp": {
+   "timestamp": 1796523629734,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/subtract-background"
+  }
+ },
+ {
+  "i": 3,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/v2/strip-detections",
+  "req": null,
+  "resp": {
+   "requestId": "8b572a89-a4c8-4831-86d3-b560dfb83a75",
+   "algorithmVersion": "legacy-projection-2.4.0",
+   "image": {
+    "width": 348,
+    "height": 260
+   },
+   "roi": {
+    "coordinateSpace": "original-pixels",
+    "polygon": [
+     {
+      "x": 0.12347988054935399,
+      "y": 195.82125603864733
+     },
+     {
+      "x": 348,
+      "y": 195.82125603864733
+     },
+     {
+      "x": 348,
+      "y": 241.11111111111111
+     },
+     {
+      "x": 0.12347988054935399,
+      "y": 241.11111111111111
+     }
+    ],
+    "width": 348,
+    "height": 45
+   },
+   "expectedCount": 3,
+   "detectedCount": 3,
+   "detections": [
+    {
+     "id": "detection-1",
+     "source": "detected",
+     "confidence": 0.739014,
+     "roiBox": {
+      "x": 7,
+      "y": 4,
+      "width": 84,
+      "height": 13
+     },
+     "originalPolygon": [
+      {
+       "x": 7.120996,
+       "y": 199.847031
+      },
+      {
+       "x": 91.091194,
+       "y": 199.847031
+      },
+      {
+       "x": 91.091194,
+       "y": 212.930756
+      },
+      {
+       "x": 7.120996,
+       "y": 212.930756
+      }
+     ]
+    },
+    {
+     "id": "detection-2",
+     "source": "detected",
+     "confidence": 0.460469,
+     "roiBox": {
+      "x": 100,
+      "y": 7,
+      "width": 84,
+      "height": 13
+     },
+     "originalPolygon": [
+      {
+       "x": 100.087997,
+       "y": 202.866348
+      },
+      {
+       "x": 184.058197,
+       "y": 202.866348
+      },
+      {
+       "x": 184.058197,
+       "y": 215.950089
+      },
+      {
+       "x": 100.087997,
+       "y": 215.950089
+      }
+     ]
+    },
+    {
+     "id": "detection-3",
+     "source": "detected",
+     "confidence": 1,
+     "roiBox": {
+      "x": 226,
+      "y": 6,
+      "width": 84,
+      "height": 13
+     },
+     "originalPolygon": [
+      {
+       "x": 226.043289,
+       "y": 201.859909
+      },
+      {
+       "x": 310.013489,
+       "y": 201.859909
+      },
+      {
+       "x": 310.013489,
+       "y": 214.943649
+      },
+      {
+       "x": 226.043289,
+       "y": 214.943649
+      }
+     ]
+    }
+   ],
+   "warnings": [],
+   "processingMs": 1341.026
+  }
+ },
+ {
+  "i": 4,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/invert-colors",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAVwAAAAtCAYAAA...(26054 chars)"
+  },
+  "resp": {
+   "message": "Image colors inverted successfully",
+   "path": "https://www.tiaodaibao.com/processed/invert-12a7ff8d-6b70-4503-9d02-04f9d69b47c2.png",
+   "relativePath": "/processed/invert-12a7ff8d-6b70-4503-9d02-04f9d69b47c2.png"
+  }
+ },
+ {
+  "i": 5,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/measure-rectangles",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAVwAAAAtCAIAAA...(21530 chars)",
+   "rectangles": [
+    {
+     "x": 7,
+     "y": 4,
+     "width": 85,
+     "height": 14
+    },
+    {
+     "x": 100,
+     "y": 7,
+     "width": 85,
+     "height": 14
+    },
+    {
+     "x": 226,
+     "y": 6,
+     "width": 85,
+     "height": 14
+    }
+   ]
+  },
+  "resp": {
+   "message": "Rectangles measured successfully",
+   "measurements": [
+    {
+     "IntDen": 277737,
+     "Area": 1190,
+     "Mean": 233.392,
+     "Min": 204,
+     "Max": 243
+    },
+    {
+     "IntDen": 279252,
+     "Area": 1190,
+     "Mean": 234.666,
+     "Min": 225,
+     "Max": 244
+    },
+    {
+     "IntDen": 259751,
+     "Area": 1190,
+     "Mean": 218.278,
+     "Min": 0,
+     "Max": 241
+    }
+   ]
+  }
+ }
+]

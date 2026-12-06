@@ -104,7 +104,7 @@ for label, key in TOOLS:
     L.append(f"| {label} | " + " | ".join(cells) + f" | {'–' if np.isnan(m) else f'{m:.1f}'} |")
 
 L += ["", "## Same image three times (S04, unchanged)", ""]
-for key, name in (("wisplab", "WispLab"), ("bandquant", "BandQuant")):
+for key, name in (("wisplab", "WispLab"), ("bandquant", "BandQuant, raw input"), ("bandquant_inv", "BandQuant, inverted input")):
     runs = [tool(T / f"{key}_rep{i}.csv") for i in (1, 2, 3)]
     if not all(runs):
         L.append(f"- {name}: not all three runs available")
@@ -122,20 +122,19 @@ L.append("- WB Analyzer Pro and Fiji: deterministic (the .scn and raw-TIFF batch
 L += ["", "## Real samples (24 raw TIFFs)", "",
       "| Tool | images with ≥1 band | bands measured | note |", "|---|---|---|---|"]
 for label, key in TOOLS:
-    if key == "bandquant_inv":
-        L.append(f"| {label} | – | – | not run: only sample 04 was inverted (ease-of-use) |")
-        continue
     p = T / f"{key}_real.csv"
     rows = list(csv.DictReader(open(p))) if p.exists() else []
     ims = {r["image"] for r in rows if r["value"] not in ("", "nan")}
     note = "boxes = the app's boxes" if key.startswith("fiji") else ""
-    if key == "bandquant":
+    if key.startswith("bandquant"):
         note = "rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes"
+        if key == "bandquant_inv":
+            note += "; input = 65535 − pixel"
     L.append(f"| {label} | {len(ims)} | {len(rows)} | {note} |")
 
 # Fiji vs app on real: agreement of within-row relative values (lane / lane 1)
 app = tool(T / "app_real.csv")
-for key in ("fiji_gel", "fiji_rb"):
+for key in ("fiji_gel", "fiji_rb", "bandquant", "bandquant_inv"):
     f = tool(T / f"{key}_real.csv")
     d = []
     for (im, row, lane), v in app.items():
@@ -147,18 +146,80 @@ for key in ("fiji_gel", "fiji_rb"):
         if np.isfinite(a) and np.isfinite(b) and a > 0:
             d.append(abs(b / a - 1) * 100)
     if d:
-        L.append(f"- {key} vs app, lane/lane-1 ratios on the same boxes: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
+        L.append(f"- {key} vs app, lane/lane-1 ratios{' on the same boxes' if key.startswith('fiji') else ''}: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
 
 # box source for BandQuant: AI Auto Box or hand-drawn
 L += ["", "## BandQuant: where its boxes came from", ""]
 for label, name in (("raw input, synthetic", "bandquant_syn_box_source.csv"), ("inverted input, synthetic", "bandquant_inv_syn_box_source.csv"),
-                    ("raw input, real", "bandquant_real_box_source.csv")):
+                    ("raw input, real", "bandquant_real_box_source.csv"), ("inverted input, real", "bandquant_inv_real_box_source.csv"),
+                    ("raw input, S04 repeats", "bandquant_rep1_box_source.csv"), ("inverted input, S04 repeats", "bandquant_inv_rep1_box_source.csv")):
     p = T / name
     if p.exists():
         c = defaultdict(int)
         for r in csv.DictReader(open(p)):
             c[r["box_source"]] += 1
         L.append(f"- {label}: " + ", ".join(f"{k}: {v} bands" for k, v in sorted(c.items())))
+
+# alignment of BandQuant boxes to the app's band centres
+L += ["", "## BandQuant: box-to-band alignment (lane centres, left to right)", "",
+      "Each BandQuant box centre minus the app's box centre for the same lane, in image pixels (from the runner's log).", ""]
+for label, tag in (("raw input, synthetic", "synthetic"), ("inverted input, synthetic", "inv_synthetic"),
+                   ("raw input, real", "real"), ("inverted input, real", "inv_real")):
+    p = res / "bandquant" / f"{tag}_long.csv"
+    if not p.exists():
+        continue
+    errs, seen, n_rows = [], set(), 0
+    for r in csv.DictReader(open(p)):
+        k = (r["image"], r["row"])
+        if not r["centre_err_px"] or k in seen:
+            continue
+        seen.add(k)
+        v = [float(x) for x in r["centre_err_px"].strip("[]").split(",") if x.strip()]
+        errs += v
+        n_rows += 1
+    if errs:
+        a = np.abs(errs)
+        L.append(f"- {label}: {n_rows} rows, {len(a)} boxes; |offset| median {np.median(a):.1f} px, 95th percentile {np.percentile(a, 95):.1f} px, max {a.max():.1f} px")
+
+# bit depth
+L += ["", "## Bit depth (see bit_depth/README.md)", "",
+      "- Correction: an earlier note said both web tools measure 8-bit values. That holds for BandQuant only.",
+      "- WispLab measures the 16-bit pixels: its exported raw_signal equals the sum of the 16-bit TIFF pixels in its ROI (11 of 11 bands checked).",
+      "- BandQuant draws the 16-bit TIFF on an 8-bit canvas (value ÷ 257, no contrast stretch), inverts it on the server and measures that 8-bit image."]
+
+# what changed vs the first BandQuant run (crop ~10% too narrow)
+old = res / "bandquant" / "first_run_invalid" / "summary_numbers_first_run.md"
+if old.exists():
+    def bq_line(text, section):
+        part = text.split(section, 1)[1] if section in text else ""
+        for line in part.splitlines():
+            if line.startswith("| BandQuant"):
+                return [c.strip() for c in line.strip("|").split("|")][1:]
+        return None
+    now = "\n".join(L)
+    ot = old.read_text(encoding="utf-8")
+    L += ["", "## What changed from the first BandQuant run", "",
+          "The first run cropped each strip about 10% too narrow (BandQuant's crop panel shifts 56 px when dragged), so the "
+          "right-hand lanes fell partly outside the strip. Its tables are replaced; its summary is kept in "
+          "bandquant/first_run_invalid/. Other tools' numbers are unchanged.", "",
+          "| Table | first run (invalid) | now, raw input | now, inverted input |", "|---|---|---|---|"]
+    for sec, title in (("## Accuracy on the 26 synthetic images", "accuracy: band err / norm err median / mean / max / missing"),
+                       ("## Spread across noisy copies", "CV across copies: S01 / S03 / S04 / S08 / mean"),
+                       ("## Real samples", "real: images / bands")):
+        o = bq_line(ot, sec)
+        part = now.split(sec, 1)[1] if sec in now else ""
+        nr = ni = None
+        for line in part.splitlines():
+            if line.startswith("| BandQuant, raw"):
+                nr = [c.strip() for c in line.strip("|").split("|")][1:]
+            if line.startswith("| BandQuant, inverted"):
+                ni = [c.strip() for c in line.strip("|").split("|")][1:]
+            if nr and ni:
+                break
+        cut = 2 if sec.startswith("## Real") else None
+        fmt = lambda x: " / ".join(x[:cut]) if x else "–"
+        L.append(f"| {title} | {fmt(o)} | {fmt(nr)} | {fmt(ni)} |")
+    L.append("- S04 three times: first run identical values in all three; now see 'Same image three times' above.")
 
 # ease of use
 L += ["", "## Ease of use: one blot, each lane's target ÷ loading control", "",

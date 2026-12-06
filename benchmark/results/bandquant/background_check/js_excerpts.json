@@ -1,0 +1,27 @@
+[
+ {
+  "file": "umi.89ba812d.js",
+  "kw": "rollingBall",
+  "ctx": "reference first.\",\"pages.newExpeOriginalData.reference.noTarget\":\"There are no target proteins to assign.\",\"pages.newExpeOriginalData.processModal.section.cropRotate\":\"Crop & Rotate\",\"pages.newExpeOriginalData.processModal.section.enhance\":\"Image Enhancement\",\"pages.newExpeOriginalData.processModal.section.bandDetection\":\"Band Detection & Measurement\",\"pages.newExpeOriginalData.processModal.label.rollingBallRadius\":\"Background Subtraction (Smaller Radius = Stronger Denoising)\",\"pages.newExpeOriginalData.processModal.label.invertColors\":\"Invert Colors\",\"pages.newExpeOriginalData.processModal.button.denoise\":\"Subtract Background\",\"pages.newExpeOriginalData.processModal.button.invert\":\"Invert Colors\",\"pages.newExpeOriginalData.processModal.button.autoDetect\":\"AI Auto Detect\",\"pages.newExpeOriginalData.p"
+ },
+ {
+  "file": "umi.89ba812d.js",
+  "kw": "rollingBall",
+  "ctx": "0\\u8981\\u5206\\u914D\\u5185\\u53C2\\u7684\\u76EE\\u6807\\u86CB\\u767D\\u3002\",\"pages.newExpeOriginalData.processModal.section.cropRotate\":\"\\u88C1\\u526A\\u4E0E\\u65CB\\u8F6C\",\"pages.newExpeOriginalData.processModal.section.enhance\":\"\\u56FE\\u50CF\\u589E\\u5F3A\",\"pages.newExpeOriginalData.processModal.section.bandDetection\":\"\\u6761\\u5E26\\u68C0\\u6D4B\\u4E0E\\u6D4B\\u91CF\",\"pages.newExpeOriginalData.processModal.label.rollingBallRadius\":\"\\u80CC\\u666F\\u53BB\\u566A\\uFF08\\u534A\\u5F84\\u8D8A\\u5C0F\\uFF0C\\u964D\\u566A\\u8D8A\\u5F3A\\uFF09\",\"pages.newExpeOriginalData.processModal.label.invertColors\":\"\\u9ED1\\u767D\\u53CD\\u8F6C\",\"pages.newExpeOriginalData.processModal.button.denoise\":\"\\u6267\\u884C\\u53BB\\u566A\",\"pages.newExpeOriginalData.processModal.button.invert\":\"\\u6267\\u884C\\u53CD\\u8F6C\",\"pages.newExpeOriginalData.processModal.button."
+ },
+ {
+  "file": "448.a20cd56c.async.js",
+  "kw": "subtract-background",
+  "ctx": "\",request(\"/api/straighten-image\",_objectSpread({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),T.apply(this,arguments)}function v(e,t){return n.apply(this,arguments)}function n(){return n=m()(P()().mark(function e(t,a){return P()().wrap(function(l){for(;;)switch(l.prev=l.next){case 0:return l.abrupt(\"return\",(0,x.request)(\"/api/subtract-background\",_()({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),n.apply(this,arguments)}function c(e){return i.apply(this,arguments)}function i(){return i=_asyncToGenerator(_regeneratorRuntime().mark(function e(t){return _regeneratorRuntime().wrap(function(p){for(;;)switch(p.prev=p.next){case 0:return p.abrupt(\"return\",request(\"/api/auto-d"
+ },
+ {
+  "file": "448.a20cd56c.async.js",
+  "kw": "invert-colors",
+  "ctx": "quest(\"/api/convert-to-grayscale\",_objectSpread({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),E.apply(this,arguments)}function k(e,t){return L.apply(this,arguments)}function L(){return L=m()(P()().mark(function e(t,a){return P()().wrap(function(l){for(;;)switch(l.prev=l.next){case 0:return l.abrupt(\"return\",(0,x.request)(\"/api/invert-colors\",_()({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),L.apply(this,arguments)}function Y(e,t){return B.apply(this,arguments)}function B(){return B=m()(P()().mark(function e(t,a){return P()().wrap(function(l){for(;;)switch(l.prev=l.next){case 0:return l.abrupt(\"return\",(0,x.request)(\"/api/measure-rectangles\",_()({method:\"POST\",hea"
+ },
+ {
+  "file": "448.a20cd56c.async.js",
+  "kw": "measure-rectangles",
+  "ctx": "\"return\",(0,x.request)(\"/api/invert-colors\",_()({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),L.apply(this,arguments)}function Y(e,t){return B.apply(this,arguments)}function B(){return B=m()(P()().mark(function e(t,a){return P()().wrap(function(l){for(;;)switch(l.prev=l.next){case 0:return l.abrupt(\"return\",(0,x.request)(\"/api/measure-rectangles\",_()({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},data:t},a||{})));case 1:case\"end\":return l.stop()}},e)})),B.apply(this,arguments)}function R(e,t){return T.apply(this,arguments)}function T(){return T=_asyncToGenerator(_regeneratorRuntime().mark(function e(t,a){return _regeneratorRuntime().wrap(function(l){for(;;)switch(l.prev=l.next){case 0:return l.abrupt(\"return\",request(\"/api/st"
+ }
+]

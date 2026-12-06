@@ -129,7 +129,10 @@ for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "r
 
 # ---------- BandQuant (rows = the app's rows; for synthetic row 1 = Target, row 2 = Loading)
 for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "rep1"),
-                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3"), ("inv_synthetic", "inv_syn")):
+                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3"), ("inv_synthetic", "inv_syn"),
+                  ("inv_real", "inv_real"), ("inv_repeat_S04_run1", "inv_rep1"), ("inv_repeat_S04_run2", "inv_rep2"),
+                  ("inv_repeat_S04_run3", "inv_rep3")):
+    is_real = kind.endswith("real")
     p = res / "bandquant" / f"{tag}_long.csv"
     if not p.exists():
         continue
@@ -137,14 +140,14 @@ for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "r
     out = []
     for r in rows:
         row = int(r["row"])
-        if kind != "real":
+        if not is_real:
             if row > 2:
                 continue
             row = "Target" if row == 1 else "Loading"
         out.append([r["image"], row, int(r["lane"]), r["intden"]])
-    name = "bandquant_inv_syn.csv" if kind == "inv_syn" else f"bandquant_{kind}.csv"
+    name = f"bandquant_{kind}.csv"
     write(name, sorted_by_lane(out))
     # which box each band came from (AI Auto Box or hand-drawn at the app's boxes)
-    how = [[r["image"], ("Target" if int(r["row"]) == 1 else "Loading") if kind != "real" else r["row"],
-            r["lane"], r["method"]] for r in rows if kind == "real" or int(r["row"]) <= 2]
+    how = [[r["image"], ("Target" if int(r["row"]) == 1 else "Loading") if not is_real else r["row"],
+            r["lane"], r["method"]] for r in rows if is_real or int(r["row"]) <= 2]
     write(name.replace(".csv", "_box_source.csv"), how, header=("image", "row", "lane", "box_source"))
