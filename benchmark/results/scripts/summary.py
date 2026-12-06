@@ -160,26 +160,24 @@ for label, name in (("raw input, synthetic", "bandquant_syn_box_source.csv"), ("
             c[r["box_source"]] += 1
         L.append(f"- {label}: " + ", ".join(f"{k}: {v} bands" for k, v in sorted(c.items())))
 
-# alignment of BandQuant boxes to the app's band centres
-L += ["", "## BandQuant: box-to-band alignment (lane centres, left to right)", "",
-      "Each BandQuant box centre minus the app's box centre for the same lane, in image pixels (from the runner's log).", ""]
-for label, tag in (("raw input, synthetic", "synthetic"), ("inverted input, synthetic", "inv_synthetic"),
-                   ("raw input, real", "real"), ("inverted input, real", "inv_real")):
-    p = res / "bandquant" / f"{tag}_long.csv"
+# alignment of BandQuant boxes to the app's boxes (from the screenshot taken right before Extract Data)
+L += ["", "## BandQuant: box-to-band alignment (left to right)", "",
+      "Each BandQuant box (found in the screenshot taken just before Extract Data, mapped to image pixels) is paired, "
+      "left to right, with the app's box for that lane. `ok` = it covers ≥50% of the app's box and its centre is within "
+      "a third of a box width; else `misaligned`. Checked on hand-drawn rows: median |offset| 0.5 px. "
+      "Files: bandquant/box_alignment_*.csv.", "",
+      "| Set | box source | boxes | ok | misaligned | median abs. dx (px) | median covered |", "|---|---|---|---|---|---|---|"]
+for label, name in (("raw input, synthetic", "box_alignment_syn.csv"), ("inverted input, synthetic", "box_alignment_inv_syn.csv"),
+                    ("raw input, real", "box_alignment_real.csv"), ("inverted input, real", "box_alignment_inv_real.csv")):
+    p = res / "bandquant" / name
     if not p.exists():
         continue
-    errs, seen, n_rows = [], set(), 0
-    for r in csv.DictReader(open(p)):
-        k = (r["image"], r["row"])
-        if not r["centre_err_px"] or k in seen:
-            continue
-        seen.add(k)
-        v = [float(x) for x in r["centre_err_px"].strip("[]").split(",") if x.strip()]
-        errs += v
-        n_rows += 1
-    if errs:
-        a = np.abs(errs)
-        L.append(f"- {label}: {n_rows} rows, {len(a)} boxes; |offset| median {np.median(a):.1f} px, 95th percentile {np.percentile(a, 95):.1f} px, max {a.max():.1f} px")
+    rr = [r for r in csv.DictReader(open(p)) if r["dx_px"]]
+    for src in sorted({r["box_source"] for r in rr}):
+        g = [r for r in rr if r["box_source"] == src]
+        okn = sum(r["verdict"] == "ok" for r in g)
+        L.append(f"| {label} | {'AI Auto Box' if src == 'ai' else 'hand-drawn (lane 1 box + equal spacing)'} | {len(g)} | {okn} | {len(g) - okn} | "
+                 f"{np.median([abs(float(r['dx_px'])) for r in g]):.1f} | {np.median([float(r['app_box_covered']) for r in g]):.2f} |")
 
 # bit depth
 L += ["", "## Bit depth (see bit_depth/README.md)", "",
