@@ -837,13 +837,17 @@ class QuantifyMixin:
                 number = int(roi["band"])
                 second.append(bool(flag_of.get((number, counted.get(number, 0)), False)))
                 counted[number] = counted.get(number, 0) + 1
-            lanes_set = state.get("lanes_from") == "set"
-            for note in box_notes.unboxed_bands(
-                pixels, rows, light_on_dark=light_on_dark, noise=noise,
-            ):
-                unboxed.append({
-                    "row": numbers[note["row"] - 1], "side": note["side"], "lanes_set": lanes_set,
-                })
+            # A typed lane count and a region drawn by hand are the user's own
+            # choice of what belongs to the row: what lies beside those boxes
+            # was left out on purpose and is not remarked on.  Only when the
+            # app itself counted the lanes of the whole image may it have
+            # missed one.
+            chosen = state.get("lanes_from") == "set" or not state.get("whole_image", True)
+            if not chosen:
+                for note in box_notes.unboxed_bands(
+                    pixels, rows, light_on_dark=light_on_dark, noise=noise,
+                ):
+                    unboxed.append({"row": numbers[note["row"] - 1], "side": note["side"]})
             return second, unboxed
         except Exception:  # a note must never stop the measurement
             log.exception("Looking beside the boxes failed")

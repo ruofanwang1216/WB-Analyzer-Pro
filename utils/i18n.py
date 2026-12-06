@@ -301,7 +301,6 @@ _ZH_CN: dict[str, str] = {
     "in a gap between the boxes": "框之间的空隙处",
     "{image} row {row} ({side})": "{image} 第 {row} 行（{side}）",
     "Two bands of similar strength lie in or right beside the box in {where}. Check which band the box holds; to choose yourself, drag a box round the band you mean.": "{where} 的框内或紧挨着框有两条强度相近的条带。请确认框住的是哪一条；如需自己选择，请手动围着想要的那条条带拖出一个框。",
-    "Something that looks like a band has no box in {where}. Lanes was set, so it was left out (a ladder or an extra lane?). If it belongs to the row, raise Lanes or drag a box round the whole row.": "{where} 有一处看起来像条带但没有被框住。由于已设定泳道数，它被略过了（是 marker 或多出的一条泳道吗？）。如果它属于这一行，请增加泳道数，或围着整行拖出一个框。",
     "A band may be without a box in {where}. If it belongs to the row, raise Lanes or drag a box round the whole row.": "{where} 可能有一条条带没有被框住。如果它属于这一行，请增加泳道数，或围着整行拖出一个框。",
     "The value depends on where the box sits in {where}: it changes by 20% or more when the box is redrawn a pixel or two away (a faint band or uneven background). Read these lanes with care.": "{where} 的数值与框的位置关系很大：把框挪动一两个像素，数值就会变化 20% 或更多（条带很淡或背景不均匀）。请谨慎解读这些泳道。",
     "Box cuts band": "框截断条带",

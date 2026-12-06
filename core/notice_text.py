@@ -6,7 +6,7 @@ lines beside the results, so a caution seen on screen is not lost on paper.
 """
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from utils.i18n import tr
 
@@ -19,8 +19,26 @@ def _side(side: str, language: str) -> str:
     return tr("right of the boxes", language)
 
 
-def notice_lines(warnings: list[tuple[str, dict[str, Any]]], language: str) -> list[str]:
-    """``QuantSession.warnings()`` as sentences (no numbers in front)."""
+def quoted(name: str) -> str:
+    """A file name as it stands in a plain-text notice: in quotation marks."""
+    return f"\u201c{name}\u201d"
+
+
+def notice_lines(
+    warnings: list[tuple[str, dict[str, Any]]],
+    language: str,
+    name: Callable[[str], str] = quoted,
+) -> list[str]:
+    """``QuantSession.warnings()`` as sentences (no numbers in front).
+
+    ``name`` writes a file name so that it stands out from the sentence:
+    quotation marks in plain text (the export), and the Band rows panel adds
+    italics and an underline.
+    """
+    warnings = [
+        (code, {**details, "image": name(str(details["image"]))} if "image" in details else details)
+        for code, details in warnings
+    ]
 
     def lanes(details: dict[str, Any]) -> str:
         return tr(
@@ -40,12 +58,11 @@ def notice_lines(warnings: list[tuple[str, dict[str, Any]]], language: str) -> l
         protein = details.get("protein")
         return f"{protein} {details['replicate']}" if protein else str(details["replicate"])
 
-    def beside(lanes_set: bool) -> list[str]:
-        return [
-            tr("{image} row {row} ({side})", language,
-               image=d["image"], row=d["row"], side=_side(str(d.get("side")), language))
-            for code, d in warnings if code == "unboxed_band" and bool(d.get("lanes_set")) == lanes_set
-        ]
+    missed = [
+        tr("{image} row {row} ({side})", language,
+           image=d["image"], row=d["row"], side=_side(str(d.get("side")), language))
+        for code, d in warnings if code == "unboxed_band"
+    ]
 
     saturated = [lanes(d) for code, d in warnings if code == "saturated"]
     no_ratio = [lanes(d) for code, d in warnings if code == "no_ratio"]
@@ -57,7 +74,6 @@ def notice_lines(warnings: list[tuple[str, dict[str, Any]]], language: str) -> l
     ]
     empty, cut = bands("no_band"), bands("cut_band")
     double, unsteady = bands("second_band"), bands("wide_range")
-    left_out, missed = beside(True), beside(False)
 
     lines: list[str] = []
     if empty:
@@ -83,13 +99,6 @@ def notice_lines(warnings: list[tuple[str, dict[str, Any]]], language: str) -> l
             "Two bands of similar strength lie in or right beside the box in {where}. "
             "Check which band the box holds; to choose yourself, drag a box round the band you mean.",
             language, where="; ".join(double),
-        ))
-    if left_out:
-        lines.append(tr(
-            "Something that looks like a band has no box in {where}. Lanes was set, so it "
-            "was left out (a ladder or an extra lane?). If it belongs to the row, raise Lanes "
-            "or drag a box round the whole row.",
-            language, where="; ".join(left_out),
         ))
     if missed:
         lines.append(tr(

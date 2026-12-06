@@ -253,7 +253,7 @@ class _ImageEntry:
     name: str
     order: float
     rows: list[list[dict[str, Any]]] = field(default_factory=list)
-    # What was noticed beside the boxes: {"row", "side", "lanes_set"} entries.
+    # What was noticed beside the boxes: {"row", "side"} entries.
     unboxed: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -282,8 +282,8 @@ class QuantSession:
         """Replace the measured band rows of one image (top row first).
 
         ``unboxed`` names the places beside the rows where a band is seen but
-        nothing is boxed (``core.box_notes.unboxed_bands``, with ``lanes_set``
-        added when the lane count was typed).
+        nothing is boxed (``core.box_notes.unboxed_bands``; given only when the app
+        counted the lanes itself).
         """
         entry = self._images.get(image_key)
         if entry is None:
@@ -762,7 +762,7 @@ class QuantSession:
         row, bands): boxes with a second band of similar strength in or right
         beside them; ``"wide_range"`` (image, row, bands): boxes whose net
         volume changes by ``WIDE_RANGE_PERCENT`` or more when redrawn a pixel
-        or two away; ``"unboxed_band"`` (image, row, side, lanes_set):
+        or two away; ``"unboxed_band"`` (image, row, side):
         something that looks like a band beside a row, without a box.
         """
         notes: list[tuple[str, dict[str, Any]]] = []
@@ -816,7 +816,6 @@ class QuantSession:
                         "image": row.image_name,
                         "row": row.row_number,
                         "side": str(note.get("side", "right")),
-                        "lanes_set": bool(note.get("lanes_set")),
                     }))
         proteins = self._proteins_of(rows)
         for target in proteins.values():

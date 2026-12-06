@@ -10,6 +10,8 @@ panel is narrower than its columns.
 """
 from __future__ import annotations
 
+import html
+
 from pathlib import Path
 from typing import Any
 
@@ -226,6 +228,7 @@ class ResultsPanel(QWidget):
         self._warning_label = QLabel()
         self._warning_label.setObjectName("band_rows_warning")
         self._warning_label.setWordWrap(True)
+        self._warning_label.setTextFormat(Qt.TextFormat.RichText)
         self._warning_label.setVisible(False)
         root.addWidget(self._warning_label)
         root.addStretch(0)
@@ -510,10 +513,16 @@ class ResultsPanel(QWidget):
 
     def _show_warnings(self) -> None:
         """The notices under the list: a count to click, and one numbered line each."""
-        lines = notice_lines(self._warnings, self._language)
+        # File names are long and sit in the middle of a sentence: in quotes,
+        # italic and underlined they are seen at a glance.
+        lines = notice_lines(
+            self._warnings, self._language, name=lambda text: f"\x02{text}\x03",
+        )
         self._notice_count = len(lines)
-        self._warning_label.setText("\n".join(
-            f"{number}. {line}" for number, line in enumerate(lines, start=1)
+        self._warning_label.setText("<br>".join(
+            f"{number}. " + html.escape(line, quote=False)
+            .replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
+            for number, line in enumerate(lines, start=1)
         ))
         self._refresh_notice_header()
         self._notice_header.setVisible(bool(lines))

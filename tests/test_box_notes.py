@@ -98,7 +98,7 @@ def test_session_lists_the_new_notices_and_the_sentences_name_the_place() -> Non
         1, "blot.tif",
         [[_measurement(100.0, second_band=False), _measurement(200.0, second_band=True),
           _measurement(300.0, **{"Net low": 180.0, "Net high": 420.0})]],
-        unboxed=[{"row": 1, "side": "right", "lanes_set": True}],
+        unboxed=[{"row": 1, "side": "right"}],
     )
     warnings = session.warnings()
     codes = [code for code, _details in warnings]
@@ -108,7 +108,9 @@ def test_session_lists_the_new_notices_and_the_sentences_name_the_place() -> Non
 
     english = notice_lines(warnings, LANG_EN)
     assert any("Two bands" in line and "#2" in line for line in english)
-    assert any("right of the boxes" in line and "Lanes was set" in line for line in english)
+    assert any("right of the boxes" in line and "may be without a box" in line for line in english)
+    # A file name stands in quotation marks, so it is told from the sentence.
+    assert all("\u201cblot.tif\u201d row 1" in line for line in english)
     assert any("20%" in line and "#3" in line for line in english)
     chinese = notice_lines(warnings, LANG_ZH_CN)
     assert len(chinese) == len(english)

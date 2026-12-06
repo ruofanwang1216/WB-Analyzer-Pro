@@ -1,6 +1,8 @@
 """The notices in the window: the list under Band rows, the chart note, the export, the strips."""
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from core.notice_text import notice_lines
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 from utils.i18n import LANG_EN
@@ -19,17 +21,36 @@ class NoticesFlowTests(FlowCase):
         self.assertTrue(panel._notice_header.isHidden())
         self.assertTrue(panel._warning_label.isHidden())
 
-    def test_lane_left_out_by_a_typed_lane_count_is_named(self) -> None:
+    def test_typed_lane_count_is_taken_at_its_word(self) -> None:
+        # Six lanes on the blot, Lanes set to 5: five boxes with five bands
+        # is what was asked for, and the sixth lane is not remarked on.
         window = self._open(self._one_row_blot(), detect=False)
         self._detect_with_lanes(window, 5)
-        panel = window.results_panel
+        self.assertEqual([len(row.measurements) for row in self._rows(window)], [5])
         codes = [code for code, _ in window._quant_session.warnings()]
-        self.assertIn("unboxed_band", codes)
+        self.assertNotIn("unboxed_band", codes)
+        self.assertTrue(window.results_panel._notice_header.isHidden())
+
+    def test_band_missed_by_the_apps_own_count_is_named_with_its_file(self) -> None:
+        from core import box_notes
+
+        window = self._open(self._one_row_blot())
+        panel = window.results_panel
+        self.assertEqual(panel.notice_lines(), [])
+        # As if the app's own count had missed a lane on the right.
+        with patch.object(
+            box_notes, "unboxed_bands", return_value=[{"row": 1, "side": "right"}],
+        ):
+            window._quant_measure_slot(window._loaded_slot_indices()[0])
+            self._pump(0.05)
         lines = panel.notice_lines()
-        self.assertTrue(any("Lanes was set" in line for line in lines), lines)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("\u201cblot1.tif\u201d row 1 (right of the boxes)", lines[0])
         self.assertFalse(panel._notice_header.isHidden())
-        self.assertIn(f"{len(lines)} notice", panel._notice_header.text())
-        self.assertTrue(panel._warning_label.text().startswith("1. "))
+        self.assertIn("1 notice", panel._notice_header.text())
+        shown = panel._warning_label.text()
+        self.assertTrue(shown.startswith("1. "))
+        self.assertIn("\u201c<i><u>blot1.tif</u></i>\u201d", shown)
 
         # Folding the list hides the lines and keeps the count.
         panel._notice_header.click()
