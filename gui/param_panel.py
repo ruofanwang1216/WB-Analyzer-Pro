@@ -1,7 +1,8 @@
 """Band box settings for the Quantify workspace: lane count and re-detection."""
 from __future__ import annotations
 
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import QEvent, QSize, Signal, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QGroupBox,
     QSpinBox, QAbstractSpinBox, QPushButton,
@@ -32,6 +33,22 @@ _HELP_TEXT = (
     "Drag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\n"
     "Hold Space + drag to pan. Scroll to zoom."
 )
+
+
+def _strip_swatch() -> QIcon:
+    """A background strip in small: teal dashes round a faint teal fill."""
+    pixmap = QPixmap(28, 20)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    colour = QColor(BACKGROUND_STRIP_HEX)
+    fill = QColor(colour)
+    fill.setAlpha(70)
+    pen = QPen(colour, 2.0, Qt.PenStyle.DashLine)
+    painter.setPen(pen)
+    painter.setBrush(fill)
+    painter.drawRect(2, 2, 24, 16)
+    painter.end()
+    return QIcon(pixmap)
 
 
 class ParamPanel(QWidget):
@@ -227,7 +244,6 @@ class ParamPanel(QWidget):
             lambda _checked: self.auto_lane_detect_requested.emit()
         )
         layout.addWidget(self._adjacent_band_check)
-        layout.addStretch(1)
 
         # Display only: the strips are measured whether they are shown or not.
         self._bg_strips_check = QCheckBox("Background strips")
@@ -236,15 +252,32 @@ class ParamPanel(QWidget):
             f"QCheckBox {{ color: {COLOR_TEXT}; font-size: 12px; background: transparent; }}"
         )
         self._bg_strips_check.setChecked(True)
+        # Its icon is a strip as drawn on the image, so the switch names the
+        # colour even when the bar has no room for the legend.
+        self._bg_strips_check.setIcon(_strip_swatch())
+        self._bg_strips_check.setIconSize(QSize(14, 10))
         self._bg_strips_check.toggled.connect(self._on_bg_strips_toggled)
         layout.addWidget(self._bg_strips_check)
+        # The legend sits in a holder that asks for no width of its own, so it
+        # never makes the image side of the window wider: in a narrow bar it
+        # is left out (the switch's tooltip says the same).
+        self._strips_holder = QWidget()
+        self._strips_holder.setStyleSheet("background: transparent;")
+        self._strips_holder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self._strips_holder.setMinimumWidth(0)
+        self._strips_holder.setFixedHeight(26)
+        legend_row = QHBoxLayout(self._strips_holder)
+        legend_row.setContentsMargins(0, 0, 0, 0)
         self._strip_legend = QLabel()
         self._strip_legend.setObjectName("background_strips_legend")
         self._strip_legend.setTextFormat(Qt.TextFormat.RichText)
         self._strip_legend.setStyleSheet(
             f"QLabel {{ color: {COLOR_TEXT}; font-size: 11px; background: transparent; }}"
         )
-        layout.addWidget(self._strip_legend)
+        legend_row.addWidget(self._strip_legend)
+        legend_row.addStretch(1)
+        layout.addWidget(self._strips_holder, 100)
+        self._strips_holder.installEventFilter(self)
 
         self._help_btn = QToolButton()
         self._help_btn.setObjectName("roi_help_btn")
@@ -264,8 +297,21 @@ class ParamPanel(QWidget):
         )
 
     def _on_bg_strips_toggled(self, checked: bool) -> None:
-        self._strip_legend.setVisible(bool(checked))
+        self._fit_strips_controls()
         self.background_strips_toggled.emit(bool(checked))
+
+    def _fit_strips_controls(self) -> None:
+        """Show the legend when the strips are shown and the bar has room for it."""
+        room = self._strips_holder.width()
+        self._strip_legend.setVisible(
+            self._bg_strips_check.isChecked()
+            and room >= self._strip_legend.sizeHint().width()
+        )
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt name
+        if watched is self._strips_holder and event.type() == QEvent.Type.Resize:
+            self._fit_strips_controls()
+        return super().eventFilter(watched, event)
 
     def background_strips_shown(self) -> bool:
         return self._bg_strips_check.isChecked()
@@ -275,8 +321,8 @@ class ParamPanel(QWidget):
         self._language = language
         self._bg_strips_check.setText(tr("Background strips", language))
         self._bg_strips_check.setToolTip(tr(
-            "Show or hide the strips beside each box that its local background is read from. "
-            "Hiding them changes nothing in the numbers.",
+            "Show or hide the teal strips beside each box that its local background is read from "
+            "(the orange box is the band). Hiding them changes nothing in the numbers.",
             language,
         ))
         self._strip_legend.setText(
@@ -284,6 +330,7 @@ class ParamPanel(QWidget):
             f'&nbsp;&nbsp;<span style="color:{BACKGROUND_STRIP_HEX}">\u25a0</span> '
             f'{tr("Local background", language)}'
         )
+        self._fit_strips_controls()
         self._roi_group.setTitle(tr("Band boxes", language))
         self._lanes_label.setText(tr("Lanes", language))
         self._auto_lane_btn.setText(tr("Detect Band", language))

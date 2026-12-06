@@ -63,6 +63,9 @@ class NoticesFlowTests(FlowCase):
         self.assertTrue(check.isChecked())
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         self.assertIn("Local background", legend.text())
+        window.resize(1700, 850)
+        self._pump(0.05)
+        self.assertFalse(legend.isHidden())
         before = [dict(m) for row in self._rows(window) for m in row.measurements]
 
         check.click()
@@ -74,3 +77,26 @@ class NoticesFlowTests(FlowCase):
         check.click()
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         self.assertFalse(legend.isHidden())
+
+    def test_legend_never_widens_the_image_side(self) -> None:
+        from gui.param_panel import ParamPanel
+
+        panel = ParamPanel()
+        self.addCleanup(panel.close)
+        panel.setMinimumWidth(0)       # the window lifts the panel's fixed width
+        panel.setMaximumWidth(16777215)
+        needed = panel.minimumSizeHint().width()
+        legend = panel._strip_legend.sizeHint().width()
+        panel._strips_holder.hide()
+        self.assertEqual(panel.minimumSizeHint().width(), needed)
+        panel._strips_holder.show()
+
+        panel.resize(needed + legend + 60, panel.sizeHint().height())
+        panel.show()
+        self._pump(0.05)
+        self.assertFalse(panel._strip_legend.isHidden())
+
+        panel.resize(needed, panel.sizeHint().height())
+        self._pump(0.05)
+        self.assertTrue(panel._strip_legend.isHidden())
+        self.assertFalse(panel._bg_strips_check.isHidden())

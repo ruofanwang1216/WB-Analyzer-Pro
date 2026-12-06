@@ -246,7 +246,7 @@ _ZH_CN: dict[str, str] = {
     "Band": "条带",
     "Background strips": "背景条",
     "Local background": "局部背景",
-    "Show or hide the strips beside each box that its local background is read from. Hiding them changes nothing in the numbers.": "显示或隐藏每个框旁边用于读取局部背景的条带区域。隐藏它们不会改变任何数值。",
+    "Show or hide the teal strips beside each box that its local background is read from (the orange box is the band). Hiding them changes nothing in the numbers.": "显示或隐藏每个框旁边用于读取局部背景的青色条带区域（橙色框是条带）。隐藏它们不会改变任何数值。",
     "Role": "角色",
     "Ignore": "忽略",
     "{image}: the boxes numbered {bands} on the image": "{image}：图上编号为 {bands} 的条带框",
