@@ -324,6 +324,11 @@ def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
         "DISPLAY SETTINGS",
     ]
     out.extend(display_settings_lines(info) or ["No image."])
+    out += ["", "NOTICES (as listed under Band rows at export)"]
+    notices = list(info.get("notices", []))
+    out.extend(f"{number}. {line}" for number, line in enumerate(notices, start=1))
+    if not notices:
+        out.append("None.")
     out += ["", "BEFORE YOU SUBMIT"]
     out.extend(f"- {note}" for note in before_you_submit(info))
     out += ["", "FILES IN THIS FOLDER"]

@@ -2471,7 +2471,33 @@ class ColumnTableWindow(QMainWindow):
         self._apply_figure_zoom()
         scroll.setWidget(plot)
         root.addWidget(scroll, 1)
+        # Under the chart: how many notices hang on these numbers (see Band rows).
+        notice = QLabel()
+        notice.setObjectName("chartNoticeNote")
+        notice.setWordWrap(True)
+        notice.setStyleSheet("font-size: 12px; color: #B4532A; background: transparent;")
+        root.addWidget(notice)
+        self._chart_notice_label = notice
+        self._show_chart_notice()
         return panel
+
+    def set_notice_count(self, count: int) -> None:
+        """How many notices the Band rows list shows for the measured rows."""
+        self._chart_notice_count = max(0, int(count))
+        self._show_chart_notice()
+
+    def _show_chart_notice(self) -> None:
+        label = getattr(self, "_chart_notice_label", None)
+        if label is None or not isValid(label):
+            return
+        count = getattr(self, "_chart_notice_count", 0)
+        label.setText(
+            tr("1 notice about these numbers: see the list under Band rows.", self._language)
+            if count == 1 else
+            tr("{count} notices about these numbers: see the list under Band rows.",
+               self._language, count=count)
+        )
+        label.setVisible(count > 0)
 
 
     def _refresh_figure_control_dialog(self) -> None:

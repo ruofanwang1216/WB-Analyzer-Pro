@@ -486,6 +486,11 @@ class QuantifyMixin:
             self._set_active_slot(loaded[0])
         return self._active_slot_index
 
+    def _show_background_strips(self, visible: bool) -> None:
+        """Show or hide the background strips on every image (display only)."""
+        for panel in self._image_panels:
+            panel.canvas.set_background_strips_visible(visible)
+
     def _clear_quant_boxes(self) -> None:
         """"Clear boxes": remove every box of the active image."""
         index = self._quant_require_active_slot()
@@ -793,6 +798,57 @@ class QuantifyMixin:
             log.exception("Checking the boxes for bands failed")
             return [True] * len(band_rois)
 
+    def _quant_box_notes(
+        self, slot_index: int, band_rois: list[dict],
+    ) -> tuple[list[bool], list[dict]]:
+        """What the notices say about the boxes of one image, beyond their numbers.
+
+        For each box whether a second band of similar strength lies in or
+        beside it, and the places beside the rows where a band is seen but
+        nothing is boxed.  Neither changes a measurement.
+        """
+        from core import box_notes
+
+        unboxed: list[dict] = []
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None or not band_rois:
+            return [False] * len(band_rois), unboxed
+        state = self._quant_state(slot_index)
+        try:
+            cached = self._quant_noise_cache.get(slot_index)
+            noise = cached[1] if cached is not None and cached[0] is pixels else None
+            by_row: dict[int, list[tuple]] = {}
+            for roi in band_rois:
+                by_row.setdefault(int(roi["band"]), []).append(
+                    (roi["x"], roi["y"], roi["width"], roi["height"])
+                )
+            numbers = sorted(by_row)
+            rows = [by_row[number] for number in numbers]
+            light_on_dark = bool(state["light_on_dark"])
+            flags = box_notes.second_bands(pixels, rows, light_on_dark=light_on_dark, noise=noise)
+            flag_of = {
+                (number, position): flag
+                for number, row_flags in zip(numbers, flags)
+                for position, flag in enumerate(row_flags)
+            }
+            counted: dict[int, int] = {}
+            second: list[bool] = []
+            for roi in band_rois:
+                number = int(roi["band"])
+                second.append(bool(flag_of.get((number, counted.get(number, 0)), False)))
+                counted[number] = counted.get(number, 0) + 1
+            lanes_set = state.get("lanes_from") == "set"
+            for note in box_notes.unboxed_bands(
+                pixels, rows, light_on_dark=light_on_dark, noise=noise,
+            ):
+                unboxed.append({
+                    "row": numbers[note["row"] - 1], "side": note["side"], "lanes_set": lanes_set,
+                })
+            return second, unboxed
+        except Exception:  # a note must never stop the measurement
+            log.exception("Looking beside the boxes failed")
+            return [False] * len(band_rois), []
+
     def _quant_measure_dirty_slots(self) -> None:
         for slot_index in sorted(self._quant_dirty_slots):
             self._quant_measure_slot(slot_index, refresh=False)
@@ -824,12 +880,14 @@ class QuantifyMixin:
                 results = []
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
+            second, unboxed = self._quant_box_notes(slot_index, band_rois)
             by_row: dict[int, list[dict]] = {}
-            for roi, measured, band_seen in zip(band_rois, results, seen):
+            for roi, measured, band_seen, doubled in zip(band_rois, results, seen, second):
                 measured.update(
                     box_x=roi["x"], box_y=roi["y"],
                     box_width=roi["width"], box_height=roi["height"],
                     band_seen=band_seen,
+                    second_band=doubled,
                 )
                 by_row.setdefault(int(roi["band"]), []).append(measured)
             rows = [by_row[key] for key in sorted(by_row)]
@@ -838,6 +896,7 @@ class QuantifyMixin:
             self._image_panels[slot_index].filename_label.text() or Path(path).name,
             rows,
             order=slot_index,
+            unboxed=unboxed if rows else None,
         )
         if refresh:
             self._refresh_quant_results()
@@ -847,6 +906,8 @@ class QuantifyMixin:
         session = self._quant_session
         self.results_panel.show_session(session)
         table = self._embedded_column_table
+        if table is not None:
+            table.set_notice_count(len(self.results_panel.notice_lines()))
         if table is not None and table.auto_fill_enabled():
             targets = session.proteins(ROLE_TARGET)
             shown = table.set_proteins([(protein.id, protein.name) for protein in targets])
@@ -921,8 +982,26 @@ class QuantifyMixin:
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]
+        from utils.i18n import LANG_EN
+        from core.notice_text import notice_lines
+
+        method += [
+            ("Second band", "yes: down the lane, inside the box or within one box height of it, "
+                            "a second band at least 60% as strong as the boxed one, with a dip "
+                            "between the two; the box was measured as it stands"),
+            ("Notices", "What was shown under Band rows when this was exported: boxes without "
+                        "a band, saturation, a band cut by its box, two bands at one box, a "
+                        "band left without a box, a value that changes by 20% or more when "
+                        "the box is redrawn a pixel or two away, lanes without a ratio"),
+        ]
+        notices = notice_lines(session.warnings(), LANG_EN)
         return {
             "Band measurements": pd.DataFrame(session.records()),
+            "Notices": pd.DataFrame(
+                [(number, line) for number, line in enumerate(notices, start=1)]
+                or [("", "No notice: nothing to check was found.")],
+                columns=["No.", "Notice"],
+            ),
             "Method": pd.DataFrame(method, columns=["Item", "Value"]),
         }
 

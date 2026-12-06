@@ -259,6 +259,13 @@ class ImageLoadWorker(QObject):
             self.error.emit(self.request_id, self.path, self.failure_message)
 
 
+# Colours of the legend in the bar above the image: a band box and the
+# strips its local background is read from.
+BAND_BOX_HEX = "#E8A87C"
+BACKGROUND_STRIP_RGB = (46, 184, 178)
+BACKGROUND_STRIP_HEX = "#2EB8B2"
+
+
 class EditableBandRectItem(QGraphicsRectItem):
     _HANDLE_MARGIN = 5.0
     _MIN_SIZE = 4.0
@@ -556,6 +563,7 @@ class ImageCanvas(QGraphicsView):
         self._quant_auto_review = False
         self._same_size_rows = True
         self._auto_bg_strip_items: list[QGraphicsRectItem] = []
+        self._bg_strips_visible = True
         self._auto_quiet_lanes = False
         self._rotation_mode = False
         self._rotation_dragging = False
@@ -1407,16 +1415,25 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(item)
         self._auto_bg_strip_items.clear()
 
+    def set_background_strips_visible(self, visible: bool) -> None:
+        """Show or hide the strips; what is measured stays the same."""
+        self._bg_strips_visible = bool(visible)
+        self._refresh_auto_background_strips()
+
+    def background_strips_visible(self) -> bool:
+        return self._bg_strips_visible
+
     def _refresh_auto_background_strips(self) -> None:
         """Outline the local-background strips of every box during auto review."""
         self._clear_auto_background_strips()
-        if not self._quant_auto_review:
+        if not self._quant_auto_review or not self._bg_strips_visible:
             return
-        pen = QPen(QColor(90, 110, 130, 200), 1.0, Qt.PenStyle.DotLine)
+        pen = QPen(QColor(*BACKGROUND_STRIP_RGB, 235), 1.2, Qt.PenStyle.DashLine)
         pen.setCosmetic(True)
+        fill = QBrush(QColor(*BACKGROUND_STRIP_RGB, 46))
         for _rect, strips in self.auto_band_background_strips():
             for strip in strips:
-                item = self._scene.addRect(strip, pen, QBrush(QColor(90, 110, 130, 28)))
+                item = self._scene.addRect(strip, pen, fill)
                 item.setZValue(10.8)
                 item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                 self._auto_bg_strip_items.append(item)

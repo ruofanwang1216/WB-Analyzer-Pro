@@ -2001,6 +2001,7 @@ class MainWindow(
         self.param_panel.auto_lane_detect_requested.connect(self._run_quant_auto_lane_detect)
         self.param_panel.clear_boxes_requested.connect(self._clear_quant_boxes)
         self.param_panel.undo_requested.connect(self._quant_undo)
+        self.param_panel.background_strips_toggled.connect(self._show_background_strips)
         self.results_panel.roleChanged.connect(self._on_quant_role_changed)
         self.results_panel.nameChanged.connect(self._on_quant_row_name_changed)
         self.results_panel.referenceChanged.connect(self._on_quant_reference_changed)

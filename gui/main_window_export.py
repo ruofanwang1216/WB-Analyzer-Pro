@@ -25,7 +25,8 @@ from core.normalization import ERROR_SD, error_label
 from core import band_clarity, measure, provenance
 from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
 from core.report_text import UNCROPPED_FILE, methods_document
-from utils.i18n import tr
+from utils.i18n import LANG_EN, tr
+from core.notice_text import notice_lines
 from utils.logger import get_logger
 from gui.localization import MessageBox
 
@@ -192,6 +193,7 @@ class ExportMixin:
             "saturated": saturated,
             "no_ratio": no_ratio,
             "cut_bands": cut_bands,
+            "notices": notice_lines(session.warnings(), LANG_EN),
             "images": images,
         }
 
@@ -286,6 +288,7 @@ class ExportMixin:
                 "band_seen_faint_share": band_clarity.FAINT_SHARE,
             },
             "ratios_left_empty": info["no_ratio"],
+            "notices": list(info.get("notices", [])),
             "box_coordinates": "pixels of the image as shown (after rotation or flip)",
             "lane_names": info["lane_names"],
             "baseline": info["baseline"],

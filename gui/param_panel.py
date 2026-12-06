@@ -21,6 +21,7 @@ from config.settings import (
     COLOR_TEXT_HINT,
     COLOR_TEXT_MUTED,
 )
+from gui.image_canvas import BACKGROUND_STRIP_HEX, BAND_BOX_HEX
 from utils.i18n import LANG_EN, tr
 
 
@@ -40,6 +41,7 @@ class ParamPanel(QWidget):
     auto_lane_detect_requested = Signal()   # detect the bands of this image again
     clear_boxes_requested = Signal()        # remove every box from this image
     undo_requested = Signal()               # put the boxes back as they were
+    background_strips_toggled = Signal(bool)  # show or hide the background strips
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -227,6 +229,23 @@ class ParamPanel(QWidget):
         layout.addWidget(self._adjacent_band_check)
         layout.addStretch(1)
 
+        # Display only: the strips are measured whether they are shown or not.
+        self._bg_strips_check = QCheckBox("Background strips")
+        self._bg_strips_check.setObjectName("background_strips_check")
+        self._bg_strips_check.setStyleSheet(
+            f"QCheckBox {{ color: {COLOR_TEXT}; font-size: 12px; background: transparent; }}"
+        )
+        self._bg_strips_check.setChecked(True)
+        self._bg_strips_check.toggled.connect(self._on_bg_strips_toggled)
+        layout.addWidget(self._bg_strips_check)
+        self._strip_legend = QLabel()
+        self._strip_legend.setObjectName("background_strips_legend")
+        self._strip_legend.setTextFormat(Qt.TextFormat.RichText)
+        self._strip_legend.setStyleSheet(
+            f"QLabel {{ color: {COLOR_TEXT}; font-size: 11px; background: transparent; }}"
+        )
+        layout.addWidget(self._strip_legend)
+
         self._help_btn = QToolButton()
         self._help_btn.setObjectName("roi_help_btn")
         self._help_btn.setText("?")
@@ -244,9 +263,27 @@ class ParamPanel(QWidget):
             self._help_btn,
         )
 
+    def _on_bg_strips_toggled(self, checked: bool) -> None:
+        self._strip_legend.setVisible(bool(checked))
+        self.background_strips_toggled.emit(bool(checked))
+
+    def background_strips_shown(self) -> bool:
+        return self._bg_strips_check.isChecked()
+
     def set_language(self, language: str) -> None:
         """Refresh the wording without changing any setting."""
         self._language = language
+        self._bg_strips_check.setText(tr("Background strips", language))
+        self._bg_strips_check.setToolTip(tr(
+            "Show or hide the strips beside each box that its local background is read from. "
+            "Hiding them changes nothing in the numbers.",
+            language,
+        ))
+        self._strip_legend.setText(
+            f'<span style="color:{BAND_BOX_HEX}">\u25a0</span> {tr("Band", language)}'
+            f'&nbsp;&nbsp;<span style="color:{BACKGROUND_STRIP_HEX}">\u25a0</span> '
+            f'{tr("Local background", language)}'
+        )
         self._roi_group.setTitle(tr("Band boxes", language))
         self._lanes_label.setText(tr("Lanes", language))
         self._auto_lane_btn.setText(tr("Detect Band", language))

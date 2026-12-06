@@ -110,6 +110,11 @@ def net_range_percent(measurement: dict[str, Any]) -> float | None:
     return round((float(high) - float(low)) / 2.0 / float(net) * 100.0, 1)
 
 
+# A box whose net volume moves by this much (± percent) when it is redrawn a
+# pixel or two away is named in the notices: its number depends on the box.
+WIDE_RANGE_PERCENT = 20.0
+
+
 @dataclass
 class BandRow:
     """One row of bands on one image, with its place in the experiment."""
@@ -182,6 +187,27 @@ class BandRow:
             if m.get("Cuts band") and m.get("band_seen") is not False
         ]
 
+    @property
+    def double_bands(self) -> list[str]:
+        """The boxes ("#7") with a second band of similar strength in or beside them."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("second_band") and m.get("band_seen") is not False
+        ]
+
+    @property
+    def unsteady_bands(self) -> list[str]:
+        """The boxes ("#7") whose net volume depends much on where the box sits."""
+        out: list[str] = []
+        for index, m in enumerate(self.measurements, start=1):
+            if m.get("band_seen") is False:
+                continue
+            spread = net_range_percent(m)
+            if spread is not None and spread >= WIDE_RANGE_PERCENT:
+                out.append(str(m.get("band") or f"#{index}"))
+        return out
+
     def unusable_lanes(self, metric: str = METRIC_NET) -> list[int]:
         """Lanes of this row that nothing can be divided by.
 
@@ -227,6 +253,8 @@ class _ImageEntry:
     name: str
     order: float
     rows: list[list[dict[str, Any]]] = field(default_factory=list)
+    # What was noticed beside the boxes: {"row", "side", "lanes_set"} entries.
+    unboxed: list[dict[str, Any]] = field(default_factory=list)
 
 
 class QuantSession:
@@ -249,8 +277,14 @@ class QuantSession:
         rows: list[list[dict[str, Any]]],
         *,
         order: float = 0.0,
+        unboxed: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Replace the measured band rows of one image (top row first)."""
+        """Replace the measured band rows of one image (top row first).
+
+        ``unboxed`` names the places beside the rows where a band is seen but
+        nothing is boxed (``core.box_notes.unboxed_bands``, with ``lanes_set``
+        added when the lane count was typed).
+        """
         entry = self._images.get(image_key)
         if entry is None:
             entry = _ImageEntry(image_key, image_name, float(order))
@@ -260,6 +294,7 @@ class QuantSession:
         new_rows = [list(row) for row in rows if row]
         self._keep_roles_through_renumbering(image_key, new_rows)
         entry.rows = new_rows
+        entry.unboxed = [dict(note) for note in (unboxed or []) if new_rows]
         self._drop_stale_keys(image_key, len(entry.rows))
 
     def _keep_roles_through_renumbering(
@@ -723,7 +758,12 @@ class QuantSession:
         ``"cut_band"`` (image, row, bands): boxes whose band reaches past
         their top and bottom; ``"no_ratio"`` (image, row, lanes): lanes of a
         row something is divided by that hold no band or measure zero or
-        less, so no ratio is calculated for them.
+        less, so no ratio is calculated for them; ``"second_band"`` (image,
+        row, bands): boxes with a second band of similar strength in or right
+        beside them; ``"wide_range"`` (image, row, bands): boxes whose net
+        volume changes by ``WIDE_RANGE_PERCENT`` or more when redrawn a pixel
+        or two away; ``"unboxed_band"`` (image, row, side, lanes_set):
+        something that looks like a band beside a row, without a box.
         """
         notes: list[tuple[str, dict[str, Any]]] = []
         rows = self.rows()
@@ -752,6 +792,32 @@ class QuantSession:
                     "row": row.row_number,
                     "bands": ", ".join(cut),
                 }))
+            double = row.double_bands
+            if double:
+                notes.append(("second_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(double),
+                }))
+            unsteady = row.unsteady_bands
+            if unsteady:
+                notes.append(("wide_range", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(unsteady),
+                }))
+        for row in rows:
+            if row.role == ROLE_IGNORE:
+                continue
+            entry = self._images.get(row.image_key)
+            for note in (entry.unboxed if entry else []):
+                if int(note.get("row", 0)) == row.row_number:
+                    notes.append(("unboxed_band", {
+                        "image": row.image_name,
+                        "row": row.row_number,
+                        "side": str(note.get("side", "right")),
+                        "lanes_set": bool(note.get("lanes_set")),
+                    }))
         proteins = self._proteins_of(rows)
         for target in proteins.values():
             if target.role != ROLE_TARGET:
@@ -830,6 +896,9 @@ class QuantSession:
                     ),
                     "Box cuts band": "" if m.get("Cuts band") is None else (
                         "yes" if m.get("Cuts band") else "no"
+                    ),
+                    "Second band": "" if m.get("second_band") is None else (
+                        "yes" if m.get("second_band") else "no"
                     ),
                 })
         return out

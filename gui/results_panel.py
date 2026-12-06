@@ -35,6 +35,7 @@ from core.quant_session import (
 from gui import theming
 from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
+from core.notice_text import notice_lines
 
 _ROLE_LABELS = (
     (ROLE_TARGET, "Target"),
@@ -210,6 +211,18 @@ class ResultsPanel(QWidget):
         self._rows_table.setVisible(False)
         root.addWidget(self._rows_table, 1)
 
+        # The notices: a count that folds the numbered lines below it.
+        self._notice_count = 0
+        self._notice_header = QToolButton()
+        self._notice_header.setObjectName("band_rows_notice_header")
+        self._notice_header.setCheckable(True)
+        self._notice_header.setChecked(True)
+        self._notice_header.setAutoRaise(True)
+        self._notice_header.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._notice_header.setVisible(False)
+        self._notice_header.toggled.connect(self._on_notices_toggled)
+        root.addWidget(self._notice_header)
+
         self._warning_label = QLabel()
         self._warning_label.setObjectName("band_rows_warning")
         self._warning_label.setWordWrap(True)
@@ -221,8 +234,11 @@ class ResultsPanel(QWidget):
         self.set_language(self._language)
 
     def _refresh_warning_style(self) -> None:
-        self._warning_label.setStyleSheet(
-            f"color: {theming.color(_WARNING_COLOR).name()}; font-size: 12px; padding: 2px;"
+        colour = theming.color(_WARNING_COLOR).name()
+        self._warning_label.setStyleSheet(f"color: {colour}; font-size: 12px; padding: 2px;")
+        self._notice_header.setStyleSheet(
+            f"QToolButton {{ color: {colour}; font-size: 12px; font-weight: 600; "
+            "border: none; padding: 2px; text-align: left; }"
         )
 
     def _on_theme_changed(self) -> None:
@@ -493,88 +509,35 @@ class ResultsPanel(QWidget):
         return item
 
     def _show_warnings(self) -> None:
-        """One short caution line per kind of problem, under the list."""
-        saturated = [
-            tr(
-                "{image} row {row} (lanes {lanes})"
-                if any(mark in details["lanes"] for mark in "–,")
-                else "{image} row {row} (lane {lanes})",
-                self._language, **details,
-            )
-            for code, details in self._warnings if code == "saturated"
-        ]
-        def replicate(details: dict[str, Any]) -> str:
-            protein = details.get("protein")
-            return f"{protein} {details['replicate']}" if protein else str(details["replicate"])
+        """The notices under the list: a count to click, and one numbered line each."""
+        lines = notice_lines(self._warnings, self._language)
+        self._notice_count = len(lines)
+        self._warning_label.setText("\n".join(
+            f"{number}. {line}" for number, line in enumerate(lines, start=1)
+        ))
+        self._refresh_notice_header()
+        self._notice_header.setVisible(bool(lines))
+        self._warning_label.setVisible(bool(lines) and self._notice_header.isChecked())
 
-        mismatched = [replicate(d) for code, d in self._warnings if code == "lane_mismatch"]
-        apart = [replicate(d) for code, d in self._warnings if code == "separate_images"]
-        alone = [
-            tr("{image} row {row}", self._language, image=d["image"], row=d["row"])
-            for code, d in self._warnings if code == "no_partner"
-        ]
-        empty = [
-            tr("{image} row {row} ({bands})", self._language, **d)
-            for code, d in self._warnings if code == "no_band"
-        ]
-        cut = [
-            tr("{image} row {row} ({bands})", self._language, **d)
-            for code, d in self._warnings if code == "cut_band"
-        ]
-        no_ratio = [
-            tr(
-                "{image} row {row} (lanes {lanes})"
-                if any(mark in d["lanes"] for mark in "–,")
-                else "{image} row {row} (lane {lanes})",
-                self._language, **d,
-            )
-            for code, d in self._warnings if code == "no_ratio"
-        ]
-        lines: list[str] = []
-        if empty:
-            lines.append(tr(
-                "No band is seen in {where}. If a lane is empty that is as it should be; "
-                "otherwise move the box onto its band, or delete the row.",
-                self._language, where="; ".join(empty),
-            ))
-        if saturated:
-            lines.append(tr(
-                "Saturated pixels in {where}. A saturated band is underestimated: "
-                "use a shorter exposure for quantification.",
-                self._language, where="; ".join(saturated),
-            ))
-        if cut:
-            lines.append(tr(
-                "The band reaches past its box in {where}. Part of the band is then "
-                "subtracted as background: make the box taller.",
-                self._language, where="; ".join(cut),
-            ))
-        if no_ratio:
-            lines.append(tr(
-                "No ratio is calculated for {where}: there is no band to divide by.",
-                self._language, where="; ".join(no_ratio),
-            ))
-        if mismatched:
-            lines.append(tr(
-                "Replicate {replicates}: the target row and its loading control have "
-                "different numbers of lanes.",
-                self._language, replicates=", ".join(mismatched),
-            ))
-        if alone:
-            lines.append(tr(
-                "{where}: nothing to divide this target by. If it is another protein, "
-                "type the protein names; a target without a loading control can be set "
-                "to Divide by: Nothing.",
-                self._language, where="; ".join(alone),
-            ))
-        if apart:
-            lines.append(tr(
-                "Replicate {replicates}: the target and what it is divided by are on "
-                "different images. A loading control should come from the same membrane.",
-                self._language, replicates=", ".join(apart),
-            ))
-        self._warning_label.setText("\n".join(lines))
-        self._warning_label.setVisible(bool(lines))
+    def _refresh_notice_header(self) -> None:
+        count = getattr(self, "_notice_count", 0)
+        text = tr("1 notice", self._language) if count == 1 else tr(
+            "{count} notices", self._language, count=count,
+        )
+        arrow = "▾" if self._notice_header.isChecked() else "▸"
+        self._notice_header.setText(f"{arrow} {text}")
+        self._notice_header.setToolTip(tr(
+            "What to check before trusting the numbers. Click to fold or unfold. "
+            "The same lines go into the export.", self._language,
+        ))
+
+    def _on_notices_toggled(self, shown: bool) -> None:
+        self._refresh_notice_header()
+        self._warning_label.setVisible(shown and getattr(self, "_notice_count", 0) > 0)
+
+    def notice_lines(self) -> list[str]:
+        """The notices as shown, without their numbers."""
+        return notice_lines(self._warnings, self._language)
 
     def _delete_button(self, index: int) -> QToolButton | None:
         """The cross of the band row at ``index`` in the list."""
