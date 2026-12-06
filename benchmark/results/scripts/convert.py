@@ -109,7 +109,7 @@ for kind, batch in (("syn", work / "app_syn" / "batch_bands.csv"), ("real", work
 
 # ---------- WispLab
 for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "rep1"),
-                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3")):
+                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3"), ("inv_synthetic", "inv_syn")):
     p = res / "wisplab" / f"{tag}_long.csv"
     if not p.exists():
         continue
@@ -129,7 +129,7 @@ for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "r
 
 # ---------- BandQuant (rows = the app's rows; for synthetic row 1 = Target, row 2 = Loading)
 for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "rep1"),
-                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3")):
+                  ("repeat_S04_run2", "rep2"), ("repeat_S04_run3", "rep3"), ("inv_synthetic", "inv_syn")):
     p = res / "bandquant" / f"{tag}_long.csv"
     if not p.exists():
         continue
@@ -142,4 +142,9 @@ for tag, kind in (("synthetic", "syn"), ("real", "real"), ("repeat_S04_run1", "r
                 continue
             row = "Target" if row == 1 else "Loading"
         out.append([r["image"], row, int(r["lane"]), r["intden"]])
-    write(f"bandquant_{kind}.csv", sorted_by_lane(out))
+    name = "bandquant_inv_syn.csv" if kind == "inv_syn" else f"bandquant_{kind}.csv"
+    write(name, sorted_by_lane(out))
+    # which box each band came from (AI Auto Box or hand-drawn at the app's boxes)
+    how = [[r["image"], ("Target" if int(r["row"]) == 1 else "Loading") if kind != "real" else r["row"],
+            r["lane"], r["method"]] for r in rows if kind == "real" or int(r["row"]) <= 2]
+    write(name.replace(".csv", "_box_source.csv"), how, header=("image", "row", "lane", "box_source"))

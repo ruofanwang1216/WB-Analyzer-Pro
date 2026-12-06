@@ -21,7 +21,8 @@ truth26 = {k: v for k, v in truth_all.items() if k[0] in run_imgs}
 
 TOOLS = [("WB Analyzer Pro (net volume)", "app"), ("Fiji Gel-Analyzer style (straight baseline)", "fiji_gel"),
          ("Fiji rolling ball 50 + RawIntDen", "fiji_rb"), ("Fiji RawIntDen, no background", "fiji_raw"),
-         ("WispLab (auto, dark background)", "wisplab"), ("BandQuant (Guest Mode)", "bandquant")]
+         ("WispLab (auto, dark background)", "wisplab"), ("BandQuant, raw input (Guest Mode)", "bandquant"),
+         ("BandQuant, inverted input (Guest Mode)", "bandquant_inv")]
 
 
 def tool(path):
@@ -121,6 +122,9 @@ L.append("- WB Analyzer Pro and Fiji: deterministic (the .scn and raw-TIFF batch
 L += ["", "## Real samples (24 raw TIFFs)", "",
       "| Tool | images with ≥1 band | bands measured | note |", "|---|---|---|---|"]
 for label, key in TOOLS:
+    if key == "bandquant_inv":
+        L.append(f"| {label} | – | – | not run: only sample 04 was inverted (ease-of-use) |")
+        continue
     p = T / f"{key}_real.csv"
     rows = list(csv.DictReader(open(p))) if p.exists() else []
     ims = {r["image"] for r in rows if r["value"] not in ("", "nan")}
@@ -144,6 +148,31 @@ for key in ("fiji_gel", "fiji_rb"):
             d.append(abs(b / a - 1) * 100)
     if d:
         L.append(f"- {key} vs app, lane/lane-1 ratios on the same boxes: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
+
+# box source for BandQuant: AI Auto Box or hand-drawn
+L += ["", "## BandQuant: where its boxes came from", ""]
+for label, name in (("raw input, synthetic", "bandquant_syn_box_source.csv"), ("inverted input, synthetic", "bandquant_inv_syn_box_source.csv"),
+                    ("raw input, real", "bandquant_real_box_source.csv")):
+    p = T / name
+    if p.exists():
+        c = defaultdict(int)
+        for r in csv.DictReader(open(p)):
+            c[r["box_source"]] += 1
+        L.append(f"- {label}: " + ", ".join(f"{k}: {v} bands" for k, v in sorted(c.items())))
+
+# ease of use
+L += ["", "## Ease of use: one blot, each lane's target ÷ loading control", "",
+      "| Tool | Image | User actions | Tool time (s) | Task done in the tool |", "|---|---|---|---|---|"]
+E = res / "ease"
+for tool_name, stem in (("WB Analyzer Pro", "app"), ("WispLab", "wisplab"), ("BandQuant", "bandquant")):
+    for img, suffix in (("S04 (synthetic)", "S04"), ("S04 inverted", "S04_inv"), ("sample 04", "sample04"), ("sample 04 inverted", "sample04_inv")):
+        p = E / f"{stem}_{suffix}.md"
+        if not p.exists():
+            continue
+        txt = p.read_text(encoding="utf-8")
+        m = re.search(r"User actions counted: \*\*(\d+)\*\*.*?processing/waiting time: \*\*([\d.]+) s", txt)
+        doneflag = "no" if "Task completed in the tool: **no**" in txt else "yes"
+        L.append(f"| {tool_name} | {img} | {m.group(1)} | {m.group(2)} | {doneflag} |")
 
 (res / "summary_numbers.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 print("\n".join(L))
