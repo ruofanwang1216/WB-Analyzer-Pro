@@ -646,6 +646,118 @@ def _place_boxes(
     return placed
 
 
+# Bands that almost touch leave no place where every box holds its band from
+# foot to foot.  The boxes then hold each band down to the lowest of these
+# shares of its height at which the bands stand apart and a place exists.
+_HELD_LEVELS = (_BAND_FOOT, 0.2, 0.3, 0.4, 0.5)
+
+
+def _span_at_level(
+    line: np.ndarray, reach: tuple[int, int], core: tuple[float, float], floor_v: float,
+) -> tuple[float, float, bool, bool]:
+    """The part of a band where ``line`` stays above ``floor_v``, inside ``reach``.
+
+    Followed outwards from ``core``, the band at half its height, so a rise
+    beyond a dip that goes below ``floor_v`` is not counted.  Returns the
+    left edge, the right edge, and for each of them whether the band really
+    ends there: False when the line is still above ``floor_v`` where ``reach``
+    ends, as it is where two bands run into each other.
+    """
+    lo, hi = int(reach[0]), int(reach[1]) - 1
+    left = int(np.clip(core[0], lo, hi))
+    right = int(np.clip(core[1] - 1, lo, hi))
+    while left > lo and line[left - 1] > floor_v:
+        left -= 1
+    while right < hi and line[right + 1] > floor_v:
+        right += 1
+    ends_left = left == 0 or bool(line[left - 1] <= floor_v)
+    ends_right = right == len(line) - 1 or bool(line[right + 1] <= floor_v)
+    return float(left), float(right + 1), ends_left, ends_right
+
+
+def _place_boxes_on_touching_bands(
+    wanted: list[float],
+    line: np.ndarray,
+    spans: list[tuple[float, float] | None],
+    cores: list[tuple[float, float] | None],
+    peaks: list[int | None],
+    width: float,
+    limits: list[tuple[float, float]],
+) -> tuple[list[float], float] | None:
+    """Left edges and width of the boxes when no place holds every band foot to foot.
+
+    Equally wide boxes that may not overlap cannot follow bands of unequal
+    length that almost touch.  Sharing the misfit out evenly (``spread_apart``,
+    which gives ``wanted``) can leave the end of one band outside its box
+    while its neighbour has room to spare.  Here the border between two
+    neighbouring bands is the lowest point of the line between their peaks,
+    and every box holds its band down to the same share of its height: the
+    lowest share at which neighbouring bands stand apart and a place exists
+    (``_HELD_LEVELS``).  What stays outside is then the faintest part of the
+    bands.  The boxes get no wider than the room between the bands on either
+    side of them, and boxes that already hold their bands stay where they are.
+    ``limits`` are tried in turn for each share (the drawn region first, then
+    the whole image).
+
+    None when there is no such share: two bands that run into each other
+    without a dip between them have no end to hold.
+    """
+    count = len(spans)
+    reach: list[list[int] | None] = [
+        None if span is None or core is None or peak is None else [int(span[0]), int(span[1])]
+        for span, core, peak in zip(spans, cores, peaks)
+    ]
+    for index in range(count - 1):
+        a, b = peaks[index], peaks[index + 1]
+        if reach[index] is None or reach[index + 1] is None or a is None or b is None or b - a < 2:
+            continue
+        between = line[a:b + 1]
+        lowest_at = np.flatnonzero(between <= float(between.min()) + 1e-12)
+        border = int(np.clip(a + int(lowest_at[len(lowest_at) // 2]), a + 1, b))
+        reach[index][1] = border
+        reach[index + 1][0] = border
+    for level in _HELD_LEVELS:
+        held: list[tuple[float, float] | None] = []
+        ends: list[tuple[bool, bool]] = []
+        for bounds, core, peak in zip(reach, cores, peaks):
+            if bounds is None:
+                held.append(None)
+                ends.append((True, True))
+                continue
+            left, right, ends_left, ends_right = _span_at_level(
+                line, (bounds[0], bounds[1]), core, level * float(line[peak])
+            )
+            held.append((left, right))
+            ends.append((ends_left, ends_right))
+        apart = all(
+            held[index] is None or held[index + 1] is None
+            or (ends[index][1] and ends[index + 1][0])
+            for index in range(count - 1)
+        )
+        if not apart:
+            continue
+        seen = [(index, span) for index, span in enumerate(held) if span is not None]
+        widest = max(b - a for _index, (a, b) in seen)
+        room = min(
+            (
+                (later[0] - earlier[1]) / (j - i - 1)
+                for position, (i, earlier) in enumerate(seen)
+                for j, later in seen[position + 1:]
+                if j - i > 1
+            ),
+            default=width,
+        )
+        fitting = float(min(width, np.floor(room)))
+        if fitting < widest:
+            continue   # at this share the longest band is longer than the room
+        centred = [left + (width - fitting) / 2.0 for left in wanted]
+        for first, limit in limits:
+            placed = _place_boxes(centred, held, fitting, 0.0, first, limit)
+            if placed is not None:
+                return placed, fitting
+    return None
+
+
 # What a clear rise means while a band is followed down to its foot.
 _RISE_STOPS = "stops"        # the neighbour's shoulder: the band ends before it
 _RISE_MAY_PASS = "may pass"  # this band's other end, if the line reaches the foot again after it
@@ -730,14 +842,17 @@ def detect_lanes_in_roi(
 ) -> dict[str, Any]:
     """Detect ``lane_count`` lanes and their band boxes inside ``roi``.
 
-    ``drawn_by_hand`` is for a region the user drew round one row.  Three
+    ``drawn_by_hand`` is for a region the user drew round one row.  Four
     things then differ: when the region holds nothing that stands out pixel by
     pixel, a row that still stands out once every line of the region is
     averaged is boxed (see ``_faint_row_signal``, and ``noise_from_steps`` of
     ``_signal_and_grain`` for a region drawn closely round strong bands); a
     band that is uneven along its length keeps both ends (``whole_bands``, see
-    ``_band_end``); and, when the region holds one row, where several places
-    of a box hold its whole band the one with the band in the middle is taken.
+    ``_band_end``); when the region holds one row, where several places of a
+    box hold its whole band the one with the band in the middle is taken; and
+    where bands of unequal length almost touch, so that no place holds them
+    all from foot to foot, the edges between the boxes go to the dips between
+    the bands (see ``_place_boxes_on_touching_bands``).
     Give ``light_on_dark`` of the whole image with it: a small region does not
     tell it reliably.
 
@@ -1000,14 +1115,26 @@ def detect_lanes_in_roi(
         # They stay inside the drawn region if they can; a band that ends
         # right at its edge may need its box to reach a little past it.
         image_first, image_limit = float(-x1), float(img_w - x1)
-        box_lefts = (
+        fitting = (
             _place_boxes(box_lefts, spans, row_box_w, foot_pad, 0.0, float(w))
             or _place_boxes(box_lefts, spans, row_box_w, foot_pad, image_first, image_limit)
-            or spread_apart(
+        )
+        if fitting is None:
+            # No place holds every band from foot to foot: the misfit is shared
+            # out among the boxes ...
+            fitting = spread_apart(
                 box_lefts, [row_box_w] * len(box_lefts),
                 [0.05 if span is None else 1.0 for span in spans], image_first, image_limit,
             )
-        )
+            if drawn_by_hand:
+                # ... and then no box leaves more of its band outside than it must.
+                held = _place_boxes_on_touching_bands(
+                    fitting, row_line, spans, cores, peaks, row_box_w,
+                    [(0.0, float(w)), (image_first, image_limit)],
+                )
+                if held is not None:
+                    fitting, row_box_w = held
+        box_lefts = fitting
         for lane_pos, (lane, box_left) in enumerate(zip(lanes, box_lefts)):
             cx1 = int(max(0, round(box_left)))
             cx2 = int(min(w, round(box_left + row_box_w)))

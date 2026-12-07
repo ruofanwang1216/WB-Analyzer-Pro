@@ -57,6 +57,41 @@ def _rects(result: dict) -> list[tuple[float, float, float, float]]:
     return sorted(band["band_rect"] for lane in result["lanes"] for band in lane["bands"])
 
 
+# Three bands of unequal length with 4 and 3 px of membrane between them.
+CLOSE_BANDS = ((40, 69), (73, 99), (102, 135))   # first column, one past the last
+CLOSE_ROW = 45
+# Regions as one would draw them round that row, more or less closely.
+CLOSE_REGIONS = (
+    (34.0, 36.0, 107.0, 20.0), (31.0, 34.0, 109.0, 21.0), (36.0, 36.0, 109.0, 20.0),
+    (34.0, 34.0, 103.0, 23.0), (33.0, 36.0, 106.0, 20.0), (30.0, 38.0, 113.0, 19.0),
+)
+
+
+def _close_bands(seed: int = 0) -> np.ndarray:
+    """Three strong bands that almost touch, the last one the longest.
+
+    The first is strongest at its left end, the last one faint on the left
+    and strongest at its right end.  The blur of the image fills the narrow
+    strips of membrane between them, so the line along the row only dips
+    there (to about a fifth of the bands' height) and never reaches the
+    membrane.
+    """
+    h, w = 90, 180
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    image = np.zeros((h, w))
+    for index, (left, right) in enumerate(CLOSE_BANDS):
+        inside = (xx >= left) & (xx < right)
+        level = inside.astype(np.float64)
+        if index == 0:
+            level = np.where(inside & (xx >= left + 8), 0.65, level)
+        if index == 2:
+            level = np.where(inside & (xx < right - 8), 0.6, level)
+        image += 12000.0 * level * np.exp(-0.5 * ((yy - CLOSE_ROW) / 2.4) ** 2)
+    image = 8000.0 + gaussian_filter(image, 1.3)
+    image += np.random.default_rng(seed).normal(0.0, 500.0, size=(h, w))
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
 class FaintRowTests(unittest.TestCase):
     REGION = (24.0, 33.0, 104.0, 14.0)    # round the faint row
 
@@ -166,6 +201,87 @@ class BandEndsTests(unittest.TestCase):
         )
 
 
+class TouchingBandsTests(unittest.TestCase):
+    """Bands of unequal length that almost touch: no place holds them all foot to foot."""
+
+    @staticmethod
+    def _boxes(image: np.ndarray, region: tuple[float, float, float, float]) -> list[tuple]:
+        return _rects(detect_lanes_in_roi(image, region, 3, light_on_dark=True, drawn_by_hand=True))
+
+    def test_every_band_is_inside_its_own_box(self) -> None:
+        for seed in range(4):
+            image = _close_bands(seed)
+            for region in CLOSE_REGIONS:
+                rects = self._boxes(image, region)
+                self.assertEqual(len(rects), 3, (seed, region))
+                for (x, _y, width, _height), (left, right) in zip(rects, CLOSE_BANDS):
+                    # The edge between two boxes lies on the strip of membrane
+                    # between their bands, not on the end of one of them.
+                    self.assertLessEqual(x, left + 1.5, (seed, region, rects))
+                    self.assertGreaterEqual(x + width, right - 1.5, (seed, region, rects))
+
+    def test_the_boxes_stay_equally_wide_and_beside_each_other(self) -> None:
+        for seed in range(4):
+            rects = self._boxes(_close_bands(seed), CLOSE_REGIONS[0])
+            self.assertEqual(len({rect[2] for rect in rects}), 1, rects)
+            for first, second in zip(rects, rects[1:]):
+                self.assertLessEqual(first[0] + first[2], second[0] + 1e-6, (seed, rects))
+
+    def test_sharing_the_misfit_out_evenly_left_the_last_band_cut(self) -> None:
+        # What the step is for: without it the long last band loses its left end.
+        image = _close_bands(0)
+        with patch.object(lane_auto_detect, "_place_boxes_on_touching_bands", return_value=None):
+            without = self._boxes(image, CLOSE_REGIONS[0])
+        self.assertGreater(without[2][0], CLOSE_BANDS[2][0] + 1.5, without)
+        self.assertLessEqual(self._boxes(image, CLOSE_REGIONS[0])[2][0], CLOSE_BANDS[2][0] + 1.5)
+
+    def test_boxes_that_hold_their_bands_already_are_not_moved(self) -> None:
+        # Bands with room between them never come to this step.
+        image = _long_exposure(0)
+        with patch.object(
+            lane_auto_detect, "_place_boxes_on_touching_bands", side_effect=AssertionError("not needed"),
+        ):
+            rects = _rects(detect_lanes_in_roi(
+                image, (24.0, 47.0, 104.0, 14.0), 3, light_on_dark=True, drawn_by_hand=True,
+            ))
+        self.assertEqual(len(rects), 3)
+
+    def test_bands_that_run_into_each_other_have_no_end_to_hold(self) -> None:
+        # Two bands with no dip between them: the line never comes down, so
+        # there is nothing to tell where one ends, and nothing is changed.
+        line = np.concatenate([np.zeros(4), np.full(12, 100.0), np.full(12, 60.0), np.zeros(4)])
+        placed = lane_auto_detect._place_boxes_on_touching_bands(
+            [3.0, 15.0], line, [(4.0, 16.0), (16.0, 28.0)], [(4.0, 16.0), (16.0, 28.0)], [8, 20], 11.0,
+            [(0.0, 32.0)],
+        )
+        self.assertIsNone(placed)
+
+    def test_the_boxes_get_no_wider_than_the_room_between_the_bands(self) -> None:
+        # Bands of 10, 6 and 10 px with 2 px between them, and boxes of 11 px
+        # asked for: the box in the middle has only 10 px between its neighbours' bands.
+        line = np.zeros(40)
+        for left, right in ((4, 14), (16, 22), (24, 34)):
+            line[left:right] = 100.0
+        spans = [(4.0, 14.0), (16.0, 22.0), (24.0, 34.0)]
+        placed = lane_auto_detect._place_boxes_on_touching_bands(
+            [2.5, 13.5, 24.5], line, spans, spans, [9, 19, 29], 11.0, [(0.0, 40.0)],
+        )
+        self.assertIsNotNone(placed)
+        lefts, width = placed
+        self.assertEqual(width, 10.0)
+        for left, (first, last) in zip(lefts, spans):
+            self.assertLessEqual(left, first)
+            self.assertGreaterEqual(left + width, last)
+
+    def test_whole_image_detection_does_not_use_it(self) -> None:
+        image = _close_bands(0)
+        with patch.object(
+            lane_auto_detect, "_place_boxes_on_touching_bands", side_effect=AssertionError("drawn regions only"),
+        ):
+            result = detect_lanes_in_roi(image, CLOSE_REGIONS[0], 3, light_on_dark=True, whole_bands=True)
+        self.assertEqual(len(_rects(result)), 3)
+
+
 class BandInTheMiddleTests(unittest.TestCase):
     def test_each_box_has_its_band_in_the_middle(self) -> None:
         # Drawn with much more room below the row than above it.
@@ -238,6 +354,31 @@ class HandDrawnFlowTests(FlowCase):
             self.assertGreaterEqual(rect.right(), left + LENGTH - 2)
             self.assertLess(rect.height(), 14)
         self.assertIn("3 lane(s)", window._status_bar.currentMessage())
+
+    def test_figure_layout_boxes_a_drawn_region_the_way_quantify_does(self) -> None:
+        # A strip of the figure is cut round the same boxes as the ones measured.
+        image = _close_bands(1)
+        window = self._open(image, detect=False, tiff_compression="tiff_lzw")
+        region = CLOSE_REGIONS[0]
+
+        found = window._layout_auto_fit_detections(QRectF(*region), 3)
+
+        self.assertIsNotNone(found)
+        detections, _metadata = found
+        got = sorted(
+            (band["band_rect"].x(), band["band_rect"].y(), band["band_rect"].width(), band["band_rect"].height())
+            for lane in detections for band in lane["bands"]
+        )
+        want = _rects(detect_lanes_in_roi(
+            image, region, 3, light_on_dark=image_light_on_dark(image), drawn_by_hand=True,
+        ))
+        self.assertEqual(len(got), 3)
+        for a, b in zip(got, want):
+            for value, expected in zip(a, b):
+                self.assertAlmostEqual(value, expected, places=6)
+        for (x, _y, width, _height), (left, right) in zip(got, CLOSE_BANDS):
+            self.assertLessEqual(x, left + 1.5, got)
+            self.assertGreaterEqual(x + width, right - 1.5, got)
 
     def test_the_polarity_of_the_whole_image_goes_with_every_drawn_region(self) -> None:
         window = self._open(_long_exposure(2), detect=False, tiff_compression="tiff_lzw")

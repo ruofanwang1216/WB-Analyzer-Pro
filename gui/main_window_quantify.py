@@ -1092,9 +1092,12 @@ class QuantifyMixin:
     ) -> tuple[list[dict], dict] | None:
         """Bands inside a drawn region for Figure Layout Auto-Fit, or None.
 
-        Uses the same detector as Quantify, so figure crops get the same lane
-        and band placement as the measured boxes.
+        Called the way Quantify calls it for a row boxed by hand (band and
+        membrane told apart from the whole image, the rules for a drawn
+        region), so a strip of the figure is cut round the same boxes as the
+        ones that would be measured.
         """
+        from core.blot_auto_detect import image_light_on_dark
         from core.lane_auto_detect import detect_lanes_in_roi
 
         if not expected_lane_count or not isinstance(search_roi, QRectF):
@@ -1108,6 +1111,8 @@ class QuantifyMixin:
                 pixels,
                 (search_roi.x(), search_roi.y(), search_roi.width(), search_roi.height()),
                 int(expected_lane_count),
+                light_on_dark=image_light_on_dark(pixels),
+                drawn_by_hand=True,
             )
         except Exception:
             log.exception("Figure Layout Auto-Fit detection failed")
