@@ -270,3 +270,7 @@ Run the tests with `python -m pytest` (the Qt tests need
 Installers are built by `.github/workflows/build-release.yml` for both
 platforms (the tests run in `.github/workflows/tests.yml`);
 `build_macos_local.sh` builds the macOS `.dmg` locally.
+
+## Licence
+
+WB Analyzer Pro is released under the [MIT License](LICENSE).
