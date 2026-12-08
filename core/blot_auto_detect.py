@@ -52,6 +52,12 @@ STRONG_ROW_SHARE = 0.30
 EDGE_EMPTY_SHARE = 0.10
 # Bands further apart than this many lane widths (edge to edge) start a new group.
 GROUP_GAP_PITCHES = 0.8
+# Groups loaded close together leave less than that between them.  With no gap
+# of GROUP_GAP_PITCHES in the row, a gap still parts two groups when it is at
+# least this share of the usual distance between neighbouring bands ...
+CLOSE_GROUP_GAP_PITCHES = 0.5
+# ... and this many times as wide as every gap between the bands inside the groups.
+CLOSE_GROUP_GAP_RATIO = 2.0
 # Groups count as equal while the widest is at most this much wider than the narrowest.
 GROUP_WIDTH_RATIO = 1.6
 # A row takes over the groups of a neighbouring row although haze or grain
@@ -278,6 +284,10 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
 
     Empty when the row is one group, or when its parts differ in size (six
     samples and two controls further along are one row of eight lanes).
+
+    A new group starts where the bands are ``GROUP_GAP_PITCHES`` of a lane
+    apart; in a row without such a gap, where ``_close_group_gaps`` finds the
+    gap between two groups that were loaded close together.
     """
     clusters = _band_clusters(line)
     pitch = _lane_pitch(clusters)
@@ -286,9 +296,13 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
     clusters = _without_specks(clusters, pitch, len(line))
     if len(clusters) < 2:
         return []
+    gaps = [after["left"] - before["right"] for before, after in zip(clusters, clusters[1:])]
+    parting = [gap >= GROUP_GAP_PITCHES * pitch for gap in gaps]
+    if not any(parting):
+        parting = _close_group_gaps(clusters, gaps)
     groups = [[clusters[0]["left"], clusters[0]["right"]]]
-    for cluster in clusters[1:]:
-        if cluster["left"] - groups[-1][1] >= GROUP_GAP_PITCHES * pitch:
+    for cluster, parts in zip(clusters[1:], parting):
+        if parts:
             groups.append([cluster["left"], cluster["right"]])
         else:
             groups[-1][1] = cluster["right"]
@@ -298,6 +312,37 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
     if min(widths) < 1.5 * pitch or max(widths) > GROUP_WIDTH_RATIO * min(widths):
         return []
     return [(int(left), int(right)) for left, right in groups]
+
+
+def _close_group_gaps(clusters: list[dict], gaps: list[int]) -> list[bool]:
+    """Which gaps part two groups in a row whose groups were loaded close together.
+
+    Two groups of three with two thirds of a lane between them have no gap as
+    wide as ``GROUP_GAP_PITCHES``, yet the gap between the groups stands out:
+    the bands inside a group touch or all but touch.  A gap parts two groups
+    when it is at least ``CLOSE_GROUP_GAP_PITCHES`` of the usual distance
+    between neighbouring bands and ``CLOSE_GROUP_GAP_RATIO`` times as wide as
+    every gap that does not.  The distance is the median over the bands that
+    touch (not the lower half ``_lane_pitch`` takes): ripples on a band make
+    the lower half too small, and every gap would look wide beside it.
+    """
+    no_gap = [False] * len(gaps)
+    spacings = [
+        float(b - a)
+        for cluster in clusters
+        for a, b in zip(cluster["peaks"], cluster["peaks"][1:])
+    ]
+    if not spacings:
+        return no_gap
+    usual = float(np.median(spacings))
+    parting = [gap >= CLOSE_GROUP_GAP_PITCHES * usual for gap in gaps]
+    between = [gap for gap, parts in zip(gaps, parting) if parts]
+    inside = [gap for gap, parts in zip(gaps, parting) if not parts]
+    if not between:
+        return no_gap
+    if inside and CLOSE_GROUP_GAP_RATIO * max(inside) > min(between):
+        return no_gap
+    return parting
 
 
 def _signal_extent(line: np.ndarray) -> tuple[int, int] | None:
