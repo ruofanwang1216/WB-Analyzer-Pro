@@ -641,8 +641,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             heading.setText(tr(self._STEP_TITLES[index - 1], self._language))
         self._step_desc_lbl.setText(tr(self._STEP_DESCRIPTIONS[1], self._language))
         self._fill_help_btn.setToolTip(self._step_desc_lbl.text())
-        self._saved_blot_files_btn.setText(tr("Saved Blots", self._language))
-        self._saved_templates_btn.setText(tr("Saved Templates", self._language))
+        self._saved_blot_files_btn.setText(tr("Open a Saved Blot", self._language))
+        self._saved_templates_btn.setText(tr("Open a Saved Template", self._language))
 
     def _show_fill_help(self) -> None:
         QToolTip.showText(
@@ -654,7 +654,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _show_saved_blot_files_dialog(self) -> None:
         """Pick a saved Blot File, with a preview, the way Saved Templates works."""
         dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Saved Blots", self._language))
+        dialog.setWindowTitle(tr("Open a Saved Blot", self._language))
         dialog.setModal(True)
         dialog.resize(720, 440)
         dialog.setMinimumSize(560, 360)

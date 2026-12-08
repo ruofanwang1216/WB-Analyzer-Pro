@@ -95,6 +95,7 @@ class CanvasToolbarMixin:
         self._annot_undo_btn.setStyleSheet(_RIBBON_BTN_STYLE)
         self._annot_undo_btn.setFixedHeight(_RIBBON_H)
         self._annot_undo_btn.setEnabled(False)
+        self._annot_undo_btn.setToolTip("Undo the last change to the figure")
         row1.addWidget(self._annot_undo_btn)
         self._annot_undo_btn.clicked.connect(self._undo_canvas_state)
 

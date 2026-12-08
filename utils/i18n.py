@@ -72,6 +72,7 @@ _ZH_CN: dict[str, str] = {
     "Blot Frames:": "印迹图框数：",
     "Add Extra Blot Frame": "添加额外印迹图框",
     "Saved Templates": "已保存模板",
+    "Open a Saved Template": "打开已保存的模板",
     "Template Preview": "模板预览",
     "select then hit Enter/Return": "选择后按 Enter/Return",
     "Detection": "检测方式",
@@ -232,7 +233,7 @@ _ZH_CN: dict[str, str] = {
     "Reuse a saved layout": "套用已保存的布局",
     "Import an image first.": "请先导入图像。",
     "Click an image to select it first.": "请先点击选中一张图像。",
-    "Saved Blots": "已保存印迹图",
+    "Open a Saved Blot": "打开已保存的印迹图",
 
     # ── Quantify & Plot: bands, band rows, data table ─────────────────────────
     "Band boxes": "条带框",
@@ -371,6 +372,7 @@ _ZH_CN: dict[str, str] = {
     "The figure appears here.": "印迹图将显示在这里。",
     "Preview": "预览",
     "Clear the figure canvas and its controls": "清空印迹图画布和相关设置",
+    "Undo the last change to the figure": "撤销对图形的上一步修改",
     "Save current layout, annotations, blot images, ROIs, and editable state": "保存当前排版、标注、印迹图像、裁剪区域和可编辑状态",
     "Save current layout (structure, labels, annotations)\nas a reusable Figure Template in Saved Templates": "把当前排版（结构、标签、标注）\n保存为可重复使用的图形模板",
     "Click then click on canvas to place a text box (Esc to cancel)": "点击后在画布上再点一下即可放置文本框（Esc 取消）",

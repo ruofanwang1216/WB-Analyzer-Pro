@@ -36,3 +36,6 @@ Fiji.app/Contents/MacOS/ImageJ-macosx --headless -batch benchmark/fiji_measure.i
 ```
 
 Results to keep go in `benchmark/results/` on this branch.
+
+The screenshots taken during the runs (835 PNG files, 123 MB) are not kept on
+`main`; they are on branch `claude/project-thread-me53pf` under the same paths.

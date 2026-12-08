@@ -136,7 +136,7 @@ names too wide for their lanes are set smaller, so they do not run into each
 other). **Use Measured Bands** builds it again after changes in Quantify &
 Plot. Everything stays editable: frames, labels, conditions table, text and
 lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
-and **Saved Templates** / **Saved Blots** reuse earlier work.
+and **Open a Saved Blot** / **Open a Saved Template** reuse earlier work.
 
 **Size marks.** Sizes are typed on the figure, not in Quantify & Plot: **kDa
 Marks** shows a mark to the left of every strip; double-click a mark to type
