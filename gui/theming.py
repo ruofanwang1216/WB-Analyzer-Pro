@@ -223,16 +223,8 @@ _SPECS = {THEME_LIGHT: _LIGHT, THEME_DARK: _DARK}
 # Kept for callers that want the dark tokens directly.
 DARK_BG = _DARK.bg
 DARK_PANEL = _DARK.panel
-DARK_CONTROL = _DARK.control
-DARK_INSET = _DARK.inset
-DARK_SELECTED = _DARK.selected
-DARK_BORDER = _DARK.border
 DARK_TEXT = _DARK.text
-DARK_TEXT_MUTED = _DARK.text_muted
-DARK_TEXT_HINT = _DARK.text_hint
 DARK_ACCENT = _DARK.accent
-DARK_ACCENT_TEXT = _DARK.accent_text
-DARK_ON_ACCENT = _DARK.on_accent
 
 _HEX_RE = re.compile(r"#([0-9A-Fa-f]{6})\b")
 _RGBA_RE = re.compile(

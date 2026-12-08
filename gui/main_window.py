@@ -279,8 +279,6 @@ class MainWindow(
         self._act_open.setIcon(_folder_open_icon())
         self._act_open.setShortcut(QKeySequence.StandardKey.Open)
 
-        self._act_image_transform = QAction("Image Transform", self)
-
         def _make_action_button(action: QAction, name: str) -> QToolButton:
             btn = QToolButton()
             btn.setDefaultAction(action)
@@ -896,7 +894,6 @@ class MainWindow(
         self._language_combo.setToolTip(tr("Language", language))
         self._refresh_theme_toggle()
         self._act_open.setText(tr("Import Images", language))
-        self._act_image_transform.setText(tr("Image Transform", language))
         self._experiment_btn.setText(tr("Experiment", language) + " ▾")
         self._experiment_btn.setToolTip(tr(
             "Keep the open blots, their boxes, the protein names and the chart in one file, "
@@ -1939,7 +1936,6 @@ class MainWindow(
 
     def _connect_signals(self) -> None:
         self._act_open.triggered.connect(self._upload_files)
-        self._act_image_transform.triggered.connect(self._show_image_transform_dialog)
         self._act_open_experiment.triggered.connect(self._on_open_experiment)
         self._act_recent_experiments.triggered.connect(self._show_recent_experiments)
         self._act_save_experiment.triggered.connect(self._on_save_experiment)

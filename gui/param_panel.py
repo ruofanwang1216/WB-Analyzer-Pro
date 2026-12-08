@@ -313,9 +313,6 @@ class ParamPanel(QWidget):
             self._fit_strips_controls()
         return super().eventFilter(watched, event)
 
-    def background_strips_shown(self) -> bool:
-        return self._bg_strips_check.isChecked()
-
     def set_language(self, language: str) -> None:
         """Refresh the wording without changing any setting."""
         self._language = language

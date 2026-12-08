@@ -1420,9 +1420,6 @@ class ImageCanvas(QGraphicsView):
         self._bg_strips_visible = bool(visible)
         self._refresh_auto_background_strips()
 
-    def background_strips_visible(self) -> bool:
-        return self._bg_strips_visible
-
     def _refresh_auto_background_strips(self) -> None:
         """Outline the local-background strips of every box during auto review."""
         self._clear_auto_background_strips()

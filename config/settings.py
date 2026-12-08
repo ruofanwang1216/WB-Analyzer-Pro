@@ -18,7 +18,6 @@ DEFAULT_PROJECT_DIR = app_data_dir()
 # ── Colour palette (2026 UI redesign: white cards on a soft grey-green ground) ──────────────────────────────────────────────────────
 COLOR_BG           = "#E7ECE9"   # app background
 COLOR_SURFACE      = "#FFFFFF"   # canvas, input fields, table rows
-COLOR_TOOLBAR      = "#FFFFFF"   # toolbar, title bar, status bar
 COLOR_SIDEBAR      = "#FFFFFF"   # param panel background
 COLOR_BORDER       = "#C9D3CE"   # all borders
 COLOR_BORDER_LIGHT = "#E4E9E6"   # subtle inner borders
@@ -35,4 +34,3 @@ COLOR_ACCENT_DARK  = "#134A32"   # button border, hover state
 COLOR_BAND_ROI     = "#8AAEC4"   # band ROI — blue, distinct from lane ROI
 
 COLOR_RESULTS_HD   = "#F3F5F4"   # results header + table header background
-COLOR_ROW_ALT      = "#F7F9F8"   # alternating table row

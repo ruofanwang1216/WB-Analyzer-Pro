@@ -23,7 +23,6 @@ ROLES = (ROLE_TARGET, ROLE_LOADING, ROLE_IGNORE)
 # What goes into the data table and the chart.
 METRIC_NET = "net"   # band volume minus local background (default)
 METRIC_RAW = "raw"   # band volume as measured
-METRICS = (METRIC_NET, METRIC_RAW)
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 
 BACKGROUND_METHOD = (

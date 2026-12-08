@@ -171,7 +171,6 @@ class _CollapseGroup(QWidget):
     def __init__(self, title: str, parent=None, *, step_number: int | None = None) -> None:
         super().__init__(parent)
         self._expanded = True
-        self._step_number = step_number
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 4)

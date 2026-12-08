@@ -1055,7 +1055,6 @@ class BlotPlaceholderItem(GroupDragMixin, ResizableItemMixin, QGraphicsRectItem)
         self.transform = dict(transform or {})
         self.geometry_transform = dict(geometry_transform or {})
         self.preserve_aspect = bool(preserve_aspect)
-        self._preview_buffer: bytes | None = None
         self.setFlags(
             QGraphicsItem.GraphicsItemFlag.ItemIsSelectable
             | QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges
