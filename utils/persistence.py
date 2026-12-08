@@ -44,10 +44,6 @@ class AppPersistence:
     def project_dir(self) -> Path:
         return self._project_dir
 
-    @property
-    def config_path(self) -> Path:
-        return self._config_path
-
     def _ensure_project_dir(self) -> None:
         self._project_dir.mkdir(parents=True, exist_ok=True)
 

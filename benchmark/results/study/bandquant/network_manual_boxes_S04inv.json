@@ -1,0 +1,73 @@
+[
+ {
+  "req": "https://www.tiaodaibao.com/api/subtract-background",
+  "body": {
+   "imageData": "<35818 chars data URL>"
+  }
+ },
+ {
+  "resp": "https://www.tiaodaibao.com/api/subtract-background",
+  "status": 403,
+  "body": "{\"timestamp\":1796569691545,\"status\":403,\"error\":\"missing required parameters\",\"message\":\"没有提供令牌\",\"path\":\"/api/subtract-background\"}"
+ },
+ {
+  "req": "https://www.tiaodaibao.com/api/invert-colors",
+  "body": {
+   "imageData": "<35818 chars data URL>"
+  }
+ },
+ {
+  "resp": "https://www.tiaodaibao.com/api/invert-colors",
+  "status": 200,
+  "body": "{\"message\":\"Image colors inverted successfully\",\"path\":\"https://www.tiaodaibao.com/processed/invert-9736f52c-c06b-47bd-9cb5-1a62a8d73007.png\",\"relativePath\":\"/processed/invert-9736f52c-c06b-47bd-9cb5-1a62a8d73007.png\"}"
+ },
+ {
+  "req": "https://www.tiaodaibao.com/api/measure-rectangles",
+  "body": {
+   "imageData": "<22162 chars data URL>",
+   "rectangles": [
+    {
+     "x": 73,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    },
+    {
+     "x": 169,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    },
+    {
+     "x": 264,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    },
+    {
+     "x": 360,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    },
+    {
+     "x": 456,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    },
+    {
+     "x": 551,
+     "y": 18,
+     "width": 71,
+     "height": 25
+    }
+   ]
+  }
+ },
+ {
+  "resp": "https://www.tiaodaibao.com/api/measure-rectangles",
+  "status": 200,
+  "body": "{\"message\":\"Rectangles measured successfully\",\"measurements\":[{\"IntDen\":51929,\"Area\":1775,\"Mean\":29.256,\"Min\":5,\"Max\":75},{\"IntDen\":56099,\"Area\":1775,\"Mean\":31.605,\"Min\":6,\"Max\":83},{\"IntDen\":47803,\"Area\":1775,\"Mean\":26.931,\"Min\":5,\"Max\":69},{\"IntDen\":93577,\"Area\":1775,\"Mean\":52.719,\"Min\":6,\"Max\":143},{\"IntDen\":101807,\"Area\":1775,\"Mean\":57.356,\"Min\":6,\"Max\":158},{\"IntDen\":84759,\"Area\":1775,\"Mean\":47.752,\"Min\":5,\"Max\":131}]}"
+ }
+]

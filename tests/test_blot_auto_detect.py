@@ -186,6 +186,61 @@ def test_row_with_empty_lanes_takes_the_groups_of_the_row_above():
     ]
 
 
+def _haze(image, top, bottom, left, right, lift):
+    """Lift a patch of the image by a little: haze beside the bands."""
+    hazy = image.astype(np.float64)
+    hazy[top:bottom, left:right] += lift
+    return np.clip(hazy, 0, 65535).astype(np.uint16)
+
+
+def test_haze_beside_the_bands_does_not_keep_a_row_from_taking_the_groups():
+    # Lower row: three bands | one band, and a long low patch of haze further
+    # right.  The haze is no third group; the row is two groups of three like
+    # the row above, and the haze is not boxed.
+    image = _grouped_blot(
+        [(50, 3), (190, 3)], rows=(70, 170), skip={(1, 1, 1), (1, 1, 2)},
+    )
+    image = _haze(image, 166, 175, 285, 335, 1500.0)
+    signal, rows = bad._prepare(image)[:2]
+    line = bad._row_line(signal, rows[1])
+    assert any(cluster["left"] > 270 for cluster in bad._band_clusters(line)), "the haze counts as a stretch"
+
+    result = bad.detect_blot(image, lane_count=3)
+
+    assert [(row["line"], len(row["lanes"])) for row in result["rows"]] == [
+        (1, 3), (1, 3), (2, 3), (2, 3),
+    ]
+    for row in result["rows"]:
+        assert max(end for _start, end in _box_spans(row)) < 280
+
+
+def test_a_row_mostly_outside_the_groups_does_not_take_them():
+    groups = [(40, 140), (180, 280)]
+    bands = [(60, 10, 12), (90, 8, 12), (120, 9, 12), (200, 9, 12)]
+    assert bad._fits_groups(_line(bands), groups)
+    assert bad._fits_groups(_line(bands + [(318, 1.2, 14)]), groups)       # haze: a tenth of a band
+    assert not bad._fits_groups(_line(bands + [(318, 9, 12)]), groups)     # a band of its own
+
+
+def test_a_band_weak_in_its_middle_keeps_both_ends_in_whole_image_detection():
+    # Each band of the second group is strong at its left end, weak in its
+    # middle and stronger again at its right end.
+    image = _grouped_blot([(50, 3), (200, 3)], pitch=34.0).astype(np.float64)
+    yy, xx = np.mgrid[0:image.shape[0], 0:image.shape[1]]
+    for lane in range(3):
+        centre = 200 + lane * 34.0
+        dip = np.exp(-(((xx - (centre + 1.0)) / 2.5) ** 2) - (((yy - 80) / 6.0) ** 2))
+        image -= 0.55 * (image - 900.0) * dip
+    image = np.clip(image, 0, 65535).astype(np.uint16)
+
+    result = bad.detect_blot(image, lane_count=3)
+
+    assert [len(row["lanes"]) for row in result["rows"]] == [3, 3]
+    for lane, (start, end) in enumerate(_box_spans(result["rows"][1])):
+        centre = 200 + lane * 34.0
+        assert start <= centre - 9.0 and end >= centre + 9.0, (lane, start, end)
+
+
 # ── Grainy images: a long exposure of faint bands ────────────────────────────
 
 
@@ -238,6 +293,99 @@ def test_grainy_blot_with_two_groups_gives_two_rows_of_three(seed):
 
     in_one_row = bad.detect_blot(image, lane_count=6)
     assert _near(_box_lefts(in_one_row), [groups[0] + groups[1]]), _box_lefts(in_one_row)
+
+
+# ── Groups loaded close together ─────────────────────────────────────────────
+
+CLOSE_GROUP_CENTRES = ((70, 103, 136), (184, 217, 250))
+CLOSE_GROUP_ROW = 150
+
+
+def _close_groups_blot(seed=0, between=48.0):
+    """Two groups of three bands that all but touch, less than a lane apart.
+
+    The bands of a group are 33 px apart and about 26 px long at half their
+    height; the first band is shorter and stands a little apart from the
+    second.  ``between`` is the distance from the last band of the first group
+    to the first band of the second, centre to centre: at 48 the two groups
+    are 24 px apart, three quarters of a lane.
+    """
+    image = np.random.default_rng(seed).normal(900.0, 25.0, size=(260, 348))
+    yy, xx = np.mgrid[0:260, 0:348]
+    first = CLOSE_GROUP_CENTRES[0]
+    second = tuple(first[-1] + between + lane * 33.0 for lane in range(3))
+    bands = zip(first + second, (11.0, 14.0, 14.0, 14.0, 14.0, 14.0), (0.5, 0.6, 0.55, 1.0, 0.9, 0.8))
+    for centre, half, strength in bands:
+        image += 20000.0 * strength * np.exp(
+            -(((xx - centre) / half) ** 4) - (((yy - CLOSE_GROUP_ROW) / 3.5) ** 2)
+        )
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+def _row_gaps(image):
+    """Pitch of the one row of a blot, and the gaps between its stretches of bands."""
+    signal, rows = bad._prepare(image)[:2]
+    line = bad._row_line(signal, rows[0])
+    clusters = bad._band_clusters(line)
+    pitch = bad._lane_pitch(clusters)
+    clusters = bad._without_specks(clusters, pitch, len(line))
+    return pitch, [after["left"] - before["right"] for before, after in zip(clusters, clusters[1:])]
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_groups_less_than_a_lane_apart_are_told_apart(seed):
+    # Three boxes each as wide as a whole group, or six boxes of which one sat
+    # on empty membrane: the two groups used to count as one row of bands.
+    image = _close_groups_blot(seed)
+    pitch, gaps = _row_gaps(image)
+    assert max(gaps) < bad.GROUP_GAP_PITCHES * pitch, "no gap as wide as the first rule asks"
+
+    for typed in (None, 3):
+        result = bad.detect_blot(image, lane_count=typed)
+        assert [len(row["lanes"]) for row in result["rows"]] == [3, 3], typed
+        assert [row["line"] for row in result["rows"]] == [1, 1]
+        assert result["lane_count"] == 3
+        for row, centres in zip(result["rows"], CLOSE_GROUP_CENTRES):
+            for (left, right), centre in zip(_box_spans(row), centres):
+                assert left <= centre - 10 and centre + 10 <= right, (typed, left, centre, right)
+                assert right - left < 40, "a box is no wider than a lane"
+
+    in_one_row = bad.detect_blot(image, lane_count=6)
+    assert [len(row["lanes"]) for row in in_one_row["rows"]] == [6]
+    centres = CLOSE_GROUP_CENTRES[0] + CLOSE_GROUP_CENTRES[1]
+    for (left, right), centre in zip(_box_spans(in_one_row["rows"][0]), centres):
+        assert left <= centre - 10 and centre + 10 <= right, (left, centre, right)
+
+
+def test_a_row_loaded_a_little_unevenly_stays_one_row():
+    # The fourth band sits 5 px further along than the spacing of the others:
+    # a deeper dip between two bands, and no gap between two groups.
+    image = _close_groups_blot(between=38.0)
+
+    result = bad.detect_blot(image)
+
+    assert [len(row["lanes"]) for row in result["rows"]] == [6]
+
+
+def _stretches(*peak_lists):
+    return [{"peaks": list(peaks)} for peaks in peak_lists]
+
+
+def test_a_gap_parts_two_groups_when_it_stands_out_from_the_gaps_inside_them():
+    stretches = _stretches([60], [95, 128], [176, 209, 242])             # bands 33 apart
+    assert bad._close_group_gaps(stretches, [8, 25]) == [False, True]
+    # Not twice the gap inside the first group: bands of one row, further apart.
+    assert bad._close_group_gaps(stretches, [14, 25]) == [False, False]
+    # Under half the distance between neighbouring bands: a dip, not a gap.
+    assert bad._close_group_gaps(stretches, [5, 15]) == [False, False]
+    # Three groups, both gaps alike.
+    three = _stretches([60, 93], [140, 173], [220, 253])
+    assert bad._close_group_gaps(three, [22, 23]) == [True, True]
+
+
+def test_bands_that_all_stand_apart_give_no_close_groups():
+    # No two bands touch, so nothing tells how far apart the bands of a group are.
+    assert bad._close_group_gaps(_stretches([60], [95], [130], [190]), [18, 18, 40]) == [False, False, False]
 
 
 def test_only_a_noisy_image_counts_as_grainy():

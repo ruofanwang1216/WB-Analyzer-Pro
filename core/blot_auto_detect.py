@@ -52,8 +52,21 @@ STRONG_ROW_SHARE = 0.30
 EDGE_EMPTY_SHARE = 0.10
 # Bands further apart than this many lane widths (edge to edge) start a new group.
 GROUP_GAP_PITCHES = 0.8
+# Groups loaded close together leave less than that between them.  With no gap
+# of GROUP_GAP_PITCHES in the row, a gap still parts two groups when it is at
+# least this share of the usual distance between neighbouring bands ...
+CLOSE_GROUP_GAP_PITCHES = 0.5
+# ... and this many times as wide as every gap between the bands inside the groups.
+CLOSE_GROUP_GAP_RATIO = 2.0
 # Groups count as equal while the widest is at most this much wider than the narrowest.
 GROUP_WIDTH_RATIO = 1.6
+# A row takes over the groups of a neighbouring row although haze or grain
+# lies beside its bands: no more than this share of the row's signal outside
+# the groups (rows of the 24 raw sample blots that do not belong to the
+# groups: 96 % and more), and nothing there as high as this share of the
+# row's strongest band (that would be a band of its own).
+GROUP_STRAY_SHARE = 0.25
+GROUP_STRAY_HEIGHT = 0.25
 # From this grain (lad._signal_and_grain) on, the grain of the image makes bumps
 # of its own along a row of bands.  The 24 raw sample blots: 0.019 and less on
 # clean exposures, 0.027 to 0.050 on the noisy ones.
@@ -271,6 +284,10 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
 
     Empty when the row is one group, or when its parts differ in size (six
     samples and two controls further along are one row of eight lanes).
+
+    A new group starts where the bands are ``GROUP_GAP_PITCHES`` of a lane
+    apart; in a row without such a gap, where ``_close_group_gaps`` finds the
+    gap between two groups that were loaded close together.
     """
     clusters = _band_clusters(line)
     pitch = _lane_pitch(clusters)
@@ -279,9 +296,13 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
     clusters = _without_specks(clusters, pitch, len(line))
     if len(clusters) < 2:
         return []
+    gaps = [after["left"] - before["right"] for before, after in zip(clusters, clusters[1:])]
+    parting = [gap >= GROUP_GAP_PITCHES * pitch for gap in gaps]
+    if not any(parting):
+        parting = _close_group_gaps(clusters, gaps)
     groups = [[clusters[0]["left"], clusters[0]["right"]]]
-    for cluster in clusters[1:]:
-        if cluster["left"] - groups[-1][1] >= GROUP_GAP_PITCHES * pitch:
+    for cluster, parts in zip(clusters[1:], parting):
+        if parts:
             groups.append([cluster["left"], cluster["right"]])
         else:
             groups[-1][1] = cluster["right"]
@@ -291,6 +312,37 @@ def _row_groups(line: np.ndarray) -> list[tuple[int, int]]:
     if min(widths) < 1.5 * pitch or max(widths) > GROUP_WIDTH_RATIO * min(widths):
         return []
     return [(int(left), int(right)) for left, right in groups]
+
+
+def _close_group_gaps(clusters: list[dict], gaps: list[int]) -> list[bool]:
+    """Which gaps part two groups in a row whose groups were loaded close together.
+
+    Two groups of three with two thirds of a lane between them have no gap as
+    wide as ``GROUP_GAP_PITCHES``, yet the gap between the groups stands out:
+    the bands inside a group touch or all but touch.  A gap parts two groups
+    when it is at least ``CLOSE_GROUP_GAP_PITCHES`` of the usual distance
+    between neighbouring bands and ``CLOSE_GROUP_GAP_RATIO`` times as wide as
+    every gap that does not.  The distance is the median over the bands that
+    touch (not the lower half ``_lane_pitch`` takes): ripples on a band make
+    the lower half too small, and every gap would look wide beside it.
+    """
+    no_gap = [False] * len(gaps)
+    spacings = [
+        float(b - a)
+        for cluster in clusters
+        for a, b in zip(cluster["peaks"], cluster["peaks"][1:])
+    ]
+    if not spacings:
+        return no_gap
+    usual = float(np.median(spacings))
+    parting = [gap >= CLOSE_GROUP_GAP_PITCHES * usual for gap in gaps]
+    between = [gap for gap, parts in zip(gaps, parting) if parts]
+    inside = [gap for gap, parts in zip(gaps, parting) if not parts]
+    if not between:
+        return no_gap
+    if inside and CLOSE_GROUP_GAP_RATIO * max(inside) > min(between):
+        return no_gap
+    return parting
 
 
 def _signal_extent(line: np.ndarray) -> tuple[int, int] | None:
@@ -368,7 +420,14 @@ def _own_groups(layout: dict) -> bool:
 
 
 def _fits_groups(line: np.ndarray, groups: list[tuple[int, int]]) -> bool:
-    """True when every band stretch of a row lies inside one of the groups."""
+    """True when the band stretches of a row lie inside the groups.
+
+    A long exposure leaves haze and grain beside the bands that count as
+    stretches of their own.  Low stretches outside the groups, together under
+    ``GROUP_STRAY_SHARE`` of the row's signal, are passed over (and not
+    boxed); a stretch as high as ``GROUP_STRAY_HEIGHT`` of the strongest band
+    is a band, and the row then does not fit.
+    """
     clusters = _band_clusters(line)
     pitch = _lane_pitch(clusters)
     if not clusters:
@@ -378,10 +437,16 @@ def _fits_groups(line: np.ndarray, groups: list[tuple[int, int]]) -> bool:
     slack = 0.5 * (pitch or 0.0)
     if not clusters:
         return False
-    return all(
-        any(left - slack <= c["left"] and c["right"] <= right + slack for left, right in groups)
-        for c in clusters
-    )
+    stray = [
+        c for c in clusters
+        if not any(left - slack <= c["left"] and c["right"] <= right + slack for left, right in groups)
+    ]
+    if not stray:
+        return True
+    top = float(line.max())
+    if any(float(line[c["left"]:c["right"] + 1].max()) >= GROUP_STRAY_HEIGHT * top for c in stray):
+        return False
+    return sum(c["mass"] for c in stray) <= GROUP_STRAY_SHARE * sum(c["mass"] for c in clusters)
 
 
 def estimate_lane_count(pixels: np.ndarray) -> int | None:
@@ -404,14 +469,33 @@ def _estimate_from_layouts(layouts: list[dict], *, grouped: bool | None = None) 
     return int(min(MAX_LANES, max(MIN_LANES, max(counts))))
 
 
-def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool, bool] | None:
-    """Signal, strong rows, cropped margin, polarity and whether the image is grainy."""
-    gray = lad._to_float_gray(pixels)
+def _inner_region(gray: np.ndarray) -> tuple[np.ndarray, int] | None:
+    """The image without its border (where scanners leave an edge), and the border's width."""
     img_h, img_w = gray.shape
     margin = max(3, int(round(min(img_h, img_w) * 0.02)))
     if img_h - 2 * margin < 12 or img_w - 2 * margin < 12:
         return None
-    region = gray[margin:img_h - margin, margin:img_w - margin]
+    return gray[margin:img_h - margin, margin:img_w - margin], margin
+
+
+def image_light_on_dark(pixels: np.ndarray) -> bool:
+    """Whether the bands of this image are brighter than its membrane.
+
+    Told from the whole image, as Detect Band does: a small region round one
+    faint row does not tell it reliably.
+    """
+    gray = lad._to_float_gray(pixels)
+    inner = _inner_region(gray)
+    return bool(lad.infer_light_on_dark(gray if inner is None else inner[0]))
+
+
+def _prepare(pixels: np.ndarray) -> tuple[np.ndarray, list[dict], int, bool, bool] | None:
+    """Signal, strong rows, cropped margin, polarity and whether the image is grainy."""
+    gray = lad._to_float_gray(pixels)
+    inner = _inner_region(gray)
+    if inner is None:
+        return None
+    region, margin = inner
     light_on_dark = lad.infer_light_on_dark(region)
     signal, grain = lad._signal_and_grain(region, light_on_dark)
     rows = _strong_rows(signal)
@@ -734,6 +818,7 @@ def _detect_rows(
                 pixels, roi, part["lanes"],
                 light_on_dark=light_on_dark,
                 include_adjacent=include_adjacent,
+                whole_bands=True,
             )
             centre_y = margin + part["centre"]
             lanes = []

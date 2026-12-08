@@ -10,6 +10,8 @@ panel is narrower than its columns.
 """
 from __future__ import annotations
 
+import html
+
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,7 @@ from core.quant_session import (
 from gui import theming
 from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
+from core.notice_text import notice_lines
 
 _ROLE_LABELS = (
     (ROLE_TARGET, "Target"),
@@ -65,6 +68,14 @@ _HEADERS = (
     + [title for title, _key in _VALUE_COLUMNS]
 )
 _LINE_HEIGHT = 24
+# Columns holding a button or a field: their width does not follow a text.
+_WIDGET_COLUMN_WIDTHS = {
+    _DELETE_COLUMN: 26, _ROW_COLUMN: 80, _PROTEIN_COLUMN: 112,
+    _ROLE_COLUMN: 100, _REFERENCE_COLUMN: 124,
+}
+# The name of a band row ("Row 1 · file name") is cut off at this width; the
+# whole name is in its tooltip, and the column edge can be dragged wider.
+_ROW_NAME_WIDTH = 170
 _WARNING_COLOR = "#B4532A"
 
 
@@ -93,8 +104,10 @@ class ResultsPanel(QWidget):
         self._holders: list[QWidget] = []     # the cell widgets now in the table
         self._warnings: list[tuple[str, dict[str, Any]]] = []
         self._session: QuantSession | None = None
-        self._updating = False
+        self._widths_set_by_hand: set[int] = set()   # columns whose edge the user dragged
+        self._updating = True
         self._build_ui()
+        self._updating = False
         theming.on_change(self._on_theme_changed)
 
     # ── Build ──────────────────────────────────────────────────────────────────
@@ -121,7 +134,7 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT};
             }}
             QTableWidget::item {{
-                padding: 3px 7px;
+                padding: 3px 5px;
                 border-bottom: 1px solid {COLOR_BORDER_LIGHT};
             }}
             QHeaderView::section {{
@@ -129,7 +142,7 @@ class ResultsPanel(QWidget):
                 color: {COLOR_TEXT_MUTED};
                 font-size: 12px;
                 font-weight: 600;
-                padding: 5px 10px;
+                padding: 5px 6px;
                 border: none;
                 border-bottom: 1px solid {COLOR_BORDER};
                 border-right: 1px solid {COLOR_BORDER_LIGHT};
@@ -183,25 +196,39 @@ class ResultsPanel(QWidget):
         # Wider than the panel: it scrolls sideways, a little at a time.
         self._rows_table.setHorizontalScrollMode(QTableWidget.ScrollMode.ScrollPerPixel)
         header = self._rows_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        # Every column edge can be dragged; a width set by hand is kept.
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionsMovable(False)
+        self._rows_table.setTextElideMode(Qt.TextElideMode.ElideRight)
         # The delete column is only as wide as its button needs.
         self._rows_table.setItemDelegateForColumn(
             _DELETE_COLUMN, _WholeCellDelegate(self._rows_table)
         )
         # Before the widths: a column cannot be set narrower than this minimum.
         header.setMinimumSectionSize(20)
-        for column, width in (
-            (_DELETE_COLUMN, 26), (_ROW_COLUMN, 80), (_PROTEIN_COLUMN, 128),
-            (_ROLE_COLUMN, 106), (_REFERENCE_COLUMN, 124),
-        ):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+        header.setSectionResizeMode(_DELETE_COLUMN, QHeaderView.ResizeMode.Fixed)
+        for column, width in _WIDGET_COLUMN_WIDTHS.items():
             self._rows_table.setColumnWidth(column, width)
+        header.sectionResized.connect(self._on_column_resized)
         self._rows_table.setVisible(False)
         root.addWidget(self._rows_table, 1)
+
+        # The notices: a count that folds the numbered lines below it.
+        self._notice_count = 0
+        self._notice_header = QToolButton()
+        self._notice_header.setObjectName("band_rows_notice_header")
+        self._notice_header.setCheckable(True)
+        self._notice_header.setChecked(True)
+        self._notice_header.setAutoRaise(True)
+        self._notice_header.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._notice_header.setVisible(False)
+        self._notice_header.toggled.connect(self._on_notices_toggled)
+        root.addWidget(self._notice_header)
 
         self._warning_label = QLabel()
         self._warning_label.setObjectName("band_rows_warning")
         self._warning_label.setWordWrap(True)
+        self._warning_label.setTextFormat(Qt.TextFormat.RichText)
         self._warning_label.setVisible(False)
         root.addWidget(self._warning_label)
         root.addStretch(0)
@@ -210,8 +237,11 @@ class ResultsPanel(QWidget):
         self.set_language(self._language)
 
     def _refresh_warning_style(self) -> None:
-        self._warning_label.setStyleSheet(
-            f"color: {theming.color(_WARNING_COLOR).name()}; font-size: 12px; padding: 2px;"
+        colour = theming.color(_WARNING_COLOR).name()
+        self._warning_label.setStyleSheet(f"color: {colour}; font-size: 12px; padding: 2px;")
+        self._notice_header.setStyleSheet(
+            f"QToolButton {{ color: {colour}; font-size: 12px; font-weight: 600; "
+            "border: none; padding: 2px; text-align: left; }"
         )
 
     def _on_theme_changed(self) -> None:
@@ -374,9 +404,14 @@ class ResultsPanel(QWidget):
             # A cell that runs down several lines is not counted when Qt fits
             # a column to its contents: the name column is given its width here.
             header = table.horizontalHeader()
-            table.setColumnWidth(_ROW_COLUMN, max(
-                header.sectionSizeHint(_ROW_COLUMN), label_width + 24,
-            ))
+            if _ROW_COLUMN not in self._widths_set_by_hand:
+                table.setColumnWidth(_ROW_COLUMN, max(
+                    header.sectionSizeHint(_ROW_COLUMN), min(label_width + 24, _ROW_NAME_WIDTH),
+                ))
+            # The measured columns are as wide as their numbers need.
+            for column in range(_REPLICATE_COLUMN, len(_HEADERS)):
+                if column not in self._widths_set_by_hand:
+                    table.resizeColumnToContents(column)
             table.setColumnHidden(_REFERENCE_COLUMN, not choosing)
         finally:
             self._updating = False
@@ -384,6 +419,14 @@ class ResultsPanel(QWidget):
         self._empty_label.setVisible(not has_rows)
         table.setVisible(has_rows)
         self._show_warnings()
+
+    def _on_column_resized(self, column: int, _old: int, _new: int) -> None:
+        """A column edge dragged by the user: that width stays as it was set."""
+        if not self._updating:
+            self._widths_set_by_hand.add(column)
+
+    def column_width(self, column: int) -> int:
+        return self._rows_table.columnWidth(column)
 
     def clear(self) -> None:
         self.show_session(QuantSession())
@@ -469,88 +512,41 @@ class ResultsPanel(QWidget):
         return item
 
     def _show_warnings(self) -> None:
-        """One short caution line per kind of problem, under the list."""
-        saturated = [
-            tr(
-                "{image} row {row} (lanes {lanes})"
-                if any(mark in details["lanes"] for mark in "–,")
-                else "{image} row {row} (lane {lanes})",
-                self._language, **details,
-            )
-            for code, details in self._warnings if code == "saturated"
-        ]
-        def replicate(details: dict[str, Any]) -> str:
-            protein = details.get("protein")
-            return f"{protein} {details['replicate']}" if protein else str(details["replicate"])
+        """The notices under the list: a count to click, and one numbered line each."""
+        # File names are long and sit in the middle of a sentence: in quotes,
+        # italic and underlined they are seen at a glance.
+        lines = notice_lines(
+            self._warnings, self._language, name=lambda text: f"\x02{text}\x03",
+        )
+        self._notice_count = len(lines)
+        self._warning_label.setText("<br>".join(
+            f"{number}. " + html.escape(line, quote=False)
+            .replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
+            for number, line in enumerate(lines, start=1)
+        ))
+        self._refresh_notice_header()
+        self._notice_header.setVisible(bool(lines))
+        self._warning_label.setVisible(bool(lines) and self._notice_header.isChecked())
 
-        mismatched = [replicate(d) for code, d in self._warnings if code == "lane_mismatch"]
-        apart = [replicate(d) for code, d in self._warnings if code == "separate_images"]
-        alone = [
-            tr("{image} row {row}", self._language, image=d["image"], row=d["row"])
-            for code, d in self._warnings if code == "no_partner"
-        ]
-        empty = [
-            tr("{image} row {row} ({bands})", self._language, **d)
-            for code, d in self._warnings if code == "no_band"
-        ]
-        cut = [
-            tr("{image} row {row} ({bands})", self._language, **d)
-            for code, d in self._warnings if code == "cut_band"
-        ]
-        no_ratio = [
-            tr(
-                "{image} row {row} (lanes {lanes})"
-                if any(mark in d["lanes"] for mark in "–,")
-                else "{image} row {row} (lane {lanes})",
-                self._language, **d,
-            )
-            for code, d in self._warnings if code == "no_ratio"
-        ]
-        lines: list[str] = []
-        if empty:
-            lines.append(tr(
-                "No band is seen in {where}. If a lane is empty that is as it should be; "
-                "otherwise move the box onto its band, or delete the row.",
-                self._language, where="; ".join(empty),
-            ))
-        if saturated:
-            lines.append(tr(
-                "Saturated pixels in {where}. A saturated band is underestimated: "
-                "use a shorter exposure for quantification.",
-                self._language, where="; ".join(saturated),
-            ))
-        if cut:
-            lines.append(tr(
-                "The band reaches past its box in {where}. Part of the band is then "
-                "subtracted as background: make the box taller.",
-                self._language, where="; ".join(cut),
-            ))
-        if no_ratio:
-            lines.append(tr(
-                "No ratio is calculated for {where}: there is no band to divide by.",
-                self._language, where="; ".join(no_ratio),
-            ))
-        if mismatched:
-            lines.append(tr(
-                "Replicate {replicates}: the target row and its loading control have "
-                "different numbers of lanes.",
-                self._language, replicates=", ".join(mismatched),
-            ))
-        if alone:
-            lines.append(tr(
-                "{where}: nothing to divide this target by. If it is another protein, "
-                "type the protein names; a target without a loading control can be set "
-                "to Divide by: Nothing.",
-                self._language, where="; ".join(alone),
-            ))
-        if apart:
-            lines.append(tr(
-                "Replicate {replicates}: the target and what it is divided by are on "
-                "different images. A loading control should come from the same membrane.",
-                self._language, replicates=", ".join(apart),
-            ))
-        self._warning_label.setText("\n".join(lines))
-        self._warning_label.setVisible(bool(lines))
+    def _refresh_notice_header(self) -> None:
+        count = getattr(self, "_notice_count", 0)
+        text = tr("1 notice", self._language) if count == 1 else tr(
+            "{count} notices", self._language, count=count,
+        )
+        arrow = "▾" if self._notice_header.isChecked() else "▸"
+        self._notice_header.setText(f"{arrow} {text}")
+        self._notice_header.setToolTip(tr(
+            "What to check before trusting the numbers. Click to fold or unfold. "
+            "The same lines go into the export.", self._language,
+        ))
+
+    def _on_notices_toggled(self, shown: bool) -> None:
+        self._refresh_notice_header()
+        self._warning_label.setVisible(shown and getattr(self, "_notice_count", 0) > 0)
+
+    def notice_lines(self) -> list[str]:
+        """The notices as shown, without their numbers."""
+        return notice_lines(self._warnings, self._language)
 
     def _delete_button(self, index: int) -> QToolButton | None:
         """The cross of the band row at ``index`` in the list."""

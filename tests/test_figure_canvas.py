@@ -1494,7 +1494,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertFalse(hasattr(window, "_step_next_btn"))
         # Saved Blot Files open from a button, not an always-on list.
         self.assertFalse(window._step_panel.isAncestorOf(window._blot_file_list))
-        self.assertEqual(window._saved_blot_files_btn.text(), "Saved Blots")
+        self.assertEqual(window._saved_blot_files_btn.text(), "Open a Saved Blot")
         # Annotation tools sit above the preview, outside the panel.
         self.assertFalse(window._step_panel.isAncestorOf(window._bold_btn))
         self.assertTrue(window._annotation_panel.isAncestorOf(window._bold_btn))
@@ -1513,7 +1513,7 @@ class FigureModeStructureTests(unittest.TestCase):
             button_texts,
             [
                 "Use Measured Bands", "New Blot Frames", "Add Conditions",
-                "Saved Templates", "+ Frame", "kDa Marks", "Saved Blots",
+                "Open a Saved Template", "+ Frame", "kDa Marks", "Open a Saved Blot",
             ],
         )
         self.assertNotIn("Apply Template", button_texts)
@@ -1575,8 +1575,8 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(create_frame.height(), 36)
         self.assertEqual(window._saved_templates_btn.height(), 30)
         self.assertEqual(add_extra.height(), 30)
-        # The first three buttons span the row; the two saved libraries share
-        # the next one; + Frame has the last.
+        # Five buttons span the row, each on its own line (the two that open
+        # saved work after the three that start a layout); + Frame is last.
         conditions = next(
             button for button in window._layout_group.findChildren(QPushButton)
             if button.text() == "Add Conditions"
@@ -1587,15 +1587,15 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(grid.getItemPosition(grid.indexOf(conditions)), (2, 0, 1, 2))
         self.assertEqual(
             [
-                grid.getItemPosition(grid.indexOf(button))[:2]
-                for button in (window._saved_templates_btn, window._saved_blot_files_btn)
+                grid.getItemPosition(grid.indexOf(button))
+                for button in (window._saved_blot_files_btn, window._saved_templates_btn)
             ],
-            [(3, 0), (3, 1)],
+            [(3, 0, 1, 2), (4, 0, 1, 2)],
         )
         # "+ Frame" shares its line with the switch for the size marks.
-        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (4, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (5, 0, 1, 1))
         self.assertEqual(
-            grid.getItemPosition(grid.indexOf(window._size_marks_btn)), (4, 1, 1, 1)
+            grid.getItemPosition(grid.indexOf(window._size_marks_btn)), (5, 1, 1, 1)
         )
         self.assertEqual(create_frame.objectName(), "step1PrimaryButton")
         self.assertEqual(add_extra.objectName(), "step1TextButton")
@@ -3167,13 +3167,13 @@ class FigureModeStructureTests(unittest.TestCase):
             ["布局", "填充", "导出"],
         )
         self.assertIn("按 Enter/Return", window._fill_help_btn.toolTip())
-        self.assertEqual(window._saved_blot_files_btn.text(), "已保存印迹图")
+        self.assertEqual(window._saved_blot_files_btn.text(), "打开已保存的印迹图")
         window.set_language("en")
         self.assertEqual(
             [heading.text() for heading in window._step_headings],
             ["Layout", "Fill", "Export"],
         )
-        self.assertEqual(window._saved_blot_files_btn.text(), "Saved Blots")
+        self.assertEqual(window._saved_blot_files_btn.text(), "Open a Saved Blot")
         self.assertIn("Press Enter/Return", window._fill_help_btn.toolTip())
 
     def test_saved_blot_files_open_in_a_dialog_and_return_the_list(self) -> None:

@@ -92,7 +92,7 @@ blots the pixel noise is 10 to 20% of the background, a slope does not make
 the strips differ, and both strips are used. The workbook says for every box
 which it was (**Background from**).
 
-The app warns, in a line under the **Band rows** list and in the export, when
+The app warns, in the notices under the **Band rows** list and in the export, when
 
 - a band contains **saturated pixels**: pixels clipped at the signal end of
   the file's range (the largest value for bright bands, 0 for dark bands on a
@@ -136,7 +136,7 @@ names too wide for their lanes are set smaller, so they do not run into each
 other). **Use Measured Bands** builds it again after changes in Quantify &
 Plot. Everything stays editable: frames, labels, conditions table, text and
 lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
-and **Saved Templates** / **Saved Blots** reuse earlier work.
+and **Open a Saved Blot** / **Open a Saved Template** reuse earlier work.
 
 **Size marks.** Sizes are typed on the figure, not in Quantify & Plot: **kDa
 Marks** shows a mark to the left of every strip; double-click a mark to type
@@ -268,5 +268,5 @@ Run the tests with `python -m pytest` (the Qt tests need
 `QT_QPA_PLATFORM=offscreen` on a machine without a display).
 
 Installers are built by `.github/workflows/build-release.yml` for both
-platforms, and the same workflow runs the tests; `build_macos_local.sh` builds
-the macOS `.dmg` locally.
+platforms (the tests run in `.github/workflows/tests.yml`);
+`build_macos_local.sh` builds the macOS `.dmg` locally.

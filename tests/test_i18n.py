@@ -71,8 +71,8 @@ class ChineseLocalizationTests(unittest.TestCase):
         ]
         self.assertEqual(
             step1_buttons,
-            ["使用已测量的条带", "新建印迹图框", "添加条件", "已保存模板", "+ 图框",
-             "kDa 标记", "已保存印迹图"],
+            ["使用已测量的条带", "新建印迹图框", "添加条件", "打开已保存的模板", "+ 图框",
+             "kDa 标记", "打开已保存的印迹图"],
         )
 
         workspace.set_language(LANG_EN)

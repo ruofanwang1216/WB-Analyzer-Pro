@@ -63,9 +63,8 @@ class TemplateLibraryMixin:
         self._template_list.setParent(self)
         self._template_list.hide()
 
-        # Two full-width buttons start a layout.  Under them, the two saved
-        # libraries side by side (named so a new user knows they hold saved
-        # work), then + Frame.
+        # Full-width buttons: three that start a layout, then the two that
+        # open saved work.  Under them + Frame and kDa Marks side by side.
         actions = QWidget()
         actions.setObjectName("step1Flow")
         actions.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -135,11 +134,11 @@ class TemplateLibraryMixin:
         actions_layout.addWidget(create_condition_btn, 2, 0, 1, 2)
 
         self._saved_templates_btn = styled(
-            QPushButton("Saved Templates"), "step1SavedTemplatesButton", "plain",
+            QPushButton("Open a Saved Template"), "step1SavedTemplatesButton", "plain",
             "Reuse a saved layout", 30,
         )
         self._saved_templates_btn.clicked.connect(self._show_saved_templates_dialog)
-        actions_layout.addWidget(self._saved_templates_btn, 3, 0)
+        actions_layout.addWidget(self._saved_templates_btn, 4, 0, 1, 2)
 
         add_blot_btn = styled(
             QPushButton("+ Frame"), "step1TextButton", "plain",
@@ -147,7 +146,7 @@ class TemplateLibraryMixin:
             30,
         )
         add_blot_btn.clicked.connect(self._on_add_blot_frame)
-        actions_layout.addWidget(add_blot_btn, 4, 0)
+        actions_layout.addWidget(add_blot_btn, 5, 0)
 
         # Size marks ("42 kDa") to the left of every strip, on or off.
         self._size_marks_btn = styled(
@@ -162,14 +161,14 @@ class TemplateLibraryMixin:
               "border-color:#1F6B4A; color:#134A32; font-weight:600; }"
         )
         self._size_marks_btn.clicked.connect(self._on_size_marks_toggled)
-        actions_layout.addWidget(self._size_marks_btn, 4, 1)
+        actions_layout.addWidget(self._size_marks_btn, 5, 1)
 
         self._saved_blot_files_btn = styled(
-            QPushButton("Saved Blots"), "step1SavedBlotFilesButton", "plain",
+            QPushButton("Open a Saved Blot"), "step1SavedBlotFilesButton", "plain",
             "Reopen a figure you saved earlier", 30,
         )
         self._saved_blot_files_btn.clicked.connect(self._show_saved_blot_files_dialog)
-        actions_layout.addWidget(self._saved_blot_files_btn, 3, 1)
+        actions_layout.addWidget(self._saved_blot_files_btn, 3, 0, 1, 2)
         bl.addWidget(actions)
 
         # Hidden state controls keep structure values in sync with loaded or
@@ -230,7 +229,7 @@ class TemplateLibraryMixin:
     def _show_saved_templates_dialog(self) -> None:
         """Browse saved templates with a true FigureCanvas preview."""
         dialog = QDialog(self)
-        dialog.setWindowTitle(tr("Saved Templates", self._language))
+        dialog.setWindowTitle(tr("Open a Saved Template", self._language))
         dialog.setModal(True)
         dialog.setFixedSize(680, 420)
         dialog.setStyleSheet(

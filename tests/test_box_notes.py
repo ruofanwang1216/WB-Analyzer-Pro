@@ -1,0 +1,126 @@
+"""Notices about the boxes: a band left without a box, two bands in one lane.
+
+These are remarks for the person reading the numbers; none of them changes
+a measured value.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from core import box_notes
+from core.blot_auto_detect import detect_blot
+from core.notice_text import notice_lines
+from core.quant_session import QuantSession
+from test_lane_auto_detect import _synthetic_blot
+from utils.i18n import LANG_EN, LANG_ZH_CN
+
+CENTRES = [40.0, 64.0, 88.0, 112.0, 136.0, 160.0]
+AMPLITUDES = [20000.0, 24000.0, 28000.0, 32000.0, 36000.0, 40000.0]
+
+
+def _boxes(pixels: np.ndarray) -> tuple[list[list[tuple]], bool]:
+    found = detect_blot(pixels)
+    rows = [
+        [tuple(lane["bands"][0]["band_rect"]) for lane in row["lanes"]]
+        for row in found["rows"]
+    ]
+    return rows, bool(found["light_on_dark"])
+
+
+def test_fully_boxed_blot_gives_no_note() -> None:
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES, rows=(30, 62))
+    rows, light = _boxes(pixels)
+    assert [len(row) for row in rows] == [6, 6]
+    assert box_notes.unboxed_bands(pixels, rows, light_on_dark=light) == []
+    assert not any(any(row) for row in box_notes.second_bands(pixels, rows, light_on_dark=light))
+
+
+def test_band_beside_the_boxes_is_reported_with_its_side() -> None:
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES, rows=(30, 62))
+    rows, light = _boxes(pixels)
+    rows = [rows[0][:-1], rows[1][1:]]
+    notes = box_notes.unboxed_bands(pixels, rows, light_on_dark=light)
+    assert {"row": 1, "side": "right"} in notes
+    assert {"row": 2, "side": "left"} in notes
+
+
+def test_band_in_a_gap_between_boxes_is_reported() -> None:
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES)
+    rows, light = _boxes(pixels)
+    rows = [rows[0][:2] + rows[0][3:]]
+    assert box_notes.unboxed_bands(pixels, rows, light_on_dark=light) == [
+        {"row": 1, "side": "gap"}
+    ]
+
+
+def test_empty_membrane_beside_the_boxes_gives_no_note() -> None:
+    pixels = _synthetic_blot(CENTRES[:4], AMPLITUDES[:4])
+    rows, light = _boxes(pixels)
+    assert len(rows[0]) == 4
+    assert box_notes.unboxed_bands(pixels, rows, light_on_dark=light) == []
+
+
+def test_two_similar_bands_in_one_lane_are_marked() -> None:
+    # The boxes of a single band, on a blot where each lane holds a second
+    # band of nearly the same strength just below (left to itself, Detect
+    # Band gives such a second band a row of its own, and then nothing is said).
+    rows, light = _boxes(_synthetic_blot(CENTRES, AMPLITUDES))
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES, adjacent=((11.0, 0.9, 3.0),))
+    marks = box_notes.second_bands(pixels, rows, light_on_dark=light)
+    assert marks == [[True] * 6]
+
+
+def test_second_band_with_a_box_of_its_own_is_not_marked() -> None:
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES, adjacent=((11.0, 0.9, 3.0),))
+    rows, light = _boxes(pixels)
+    assert len(rows) == 2
+    assert not any(any(row) for row in box_notes.second_bands(pixels, rows, light_on_dark=light))
+
+
+def test_faint_neighbour_band_is_not_called_a_second_band() -> None:
+    rows, light = _boxes(_synthetic_blot(CENTRES, AMPLITUDES))
+    pixels = _synthetic_blot(CENTRES, AMPLITUDES, adjacent=((11.0, 0.2, 3.0),))
+    assert not any(any(row) for row in box_notes.second_bands(pixels, rows, light_on_dark=light))
+
+
+def _measurement(net: float, **extra) -> dict:
+    values = {
+        "IntDen": net + 100.0, "Net IntDen": net, "Mean": 10.0, "Area": 100.0,
+        "Background": 1.0, "saturated": False,
+    }
+    values.update(extra)
+    return values
+
+
+def test_session_lists_the_new_notices_and_the_sentences_name_the_place() -> None:
+    session = QuantSession()
+    session.set_image_rows(
+        1, "blot.tif",
+        [[_measurement(100.0, second_band=False), _measurement(200.0, second_band=True),
+          _measurement(300.0, **{"Net low": 180.0, "Net high": 420.0})]],
+        unboxed=[{"row": 1, "side": "right"}],
+    )
+    warnings = session.warnings()
+    codes = [code for code, _details in warnings]
+    assert "second_band" in codes
+    assert "wide_range" in codes
+    assert "unboxed_band" in codes
+
+    english = notice_lines(warnings, LANG_EN)
+    assert any("Two bands" in line and "#2" in line for line in english)
+    assert any("right of the boxes" in line and "may be without a box" in line for line in english)
+    # A file name stands in quotation marks, so it is told from the sentence.
+    assert all("\u201cblot.tif\u201d row 1" in line for line in english)
+    assert any("20%" in line and "#3" in line for line in english)
+    chinese = notice_lines(warnings, LANG_ZH_CN)
+    assert len(chinese) == len(english)
+    assert all(a != b for a, b in zip(english, chinese))
+
+    records = session.records()
+    assert [record["Second band"] for record in records] == ["no", "yes", ""]
+
+
+def test_a_notice_is_listed_once_in_the_plain_list() -> None:
+    session = QuantSession()
+    session.set_image_rows(1, "blot.tif", [[_measurement(100.0), _measurement(200.0)]])
+    assert notice_lines(session.warnings(), LANG_EN) == []

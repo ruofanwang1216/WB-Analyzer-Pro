@@ -28,7 +28,7 @@ def test_steps_match_the_video():
     assert list(vt.STEP_STARTS) == sorted(vt.STEP_STARTS)
     assert vt.step_at_time(0.0) == -1
     assert vt.step_at_time(vt.STEP_STARTS[5] + 0.1) == 5
-    assert vt.step_at_time(57.0) == 7
+    assert vt.step_at_time(72.0) == 7
 
 
 def test_clicking_a_step_emits_its_index_and_hover_shows_hand():

@@ -1,7 +1,7 @@
 """core/export_engine.py — PDF, TIFF, and PPTX figure export.
 
-PDF export: uses QPdfWriter + QPainter.  All rendering is done here
-independently of FigureCanvas (no scene reference needed).
+PDF export: writes an exact FigureCanvas snapshot to a one-page PDF
+(QPdfWriter).
 
 PPTX export: uses python-pptx (OPTIONAL).  If the library is unavailable the
 module still loads cleanly; only PPTX_AVAILABLE is set to False and callers
@@ -26,9 +26,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect, QRectF, Qt
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect
 from PySide6.QtGui import (
-    QColor, QFont, QImage, QPainter, QPen,
+    QColor, QImage, QPainter,
 )
 
 from core.image_transform import (
@@ -472,29 +472,7 @@ def _save_presentation_safely(prs, output_path: str) -> None:  # type: ignore[no
 # ── PDF exporter ──────────────────────────────────────────────────────────────
 
 class PDFExporter:
-    """Renders a LayoutResult to a PDF file using QPdfWriter + QPainter.
-
-    All coordinates are converted from PT to EXPORT_DPI pixels via pt_to_px().
-    """
-
-    def export(self, layout: LayoutResult, output_path: str) -> None:
-        from PySide6.QtGui import QPdfWriter, QPageSize
-        from PySide6.QtCore import QSizeF, QMarginsF
-
-        writer = QPdfWriter(output_path)
-        writer.setResolution(int(EXPORT_DPI))
-
-        # Set page size to match the canvas (PT → mm: 1 pt = 25.4/72 mm)
-        w_mm = layout.canvas_width_pt * 25.4 / 72.0
-        h_mm = layout.canvas_height_pt * 25.4 / 72.0
-        writer.setPageSize(QPageSize(QSizeF(w_mm, h_mm), QPageSize.Unit.Millimeter))
-        writer.setPageMargins(QMarginsF(0.0, 0.0, 0.0, 0.0))
-
-        painter = QPainter(writer)
-        try:
-            self._render(painter, layout, EXPORT_DPI)
-        finally:
-            painter.end()
+    """Writes the figure snapshot to a one-page PDF of the figure's size."""
 
     def export_image(
         self,
@@ -527,117 +505,6 @@ class PDFExporter:
             painter.drawImage(target, image)
         finally:
             painter.end()
-
-    # ── Rendering ─────────────────────────────────────────────────────────
-
-    def _render(self, painter: QPainter, layout: LayoutResult, dpi: float) -> None:
-        for item in sorted(layout.items, key=lambda i: i.z_order):
-            self._draw_item(painter, item, dpi)
-
-    def _draw_item(self, painter: QPainter, item: LayoutItem, dpi: float) -> None:
-        x = pt_to_px(item.x_pt, dpi)
-        y = pt_to_px(item.y_pt, dpi)
-        w = pt_to_px(item.w_pt, dpi)
-        h = pt_to_px(item.h_pt, dpi)
-        rect = QRectF(x, y, max(w, 1.0), max(h, 1.0))
-        irect = QRect(int(x), int(y), max(int(w), 1), max(int(h), 1))
-
-        if item.kind == "blot":
-            self._draw_blot(painter, item, irect, dpi)
-
-        elif item.kind in ("label", "mw", "title", "panel_letter", "table_cell"):
-            self._draw_text(painter, item, rect)
-
-        elif item.kind == "line":
-            pen = QPen(QColor(item.line_color or "#AAAAAA"))
-            pen.setWidthF(pt_to_px(item.line_width_pt, dpi))
-            painter.setPen(pen)
-            painter.drawLine(int(x), int(y), int(x + w), int(y + h))
-
-        elif item.kind == "divider":
-            pen = QPen(QColor("#BBBBBB"))
-            pen.setWidthF(pt_to_px(0.3, dpi))
-            pen.setStyle(Qt.PenStyle.DashLine)
-            painter.setPen(pen)
-            painter.drawLine(int(x), int(y), int(x), int(y + h))
-
-    def _draw_blot(
-        self, painter: QPainter, item: LayoutItem, rect: QRect, dpi: float
-    ) -> None:
-        if item.image_path and Path(item.image_path).exists():
-            if item.preserve_image_aspect:
-                # The crop box itself, not its rounding to whole pixels: it
-                # has the proportions of the frame and so fills it.
-                img, (view_x, view_y, view_w, view_h) = crop_qimage_around(
-                    item.image_path,
-                    item.image_crop_px,
-                    item.image_transform,
-                    geometry_transform=item.geometry_transform,
-                )
-                if not img.isNull():
-                    placement = aspect_fit_placement(
-                        view_w, view_h, rect.width(), rect.height()
-                    )
-                    painter.drawImage(
-                        QRectF(
-                            rect.x() + placement.x,
-                            rect.y() + placement.y,
-                            placement.width,
-                            placement.height,
-                        ),
-                        img,
-                        QRectF(view_x, view_y, view_w, view_h),
-                    )
-                    return
-            else:
-                img = _crop_qimage(
-                    item.image_path,
-                    item.image_crop_px,
-                    item.image_transform,
-                    geometry_transform=item.geometry_transform,
-                )
-                if not img.isNull():
-                    painter.drawImage(QRectF(rect), img)
-                    return
-        # Placeholder — grey rectangle with dashed border
-        painter.fillRect(rect, QColor("#D8D8D8"))
-        pen = QPen(QColor("#AAAAAA"))
-        pen.setStyle(Qt.PenStyle.DashLine)
-        pen.setWidthF(pt_to_px(0.5, dpi))
-        painter.setPen(pen)
-        painter.drawRect(rect)
-
-    def _draw_text(
-        self, painter: QPainter, item: LayoutItem, rect: QRectF
-    ) -> None:
-        font = QFont(item.font_family)
-        font.setPointSizeF(item.font_size_pt)
-        font.setBold(item.bold)
-        font.setItalic(item.italic)
-        font.setUnderline(item.underline)
-        painter.setFont(font)
-        painter.setPen(QColor("#000000"))
-
-        h_flag = {
-            "center": Qt.AlignmentFlag.AlignHCenter,
-            "right":  Qt.AlignmentFlag.AlignRight,
-        }.get(item.align, Qt.AlignmentFlag.AlignLeft)
-        flags = h_flag | Qt.AlignmentFlag.AlignVCenter
-        if item.rotation:
-            painter.save()
-            try:
-                center = rect.center()
-                painter.translate(center)
-                painter.rotate(item.rotation)
-                painter.translate(-center)
-                painter.drawText(rect, flags, item.text)
-                painter.setOpacity(0.28)
-                painter.translate(0.18, 0.0)
-                painter.drawText(rect, flags, item.text)
-            finally:
-                painter.restore()
-            return
-        painter.drawText(rect, flags, item.text)
 
 
 # ── TIFF exporter ─────────────────────────────────────────────────────────────

@@ -1,0 +1,219 @@
+[
+ {
+  "t": 1796569180.5524569,
+  "kind": "req",
+  "method": "GET",
+  "url": "https://www.tiaodaibao.com/api/currentUser?skipErrorHandler=true",
+  "type": "xhr",
+  "ctype": "",
+  "body_len": 0,
+  "body_head": ""
+ },
+ {
+  "t": 1796569181.397017,
+  "kind": "resp",
+  "status": 403,
+  "url": "https://www.tiaodaibao.com/api/currentUser?skipErrorHandler=true",
+  "ctype": "application/json; charset=utf-8",
+  "len": 157,
+  "json": {
+   "timestamp": 1796569181267,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/currentUser?skipErrorHandler=true"
+  }
+ },
+ {
+  "kind": "mark",
+  "what": "upload"
+ },
+ {
+  "kind": "mark",
+  "what": "crop"
+ },
+ {
+  "t": 1796569219.780556,
+  "kind": "req",
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/subtract-background",
+  "type": "xhr",
+  "ctype": "application/json",
+  "body_len": 19850,
+  "body_head": "{\"imageData\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArgAAABDCAYAAAB3CnbcAAAQAElEQVR4AezdiXoryXEsYIR0Jcu7vNvv/3De..."
+ },
+ {
+  "t": 1796569222.404216,
+  "kind": "resp",
+  "status": 403,
+  "url": "https://www.tiaodaibao.com/api/subtract-background",
+  "ctype": "application/json; charset=utf-8",
+  "len": 143,
+  "json": {
+   "timestamp": 1796569222285,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/subtract-background"
+  }
+ },
+ {
+  "kind": "mark",
+  "what": "ai_auto_box"
+ },
+ {
+  "t": 1796569225.330583,
+  "kind": "req",
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/v2/strip-detections",
+  "type": "xhr",
+  "ctype": "multipart/form-data; boundary=----WebKitFormBoundarypGZ2EpawLTT5K0Cd",
+  "body_len": 0,
+  "body_head": ""
+ },
+ {
+  "t": 1796569259.6498802,
+  "kind": "resp",
+  "status": 200,
+  "url": "https://www.tiaodaibao.com/api/v2/strip-detections",
+  "ctype": "application/json; charset=utf-8",
+  "len": 1304,
+  "json": {
+   "requestId": "99014809-e5db-496a-8025-3149bb923bf8",
+   "algorithmVersion": "legacy-projection-2.4.0",
+   "image": {
+    "width": 696,
+    "height": 520
+   },
+   "roi": {
+    "coordinateSpace": "original-pixels",
+    "polygon": [
+     {
+      "x": 0.24695976109870799,
+      "y": 139.22705314009664
+     },
+     {
+      "x": 696,
+      "y": 139.22705314009664
+     },
+     {
+      "x": 696,
+      "y": 206.85990338164254
+     },
+     {
+      "x": 0.24695976109870799,
+      "y": 206.85990338164254
+     }
+    ],
+    "width": 696,
+    "height": 68
+   },
+   "expectedCount": 6,
+   "detectedCount": 3,
+   "detections": [
+    {
+     "id": "detection-1",
+     "source": "detected",
+     "confidence": 1,
+     "roiBox": {
+      "x": 28,
+      "y": 0,
+      "width": 198,
+      "height": 14
+     },
+     "originalPolygon": [
+      {
+       "x": 28.237024,
+       "y": 139.227051
+      },
+      {
+       "x": 226.166763,
+       "y": 139.227051
+      },
+      {
+       "x": 226.166763,
+       "y": 153.151459
+      },
+      {
+       "x": 28.237024,
+       "y": 153.151459
+      }
+     ]
+    },
+    {
+     "id": "detection-2",
+     "source": "detected",
+     "confidence": 0.857255,
+     "roiBox": {
+      "x": 270,
+      "y": 2,
+      "width": 198,
+      "height": 14
+     },
+     "originalPolygon": [
+      {
+       "x": 270.151154,
+       "y": 141.216248
+      },
+      {
+       "x": 468.080902,
+       "y": 141.216248
+      },
+      {
+       "x": 468.080902,
+       "y": 155.140671
+      },
+      {
+       "x": 270.151154,
+       "y": 155.140671
+      }
+     ]
+    },
+    {
+     "id": "detection-3",
+     "source": "detected",
+     "confidence": 0.72778,
+     "roiBox": {
+      "x": 492,
+      "y": 0,
+      "width": 198,
+      "height": 14
+     },
+     "originalPolygon": [
+      {
+       "x": 492.072388,
+       "y": 139.227051
+      },
+      {
+       "x": 690.002136,
+       "y": 139.227051
+      },
+      {
+       "x": 690.002136,
+       "y": 153.151459
+      },
+      {
+       "x": 492.072388,
+       "y": 153.151459
+      }
+     ]
+    }
+   ],
+   "warnings": [
+    {
+     "code": "COUNT_MISMATCH",
+     "message": "Expected 6 bands but detected 3."
+    }
+   ],
+   "processingMs": 3630.717
+  }
+ },
+ {
+  "kind": "mark",
+  "what": "extract"
+ },
+ {
+  "kind": "mark",
+  "what": "extract refused: "
+ }
+]

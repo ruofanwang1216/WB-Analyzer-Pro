@@ -1,0 +1,162 @@
+[
+ {
+  "i": 1,
+  "method": "GET",
+  "url": "https://www.tiaodaibao.com/api/currentUser?skipErrorHandler=true",
+  "req": null,
+  "resp": {
+   "timestamp": 1796523429040,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/currentUser?skipErrorHandler=true"
+  }
+ },
+ {
+  "i": 2,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/subtract-background",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArgAAABGCAYAAA...(34494 chars)"
+  },
+  "resp": {
+   "timestamp": 1796523454956,
+   "status": 403,
+   "error": "missing required parameters",
+   "message": "没有提供令牌",
+   "path": "/api/subtract-background"
+  }
+ },
+ {
+  "i": 3,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/invert-colors",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArgAAABGCAYAAA...(34494 chars)"
+  },
+  "resp": {
+   "message": "Image colors inverted successfully",
+   "path": "https://www.tiaodaibao.com/processed/invert-280d64b7-d5aa-4e98-9832-d97b1d6bdcbe.png",
+   "relativePath": "/processed/invert-280d64b7-d5aa-4e98-9832-d97b1d6bdcbe.png"
+  }
+ },
+ {
+  "i": 4,
+  "method": "POST",
+  "url": "https://www.tiaodaibao.com/api/measure-rectangles",
+  "req": {
+   "imageData": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArgAAABGCAIAAA...(19410 chars)",
+   "rectangles": [
+    {
+     "x": 63,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 135,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 207,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 278,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 350,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 422,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 494,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    },
+    {
+     "x": 566,
+     "y": 24,
+     "width": 66,
+     "height": 23
+    }
+   ]
+  },
+  "resp": {
+   "message": "Rectangles measured successfully",
+   "measurements": [
+    {
+     "IntDen": 51448,
+     "Area": 1518,
+     "Mean": 33.892,
+     "Min": 5,
+     "Max": 97
+    },
+    {
+     "IntDen": 40797,
+     "Area": 1518,
+     "Mean": 26.875,
+     "Min": 6,
+     "Max": 75
+    },
+    {
+     "IntDen": 30172,
+     "Area": 1518,
+     "Mean": 19.876,
+     "Min": 5,
+     "Max": 52
+    },
+    {
+     "IntDen": 23745,
+     "Area": 1518,
+     "Mean": 15.642,
+     "Min": 5,
+     "Max": 38
+    },
+    {
+     "IntDen": 19425,
+     "Area": 1518,
+     "Mean": 12.796,
+     "Min": 5,
+     "Max": 29
+    },
+    {
+     "IntDen": 15224,
+     "Area": 1518,
+     "Mean": 10.029,
+     "Min": 5,
+     "Max": 20
+    },
+    {
+     "IntDen": 13061,
+     "Area": 1518,
+     "Mean": 8.604,
+     "Min": 5,
+     "Max": 15
+    },
+    {
+     "IntDen": 10862,
+     "Area": 1518,
+     "Mean": 7.155,
+     "Min": 5,
+     "Max": 10
+    }
+   ]
+  }
+ }
+]

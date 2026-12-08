@@ -1,0 +1,48 @@
+S01_dilution_flat: rows=2 bands=6 load=0.39s process=0.05s
+Traceback (most recent call last):
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/scripts/wisp_run.py", line 45, in <module>
+    pg.set_input_files('input[aria-label="Import band image"]', f)
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/sync_api/_generated.py", line 20605, in set_input_files
+    self._sync(
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/_impl/_sync_base.py", line 124, in _sync
+    return task.result()
+           ^^^^^^^^^^^^^
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/_impl/page.py", line 1487, in set_input_files
+    return await self._main_frame.set_input_files(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/_impl/frame.py", line 1071, in set_input_files
+    converted = await convert_input_files(files, self.page.context)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/_impl/element_handle.py", line 647, in convert_input_files
+    await resolve_paths_and_directory_for_input_files(items)
+  File "/Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/venv/lib/python3.12/site-packages/playwright/_impl/element_handle.py", line 614, in resolve_paths_and_directory_for_input_files
+    item_stat = os.stat(item)
+                ^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'S02_dilution_gradient.tif'
+S04_two_groups_fold2: rows=2 bands=6 load=0.39s process=0.05s
+S04_two_groups_fold2: rows=2 bands=6 load=0.36s process=0.05s
+S04_two_groups_fold2: rows=2 bands=6 load=0.36s process=0.05s
+01_clean_single_row_6lanes: rows=3 bands=0 load=0.35s process=0.03s
+02_clean_two_rows_with_gap: rows=2 bands=0 load=0.35s process=0.04s
+03_vinculin_hires_two_groups: rows=1 bands=0 load=0.39s process=0.04s
+04_MEK_vinculin_two_strips: rows=3 bands=0 load=0.35s process=0.03s
+05_doublets_8lanes_two_strips: rows=5 bands=0 load=0.35s process=0.04s
+06_four_groups_faint_lane: rows=3 bands=6 load=0.35s process=0.05s
+07_strong_vs_faint: rows=3 bands=0 load=0.35s process=0.03s
+08_IP_strong_input_weak: rows=1 bands=1 load=0.36s process=0.04s
+09_saturated_blowout: rows=1 bands=2 load=0.35s process=0.05s
+10_high_background_two_rows: rows=4 bands=0 load=0.35s process=0.03s
+11_very_low_signal_noisy: rows=2 bands=0 load=0.35s process=0.03s
+12_smile_curved_band: rows=5 bands=0 load=0.35s process=0.04s
+13_tilted_noisy_pERK: rows=3 bands=0 load=0.34s process=0.03s
+14_stitched_membranes_uneven: rows=3 bands=0 load=0.35s process=0.03s
+15_smear_heavy_chain_IP: rows=2 bands=0 load=0.35s process=0.03s
+16_fuzzy_wide_bands: rows=1 bands=0 load=0.35s process=0.03s
+17_ladder_many_bands: rows=5 bands=0 load=0.35s process=0.03s
+18_many_lanes_many_bands: rows=8 bands=0 load=0.35s process=0.02s
+19_methyl_K_screening_multiband: rows=2 bands=0 load=0.35s process=0.02s
+20_four_quadrants_tags: rows=3 bands=0 load=0.35s process=0.01s
+21_blob_artifact: rows=2 bands=0 load=0.35s process=0.01s
+22_specks_streak_artifact: rows=6 bands=0 load=0.35s process=0.03s
+23_auto_exposure_hires_doublet: rows=2 bands=2 load=0.40s process=0.04s
+24_merged_chemi_with_marker: rows=4 bands=0 load=0.36s process=0.02s
