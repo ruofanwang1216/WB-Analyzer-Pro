@@ -3,7 +3,7 @@ from config.paths import APP_FOLDER_NAME, app_data_dir
 APP_NAME = "WB Analyzer Pro"
 # Single source of truth for the version: pyinstaller.spec and the Windows
 # installer build both read it from here.
-VERSION = "0.4.0"
+VERSION = "1.0.0"
 # Where the source code and the installers are published; written into the
 # methods text and the analysis record of every export.
 APP_URL = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
