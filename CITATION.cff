@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use WB Analyzer Pro in your work, please cite it as below."
+type: software
+title: "WB Analyzer Pro"
+authors:
+  - family-names: Wang
+    given-names: Ruofan
+version: 1.0.0
+date-released: 2026-12-08
+doi: 10.5281/zenodo.24988538
+license: MIT
+repository-code: "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
