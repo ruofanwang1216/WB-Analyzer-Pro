@@ -1,5 +1,7 @@
 # WB Analyzer Pro
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24988538.svg)](https://doi.org/10.5281/zenodo.24988538)
+
 Desktop app for Western blot quantification and figure layout, for Windows and
 macOS. The analysis runs in Python inside the app: no ImageJ or other program
 is needed.
@@ -270,6 +272,13 @@ Run the tests with `python -m pytest` (the Qt tests need
 Installers are built by `.github/workflows/build-release.yml` for both
 platforms (the tests run in `.github/workflows/tests.yml`);
 `build_macos_local.sh` builds the macOS `.dmg` locally.
+
+## How to cite
+
+If you use WB Analyzer Pro in your work, please cite the archived release:
+
+> Wang, R. (2026). WB Analyzer Pro (v1.0.0). Zenodo.
+> https://doi.org/10.5281/zenodo.24988538
 
 ## Licence
 
