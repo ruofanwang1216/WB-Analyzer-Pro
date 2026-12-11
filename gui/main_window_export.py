@@ -22,8 +22,10 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
-from core import band_clarity, measure, provenance
-from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text
+from core import band_clarity, blank, measure, provenance
+from core.quant_session import (
+    ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
+)
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
@@ -195,6 +197,35 @@ class ExportMixin:
             "no_ratio": no_ratio,
             "cut_bands": cut_bands,
             "notices": notice_lines(session.warnings(), LANG_EN),
+            # What an empty box measures, row by row (lane profile only).
+            "blank": {
+                "corrected": sum(
+                    1 for row in rows
+                    if any(m.get("Blank median") is not None for m in row.measurements)
+                ),
+                "uncorrected": [
+                    {"image": row.image_name, "row": row.row_number,
+                     "lanes": lane_ranges([
+                         int(m.get("lane", index))
+                         for index, m in enumerate(row.measurements, start=1)
+                         if m.get("Blank correction") and m.get("Blank median") is None
+                     ])}
+                    for row in rows
+                    if any(
+                        m.get("Blank correction") and m.get("Blank median") is None
+                        for m in row.measurements
+                    )
+                ],
+                "below": [
+                    {"image": row.image_name, "row": row.row_number,
+                     "lanes": lane_ranges([
+                         int(m.get("lane", index))
+                         for index, m in enumerate(row.measurements, start=1)
+                         if m.get("Below blank")
+                     ])}
+                    for row in rows if row.blank_bands
+                ],
+            },
             "images": images,
         }
 
@@ -228,6 +259,18 @@ class ExportMixin:
                         "net_volume": m.get("Net IntDen"),
                         "net_volume_range": (
                             None if m.get("Net low") is None else [m.get("Net low"), m.get("Net high")]
+                        ),
+                        "net_volume_range_sides_only": (
+                            None if m.get("Net side low") is None
+                            else [m.get("Net side low"), m.get("Net side high")]
+                        ),
+                        "net_volume_uncorrected": m.get("Net uncorrected", m.get("Net IntDen")),
+                        "blank_median": m.get("Blank median"),
+                        "blank_limit": m.get("Blank limit"),
+                        "blank_boxes": m.get("Blank boxes"),
+                        "blank_correction": m.get("Blank correction"),
+                        "above_blank": (
+                            None if m.get("Below blank") is None else not m.get("Below blank")
                         ),
                         "saturated_px": m.get("Saturated"),
                         "band_seen": m.get("band_seen"),
@@ -288,6 +331,11 @@ class ExportMixin:
                 "box_cuts_band_share": measure.CUT_SHARE,
                 "net_volume_range_shift_px": measure.ROBUST_SHIFT_PX,
                 "net_volume_range_grow_px": measure.ROBUST_GROW_PX,
+                "blank_boxes_needed": blank.MIN_BLANK_BOXES,
+                "blank_boxes_at_most": blank.MAX_BLANK_BOXES,
+                "blank_limit_percentile": blank.LIMIT_PERCENTILE,
+                "blank_within_box_heights": blank.NEAR_BOX_HEIGHTS,
+                "blank_stands_out_at_sd": blank.STANDS_OUT,
                 "band_seen_contrast": band_clarity.SEEN_CONTRAST,
                 "band_seen_faint_significance": band_clarity.FAINT_SIGNIFICANCE,
                 "band_seen_faint_share": band_clarity.FAINT_SHARE,

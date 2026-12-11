@@ -111,6 +111,15 @@ def notice_lines(
             "otherwise move the box onto its band, or delete the row.",
             where="; ".join(empty),
         ))
+    below = bands("below_blank")
+    if below:
+        lines.append(say(
+            "Not above blank: {where}",
+            "Not above the blank in {where}: the box measures no more than empty membrane "
+            "does (the 95th percentile of blank boxes on this image), so it has no net "
+            "volume. If a lane is empty that is as it should be.",
+            where="; ".join(below),
+        ))
     if saturated:
         lines.append(say(
             "Saturated: {where}",

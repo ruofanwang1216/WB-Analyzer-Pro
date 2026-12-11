@@ -76,6 +76,7 @@ class QuantifyMixin:
         self._quant_dirty_slots: set[int] = set()
         self._quant_pixel_cache: dict[int, tuple[tuple, np.ndarray]] = {}
         self._quant_noise_cache: dict[int, tuple[np.ndarray, float]] = {}
+        self._quant_blank_cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         # Whether the bands of each image are brighter than its membrane.
         self._quant_polarity_cache: dict[int, tuple[np.ndarray, bool]] = {}
         # What the boxes were before each change, newest last (see _quant_remember).
@@ -110,6 +111,7 @@ class QuantifyMixin:
         self._quant_dirty_slots.discard(slot_index)
         self._quant_pixel_cache.pop(slot_index, None)
         self._quant_noise_cache.pop(slot_index, None)
+        self._quant_blank_cache.pop(slot_index, None)
         self._quant_polarity_cache.pop(slot_index, None)
         self._quant_forget_undo(slot_index)
         if forget_image:
@@ -907,6 +909,49 @@ class QuantifyMixin:
             log.exception("Looking beside the boxes failed")
             return [False] * len(band_rois), [], nothing
 
+    def _quant_correct_for_blank(
+        self, slot_index: int, raw: np.ndarray, band_rois: list[dict], results: list[dict],
+    ) -> None:
+        """Take what an empty box measures off the boxes of one image (lane profile only).
+
+        Each row of boxes gets its own blank, from blank boxes of its size on
+        the membrane beside the rows of the image (``core.blank``).
+        """
+        from core import blank
+        from core.measure import METHOD_PROFILE
+
+        if self._quant_session.background_method != METHOD_PROFILE or len(results) != len(band_rois):
+            return
+        shown = self._quant_pixels(slot_index)
+        if shown is None or not all("profile" in roi for roi in band_rois):
+            return
+        try:
+            cached = self._quant_blank_cache.get(slot_index)
+            if cached is None or cached[0] is not shown:
+                cached = (shown, blank.occupied(shown))
+                self._quant_blank_cache[slot_index] = cached
+            taken = cached[1]
+            numbers = sorted({int(roi["band"]) for roi in band_rois})
+            boxes = {
+                number: [tuple(roi["profile"]["rect"]) for roi in band_rois if int(roi["band"]) == number]
+                for number in numbers
+            }
+            for number in numbers:
+                members = [
+                    (roi, measured) for roi, measured in zip(band_rois, results)
+                    if int(roi["band"]) == number
+                ]
+                first = members[0][0]
+                found = blank.blank_of_row(
+                    raw, taken, boxes[number], [boxes[other] for other in numbers],
+                    to_canvas=first["profile"].get("to_canvas"),
+                    limited=any(roi["profile"].get("limited") for roi, _m in members),
+                    light_on_dark=bool(first.get("light_on_dark", True)),
+                )
+                blank.apply_blank([measured for _roi, measured in members], found)
+        except Exception:  # the measured values stay as they are
+            log.exception("The blank of the image could not be worked out")
+
     def _quant_measure_dirty_slots(self) -> None:
         for slot_index in sorted(self._quant_dirty_slots):
             self._quant_measure_slot(slot_index, refresh=False)
@@ -936,6 +981,7 @@ class QuantifyMixin:
             except Exception:
                 log.exception("Band measurement failed")
                 results = []
+            self._quant_correct_for_blank(slot_index, raw, band_rois, results)
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
             canvas.set_auto_band_baselines(
@@ -1053,6 +1099,36 @@ class QuantifyMixin:
                                       + ("baseline)" if profiled else "background strips)")),
             ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
                                       "far the number depends on where exactly the box was drawn"),
+            *([
+                ("Net volume low / high (sides only)",
+                 "Lowest and highest net volume when only the left and right edge of the box "
+                 "are moved: the boxes beside the drawn one are measured over the baseline of "
+                 "the drawn box (the same first and last row), with their own columns. Where "
+                 "the full range is much wider than this one, the value depends on where the "
+                 "top and bottom of the box sit"),
+                ("Net volume uncorrected", "The net volume as measured over the baseline, before "
+                                           "the blank median was subtracted"),
+                ("Blank median", "What an empty box measures: the median net volume of the blank "
+                                 "boxes of this row. It is subtracted from the net volume, its "
+                                 "low and high; add it to undo the correction"),
+                ("Blank limit (95th percentile)", "The 95th percentile of the blank boxes, in "
+                                                  "uncorrected values"),
+                ("Blank boxes", "How many blank boxes of the kind of this box were measured for the row (at "
+                                "most 1000 of both kinds together): "
+                                "boxes of the row's box size on bare membrane, in the columns of "
+                                "the rows of boxes of the image, within 5 box heights above or "
+                                "below a row and no further than the first thing that crosses "
+                                "the lane, clear of every box and of everything that stands out "
+                                "of the ground by more than 3 robust standard deviations"),
+                ("Blank correction", "subtracted, or not made: with fewer than 50 blank boxes "
+                                     "the net volume is left as measured. A box whose baseline "
+                                     "ends at an edge of the box (Background from: box edge) is "
+                                     "compared with blank boxes that ended the same way, every "
+                                     "other box with the others: on empty membrane the first "
+                                     "kind measures the slope of the ground, the second the noise"),
+                ("Above blank", "no: the uncorrected net volume does not exceed the blank limit; "
+                                "the box cannot be told from empty membrane and has no net volume"),
+            ] if profiled else []),
             ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
                                  "holds no band or measures zero or less"),
             ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "

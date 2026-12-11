@@ -593,17 +593,18 @@ def profile_background(
     is what stands above it, summed over the rows between the ends, which may
     lie a little outside the box when the band does.
 
-    Returns ``{"net", "level", "source", "rows", "area", "joined"}``: the net volume
-    (positive for a band, whatever the polarity), the mean baseline per
-    pixel in image values, how each end was found, the first and last row of
-    the baseline on the image as shown, and the pixels between them.  ``net``
-    is None when the box lies outside the image.
+    Returns ``{"net", "level", "source", "rows", "area", "joined", "kinds"}``:
+    the net volume (positive for a band, whatever the polarity), the mean
+    baseline per pixel in image values, how each end was found, the first
+    and last row of the baseline on the image as shown, and the pixels
+    between them.  ``net`` is None when the box lies outside the image.
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
     sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"))
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
+        "kinds": None,
     }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
@@ -639,7 +640,18 @@ def profile_background(
     kinds: dict[int, str] = {}
     ends: dict[int, int] = {}
     passed_tops: list[int] = []
+    # ``spec["ends"]``: the baseline of another box is laid under these
+    # columns (rows on the image as shown, and how each end was found); the
+    # ends are not looked for again.  Used for the sideways range.
+    given = spec.get("ends")
+    if given is not None:
+        row_above, row_below = (int(row) - first - low for row in given["rows"])
+        ends[-1] = min(max(row_above, 0), count - 1)
+        ends[1] = min(max(row_below, ends[-1]), count - 1)
+        kinds[-1], kinds[1] = given["kinds"]
     for step, edge, limit in ((-1, edge_above, 0), (1, edge_below, count - 1)):
+        if given is not None:
+            break
         if limited and peak == edge:
             kinds[step], ends[step] = ANCHOR_SHOULDER, edge
             continue
@@ -683,10 +695,11 @@ def profile_background(
         return int(candidates[int(np.argmin(slopes))])
 
     above, below = ends[-1], ends[1]
-    if kinds[-1] == ANCHOR_TANGENT and kinds[1] != ANCHOR_SHOULDER:
-        above = touching(below, -1)
-    if kinds[1] == ANCHOR_TANGENT and kinds[-1] != ANCHOR_SHOULDER:
-        below = touching(above, 1)
+    if given is None:
+        if kinds[-1] == ANCHOR_TANGENT and kinds[1] != ANCHOR_SHOULDER:
+            above = touching(below, -1)
+        if kinds[1] == ANCHOR_TANGENT and kinds[-1] != ANCHOR_SHOULDER:
+            below = touching(above, 1)
     span = np.arange(above, below + 1)
     if limited:
         baseline = (
@@ -719,6 +732,7 @@ def profile_background(
         rows=(first + low + above, first + low + below),
         area=int(round(area)),
         joined=joined,
+        kinds=(kinds[-1], kinds[1]),
     )
     return result
 
@@ -798,6 +812,45 @@ def _net_volume_range(
             continue
         total = float(np.sum(selected, dtype=np.float64))
         values.append(round(sign * (total - level * selected.size), 3))
+    return min(values), max(values)
+
+
+def _sideways_range(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    measured: dict[str, Any],
+    variants: list[dict[str, Any]],
+    light_on_dark: bool,
+) -> tuple[float | None, float | None]:
+    """Lowest and highest net volume when only the sides of the box are moved.
+
+    The boxes beside the drawn one are measured again over the baseline of
+    the drawn box: the same first and last row, each end of the same kind,
+    and only the columns of the moved box.  What is left is how far the
+    number depends on where the left and right edge of the box sit; the full
+    range (``_net_volume_range``) also holds what the top and bottom do.
+    """
+    if measured.get("net") is None or measured.get("rows") is None:
+        return None, None
+    _x, y, _width, height = (float(value) for value in spec["rect"])
+    ends = {"rows": tuple(measured["rows"]), "kinds": tuple(measured["kinds"])}
+    values = [round(float(measured["net"]), 3)]
+    done: set[tuple[float, float]] = set()
+    for variant in variants:
+        other = variant.get("profile")
+        if other is None:
+            continue
+        x, _y, width, _height = (float(value) for value in other["rect"])
+        if (x, width) in done:
+            continue
+        done.add((x, width))
+        beside = profile_background(
+            raw_image,
+            {**other, "rect": (x, y, width, height), "ends": ends},
+            light_on_dark=light_on_dark,
+        )
+        if beside["net"] is not None:
+            values.append(round(beside["net"], 3))
     return min(values), max(values)
 
 
@@ -890,6 +943,11 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 )
                 row["Net low"] = low
                 row["Net high"] = high
+                if profiled is not None:
+                    row["Net side low"], row["Net side high"] = _sideways_range(
+                        raw_image, geometry["profile"], profiled,
+                        geometry["robustness"], light_on_dark,
+                    )
         results.append(row)
         log.info("Lane %d: %s", lane_index, row)
     return results

@@ -134,6 +134,49 @@ def _division_sentences(info: dict[str, Any], volume: str) -> list[str]:
     return out
 
 
+def _blank_sentences(info: dict[str, Any]) -> list[str]:
+    """How the net volumes were corrected for what an empty box measures."""
+    blank = info.get("blank") or {}
+    if info.get("background_method", "profile") != "profile":
+        return []
+    uncorrected = [
+        f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
+        for entry in blank.get("uncorrected", [])
+    ]
+    out: list[str] = []
+    if blank.get("corrected"):
+        out.append(
+            "Because a baseline drawn between two low points of a noisy profile leaves a "
+            "small positive value even where there is no band, the blank of each row of "
+            "bands was measured: boxes of the size of the row's boxes (up to 1000, at least "
+            "50) were placed on bare membrane in the lanes above and below the bands of the "
+            "image, clear of every band, and measured in the same way. Their median was "
+            "subtracted from the net volume of every band of the row, and a band whose "
+            "uncorrected net volume did not exceed the 95th percentile of the blank boxes "
+            "was reported as not above the blank, without a value. Boxes whose baseline "
+            "ended at an edge of the box were compared with blank boxes of that kind only."
+        )
+        below = [
+            f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
+            for entry in blank.get("below", [])
+        ]
+        if below:
+            out.append("Not above the blank: " + "; ".join(below) + ".")
+        if uncorrected:
+            out.append(
+                "No blank correction was made where fewer than 50 blank boxes of the kind of "
+                "the box fitted on bare membrane: " + "; ".join(uncorrected) + "."
+            )
+    elif uncorrected:
+        out.append(
+            "The net volumes were not corrected for the blank (the small positive value a "
+            "baseline between two low points of a noisy profile leaves on empty membrane), "
+            "because fewer than 50 blank boxes fitted on bare membrane beside the bands: "
+            + "; ".join(uncorrected) + "."
+        )
+    return out
+
+
 def methods_paragraph(info: dict[str, Any]) -> str:
     """The quantification method, as it was actually run."""
     targets = join_names(info.get("targets", [])) or "the target protein"
@@ -176,6 +219,8 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         )
     else:
         parts.append("No background was subtracted.")
+    if net:
+        parts.extend(_blank_sentences(info))
     named = _division_sentences(info, volume)
     if named:
         parts.extend(named)

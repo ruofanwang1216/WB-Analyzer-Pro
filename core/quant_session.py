@@ -124,9 +124,11 @@ def _overlap(first: list[dict[str, Any]], second: list[dict[str, Any]]) -> float
     return width * height / smaller
 
 
-def net_range_percent(measurement: dict[str, Any]) -> float | None:
+def net_range_percent(
+    measurement: dict[str, Any], low_key: str = "Net low", high_key: str = "Net high",
+) -> float | None:
     """Half the spread of the net volume under small box changes, in percent of it."""
-    net, low, high = (measurement.get(key) for key in ("Net IntDen", "Net low", "Net high"))
+    net, low, high = (measurement.get(key) for key in ("Net IntDen", low_key, high_key))
     if net is None or low is None or high is None or float(net) <= 0:
         return None
     return round((float(high) - float(low)) / 2.0 / float(net) * 100.0, 1)
@@ -228,6 +230,15 @@ class BandRow:
         ]
 
     @property
+    def blank_bands(self) -> list[str]:
+        """The boxes ("#7") that measure no more than empty membrane does."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Below blank")
+        ]
+
+    @property
     def unsteady_bands(self) -> list[str]:
         """The boxes ("#7") whose net volume depends much on where the box sits."""
         out: list[str] = []
@@ -251,7 +262,10 @@ class BandRow:
         for index, m in enumerate(self.measurements, start=1):
             lane = int(m.get("lane", index))
             value = values.get(lane)
-            if m.get("band_seen") is False or (value is not None and value <= 0):
+            if (
+                m.get("band_seen") is False or m.get("Below blank")
+                or (value is not None and value <= 0)
+            ):
                 out.append(lane)
         return out
 
@@ -785,6 +799,9 @@ class QuantSession:
 
         Codes: ``"saturated"`` (image, row, lanes); ``"no_band"`` (image, row,
         bands): boxes in which no band stands out of the background;
+        ``"below_blank"`` (image, row, bands): boxes that measure no more than
+        empty membrane (they have no net volume; a box that could not be
+        corrected for the blank is not a notice, the export says it);
         ``"lane_mismatch"``
         (replicate, and protein when it has a name): a target row and the row
         it is divided by have different numbers of lanes; ``"separate_images"``
@@ -821,6 +838,15 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "bands": ", ".join(empty),
+                }))
+            # Named once: a box without a band is not named again for
+            # measuring no more than empty membrane.
+            below = [band for band in row.blank_bands if band not in set(empty)]
+            if below:
+                notes.append(("below_blank", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(below),
                 }))
             cut = row.cut_bands
             if cut:
@@ -936,6 +962,19 @@ class QuantSession:
                     "Net volume low": m.get("Net low"),
                     "Net volume high": m.get("Net high"),
                     "Net volume range (±%)": net_range_percent(m),
+                    "Net volume low (sides only)": m.get("Net side low"),
+                    "Net volume high (sides only)": m.get("Net side high"),
+                    "Net volume range, sides only (±%)": net_range_percent(
+                        m, "Net side low", "Net side high"
+                    ),
+                    "Net volume uncorrected": m.get("Net uncorrected", m.get("Net IntDen")),
+                    "Blank median": m.get("Blank median"),
+                    "Blank limit (95th percentile)": m.get("Blank limit"),
+                    "Blank boxes": m.get("Blank boxes"),
+                    "Blank correction": m.get("Blank correction") or "",
+                    "Above blank": "" if m.get("Below blank") is None else (
+                        "no" if m.get("Below blank") else "yes"
+                    ),
                     "Saturated pixels": m.get("Saturated"),
                     "Band seen": "" if m.get("band_seen") is None else (
                         "yes" if m.get("band_seen") else "no"
