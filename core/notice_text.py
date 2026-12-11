@@ -74,6 +74,7 @@ def notice_lines(
     ]
     empty, cut = bands("no_band"), bands("cut_band")
     double, unsteady = bands("second_band"), bands("wide_range")
+    joined = bands("joined_bands")
 
     lines: list[str] = []
     if empty:
@@ -99,6 +100,12 @@ def notice_lines(
             "Two bands of similar strength lie in or right beside the box in {where}. "
             "Check which band the box holds; to choose yourself, drag a box round the band you mean.",
             language, where="; ".join(double),
+        ))
+    if joined:
+        lines.append(tr(
+            "Two close bands in one box, measured together, in {where}. "
+            "To measure one, drag the top or bottom of the box to the dip between them.",
+            language, where="; ".join(joined),
         ))
     if missed:
         lines.append(tr(

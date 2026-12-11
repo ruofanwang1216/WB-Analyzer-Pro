@@ -747,6 +747,10 @@ class QuantifyMixin:
         light_on_dark = bool(self._quant_state(slot_index)["light_on_dark"])
         rows = canvas.ordered_auto_band_rows()
         boxes = [_snapped(rect) for row in rows for rect, _lane in row]
+        # Boxes whose top or bottom the user set: the baseline stays inside them.
+        limited = [flag for row in canvas.ordered_auto_band_limits() for flag in row]
+        if len(limited) != len(boxes):
+            limited = [False] * len(boxes)
         rois: list[dict] = []
         image_size = (size.width(), size.height())
 
@@ -771,11 +775,11 @@ class QuantifyMixin:
             matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
             to_canvas = [[float(value) for value in line] for line in matrix[:2]]
 
-        def near_box(near: tuple, others: list) -> dict:
+        def near_box(near: tuple, others: list, by_hand: bool) -> dict:
             """One of the boxes a little beside the drawn one, ready to measure."""
             if profiled:
                 # Measured on the lane profile: nothing to map, the profile does it.
-                return {"profile": {"rect": near, "to_canvas": to_canvas}}
+                return {"profile": {"rect": near, "to_canvas": to_canvas, "limited": by_hand}}
             return canvas.map_canvas_roi_to_raw({
                 "x": near[0], "y": near[1], "width": near[2], "height": near[3],
                 "background_profile": strips(near, others),
@@ -789,7 +793,9 @@ class QuantifyMixin:
                 rois.append({
                     # The baseline under the band on the lane profile (the
                     # default way to find the background).
-                    **({"profile": {"rect": box, "to_canvas": to_canvas}} if profiled else {}),
+                    **({"profile": {
+                        "rect": box, "to_canvas": to_canvas, "limited": limited[position],
+                    }} if profiled else {}),
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
                     "band": row_number,
@@ -803,7 +809,8 @@ class QuantifyMixin:
                     # The same box a little moved, larger and smaller: how far
                     # its net volume depends on where exactly it was drawn.
                     "robustness": [
-                        near_box(near, others) for near in robustness_boxes(box, image_size)
+                        near_box(near, others, limited[position])
+                        for near in robustness_boxes(box, image_size)
                     ],
                     "light_on_dark": light_on_dark,
                 })
@@ -1007,7 +1014,8 @@ class QuantifyMixin:
                                 "point between the band and what lies beside it; foot: no valley, "
                                 "the point where a line from the other end touches the profile; "
                                 "box edge: the band leans on a stronger band and is cut off at "
-                                "the edge of its box"
+                                "the edge of its box, or the top or bottom of the box was set by "
+                                "hand and there is no valley inside it on that side"
              if profiled else   "both strips: the two agree; slope between the strips: the "
                                 "membrane gets brighter across the box and the level at the middle "
                                 "of the box is used; cleaner strip: the other strip touches other "
@@ -1044,6 +1052,9 @@ class QuantifyMixin:
             ("Second band", "yes: down the lane, inside the box or within one box height of it, "
                             "a second band at least 60% as strong as the boxed one, with a dip "
                             "between the two; the box was measured as it stands"),
+            ("Two bands in box", "yes: the box holds two tops close together and both were "
+                                 "measured as one band (lane profile only); the lower top stands "
+                                 "at least 20% as high above the baseline as the higher one"),
             ("Notices", "What was shown under Band rows when this was exported: boxes without "
                         "a band, saturation, a band cut by its box, two bands at one box, a "
                         "band left without a box, a value that changes by 20% or more when "

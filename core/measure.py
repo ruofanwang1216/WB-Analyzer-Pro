@@ -472,7 +472,10 @@ PROFILE_REACH_MIN_PX = 3
 # How each end of the baseline was found (the "Background from" column).
 ANCHOR_VALLEY = "valley"       # the lowest point between the band and what lies beside it
 ANCHOR_TANGENT = "foot"        # no valley: where a line from the other end touches the profile
-ANCHOR_SHOULDER = "box edge"   # the band leans on a stronger one: cut off at the box edge
+ANCHOR_SHOULDER = "box edge"    # the band leans on a stronger one: cut off at the box edge
+# Two tops in one box are named to the user when the lower one stands at least
+# this share of the higher one above the baseline (less is a shoulder or grain).
+JOINED_BANDS_SHARE = 0.2
 PROFILE_SOURCE = "lane profile: {above} above, {below} below"
 
 
@@ -579,11 +582,18 @@ def profile_background(
       at that box edge and the baseline is level, at the height of its other
       end.
 
+    A dip inside the box does not end the band when another top follows it
+    inside the box: both are measured together, and ``joined`` says so when
+    the lower top stands ``JOINED_BANDS_SHARE`` of the higher one above the
+    baseline.  With ``spec["limited"]`` (the user set the top or bottom of the
+    box) the ends are looked for inside the box only: a valley, or else the
+    profile at that edge of the box, with a straight line between the two.
+
     The baseline is the straight line between the two ends and the net volume
     is what stands above it, summed over the rows between the ends, which may
     lie a little outside the box when the band does.
 
-    Returns ``{"net", "level", "source", "rows", "area"}``: the net volume
+    Returns ``{"net", "level", "source", "rows", "area", "joined"}``: the net volume
     (positive for a band, whatever the polarity), the mean baseline per
     pixel in image values, how each end was found, the first and last row of
     the baseline on the image as shown, and the pixels between them.  ``net``
@@ -592,7 +602,9 @@ def profile_background(
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
     sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"))
-    result: dict[str, Any] = {"net": None, "level": None, "source": None, "rows": None, "area": 0}
+    result: dict[str, Any] = {
+        "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
+    }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
     box_last = int(np.ceil(y + height)) - 1 - first
@@ -620,19 +632,46 @@ def profile_background(
     edge_above, edge_below = box_first - low, box_last - low
     peak = edge_above + int(np.argmax(smooth[edge_above:edge_below + 1]))
 
+    # A box whose top or bottom the user set by hand limits the baseline: its
+    # ends are looked for inside the box only, and where there is no valley
+    # inside, the baseline ends on the profile at the box edge.
+    limited = bool(spec.get("limited"))
     kinds: dict[int, str] = {}
     ends: dict[int, int] = {}
+    passed_tops: list[int] = []
     for step, edge, limit in ((-1, edge_above, 0), (1, edge_below, count - 1)):
+        if limited and peak == edge:
+            kinds[step], ends[step] = ANCHOR_SHOULDER, edge
+            continue
         if peak == edge and edge_below > edge_above:
             # The strongest row of the box is its first or last one: what
             # lies there belongs to a stronger band beside the box, whether
             # its top is just outside the box or just inside it.
             kinds[step], ends[step] = ANCHOR_SHOULDER, edge
             continue
+        if limited:
+            limit = edge
         index = peak
-        while index != limit and smooth[index + step] < smooth[index]:
-            index += step
-        kinds[step] = ANCHOR_VALLEY if index != limit else ANCHOR_TANGENT
+        while True:
+            while index != limit and smooth[index + step] < smooth[index]:
+                index += step
+            if index == limit or (edge - index) * step <= 0:
+                break
+            # A dip inside the box does not end the band when another top
+            # follows it inside the box: the box holds both (a shoulder, or
+            # two bands close together), and they are measured together.
+            top = index
+            while top != edge and smooth[top + step] >= smooth[top]:
+                top += step
+            if top == edge and (top == limit or smooth[top + step] >= smooth[top]):
+                # Still rising where the box ends: the skirt of a band beside it.
+                break
+            passed_tops.append(top)
+            index = top
+        if limited and index == limit:
+            kinds[step] = ANCHOR_SHOULDER
+        else:
+            kinds[step] = ANCHOR_VALLEY if index != limit else ANCHOR_TANGENT
         ends[step] = index
 
     def touching(fixed: int, step: int) -> int:
@@ -649,7 +688,12 @@ def profile_background(
     if kinds[1] == ANCHOR_TANGENT and kinds[-1] != ANCHOR_SHOULDER:
         below = touching(above, 1)
     span = np.arange(above, below + 1)
-    if kinds[-1] == ANCHOR_SHOULDER and kinds[1] == ANCHOR_SHOULDER:
+    if limited:
+        baseline = (
+            np.interp(span, (above, below), (smooth[above], smooth[below]))
+            if below > above else profile[span]
+        )
+    elif kinds[-1] == ANCHOR_SHOULDER and kinds[1] == ANCHOR_SHOULDER:
         baseline = np.full(len(span), min(smooth[above], smooth[below]))
     elif kinds[-1] == ANCHOR_SHOULDER:
         baseline = np.full(len(span), smooth[below])
@@ -661,6 +705,12 @@ def profile_background(
         baseline = profile[span]
     area = float(weights[span].sum())
     net = float(((profile[span] - baseline) * weights[span]).sum())
+    above_line = smooth[span] - baseline
+    main_height = float(above_line.max()) if len(span) else 0.0
+    joined = main_height > 0 and any(
+        above <= top <= below and above_line[top - above] >= JOINED_BANDS_SHARE * main_height
+        for top in passed_tops
+    )
     level = float((baseline * weights[span]).sum() / area) if area else None
     result.update(
         net=net,
@@ -668,6 +718,7 @@ def profile_background(
         source=PROFILE_SOURCE.format(above=kinds[-1], below=kinds[1]),
         rows=(first + low + above, first + low + below),
         area=int(round(area)),
+        joined=joined,
     )
     return result
 
@@ -812,6 +863,7 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 # The baseline under the band on the lane profile (the default).
                 row["Background from"] = profiled["source"]
                 row["Baseline rows"] = list(profiled["rows"]) if profiled["rows"] else None
+                row["Joined bands"] = bool(profiled.get("joined"))
                 if profiled["net"] is None:
                     row["Background"] = None
                     row["Net Mean"] = None

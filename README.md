@@ -97,6 +97,14 @@ valley:
 - the band leans on a stronger band with no dip between them: it is cut off
   at the **box edge** on that side, over a level baseline from the other end.
 
+A dip inside the box does not end the band when another top follows it inside
+the box: two bands that close together are measured as one, and the Notices
+name the boxes (**Two bands in box** in the workbook). To measure one of them,
+drag the top or bottom of the box to the dip. A box whose top or bottom was
+set by hand, or that was drawn by hand, limits the baseline: its ends are
+looked for inside the box only, at a valley or else on the profile at that
+edge of the box.
+
 The net volume is summed between the two ends of the baseline, which lie a
 little outside the box when the band does. The workbook names for every box
 how each end was found (**Background from**), and **Background marks** above

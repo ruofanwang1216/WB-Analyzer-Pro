@@ -284,6 +284,14 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._start_pos = QPointF()
         self._hover_cursor_shape: Qt.CursorShape | None = None
         self._band_seen = True
+        self._limits_by_hand = False
+
+    def limits_by_hand(self) -> bool:
+        """Whether the user set the top or bottom of this box (or drew it)."""
+        return self._limits_by_hand
+
+    def set_limits_by_hand(self, by_hand: bool) -> None:
+        self._limits_by_hand = bool(by_hand)
 
     def set_band_seen(self, seen: bool) -> None:
         """False draws the box dashed: no band stands out of the background in it."""
@@ -410,6 +418,12 @@ class EditableBandRectItem(QGraphicsRectItem):
     def mouseReleaseEvent(self, event) -> None:
         moved = self.pos() != self._start_pos
         if self._active_handle is not None:
+            start, now = self._start_scene_rect, self.scene_rect()
+            if ("top" in self._active_handle or "bottom" in self._active_handle) and (
+                abs(now.top() - start.top()) > 1e-6 or abs(now.bottom() - start.bottom()) > 1e-6
+            ):
+                # The user chose where the band begins and ends.
+                self._limits_by_hand = True
             self._active_handle = None
             self._notify_change()
             event.accept()
@@ -1345,6 +1359,7 @@ class ImageCanvas(QGraphicsView):
                         item.setData(0, int(row_index))
                 except (TypeError, ValueError):
                     pass
+                item.set_limits_by_hand(bool(band.get("limits_by_hand")))
                 item.set_editing_enabled(self._auto_edit_enabled)
                 self._scene.addItem(item)
                 self._auto_band_items.append(item)
@@ -1512,6 +1527,8 @@ class ImageCanvas(QGraphicsView):
             if position is None:
                 continue
             band = {"band_rect": rect}
+            if item.limits_by_hand():
+                band["limits_by_hand"] = True
             row_index = self._item_row_index(item)
             if row_index is not None:
                 band["row_index"] = row_index
@@ -1559,6 +1576,9 @@ class ImageCanvas(QGraphicsView):
             if not bounds.isEmpty():
                 x = max(bounds.left(), min(bounds.right() - size.width(), x))
                 y = max(bounds.top(), min(bounds.bottom() - size.height(), y))
+            if abs(rect.height() - size.height()) >= 1e-6 and source.limits_by_hand():
+                # The height the user chose for one box is chosen for its row.
+                item.set_limits_by_hand(True)
             item.setRect(QRectF(0, 0, size.width(), size.height()))
             item.setPos(QPointF(x, y))
 
@@ -1786,6 +1806,10 @@ class ImageCanvas(QGraphicsView):
                 lanes = list(range(1, len(rects) + 1))
             rows.append([(rect, int(lane)) for rect, lane in zip(rects, lanes)])
         return rows
+
+    def ordered_auto_band_limits(self) -> list[list[bool]]:
+        """For each box of ``ordered_auto_band_rows``: did the user set its top or bottom."""
+        return [[item.limits_by_hand() for item in row] for row in self._auto_band_item_rows()]
 
     def _lane_frame_position_for_rect(self, rect: QRectF) -> int | None:
         """Position (in ``_auto_lane_frames``) of the lane frame a box belongs to.
@@ -2107,6 +2131,7 @@ class ImageCanvas(QGraphicsView):
             row_index = self._auto_lane_frames[position].get("row_index")
             if row_index is not None:
                 item.setData(0, int(row_index))
+        item.set_limits_by_hand(True)
         item.set_editing_enabled(True)
         self._scene.addItem(item)
         self._auto_band_items.append(item)

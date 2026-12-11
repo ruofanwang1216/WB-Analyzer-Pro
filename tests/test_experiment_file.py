@@ -614,3 +614,61 @@ class BackgroundMethodTests(FlowCase):
         # Closing it brings the default back for new work.
         other._close_experiment()
         self.assertEqual(other._quant_session.background_method, "profile")
+
+    def test_a_box_set_by_hand_limits_its_baseline_and_comes_back(self) -> None:
+        window = self._named_window()
+        slot = window._loaded_slot_indices()[0]
+        canvas = window._image_panels[slot].canvas
+        self.assertFalse(any(roi["profile"]["limited"] for roi in window._quant_band_rois(slot)))
+        before = self._net(window)
+        item = canvas._ordered_auto_band_items_row_major()[0]
+        # As when the user drags the bottom of the first box up by three rows.
+        rect = item.scene_rect()
+        rect.setBottom(rect.bottom() - 3)
+        item._set_scene_rect(rect)
+        item.set_limits_by_hand(True)
+        canvas._emit_auto_rois_changed()
+        self._pump(0.4)
+        limited = [roi["profile"]["limited"] for roi in window._quant_band_rois(slot)]
+        self.assertTrue(limited[0])
+        first = window._quant_session.rows()[0].measurements[0]
+        top, bottom = first["Baseline rows"]
+        self.assertGreaterEqual(top, int(first["box_y"]))
+        self.assertLessEqual(bottom, int(first["box_y"] + first["box_height"]) - 1)
+        self.assertNotEqual(self._net(window)[0], before[0])
+        # Each robustness box is measured by the same rule.
+        self.assertTrue(all(
+            near["profile"]["limited"] for near in window._quant_band_rois(slot)[0]["robustness"]
+        ))
+
+        path = self._folder() / "by_hand.wbexp"
+        self.assertTrue(window._save_experiment_to(path))
+        other = self._open()
+        self.assertTrue(other.open_experiment(path))
+        self._wait_opened(other)
+        slot = other._loaded_slot_indices()[0]
+        self.assertEqual(
+            [roi["profile"]["limited"] for roi in other._quant_band_rois(slot)], limited,
+        )
+        self.assertEqual(self._net(other), self._net(window))
+
+    def test_dragging_the_top_or_bottom_of_a_box_marks_it_as_set_by_hand(self) -> None:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QGraphicsSceneMouseEvent
+
+        window = self._named_window()
+        canvas = window._image_panels[window._loaded_slot_indices()[0]].canvas
+        side, bottom = canvas._ordered_auto_band_items_row_major()[:2]
+        for item, handle, change in ((side, "right", "setRight"), (bottom, "bottom", "setBottom")):
+            rect = item.scene_rect()
+            item._active_handle, item._start_scene_rect = handle, item.scene_rect()
+            getattr(rect, change)((rect.right() if handle == "right" else rect.bottom()) - 2)
+            item._set_scene_rect(rect)
+            item.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
+        self.assertFalse(side.limits_by_hand())      # a new width says nothing about the rows
+        self.assertTrue(bottom.limits_by_hand())
+        marked = [
+            bool(band.get("limits_by_hand"))
+            for frame in canvas.get_auto_detections() for band in frame["bands"]
+        ]
+        self.assertEqual(sum(marked), 1)

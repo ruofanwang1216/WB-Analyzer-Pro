@@ -234,3 +234,96 @@ def test_a_box_whose_edge_lies_on_the_stronger_band_does_not_take_that_band_in()
     assert result["rows"][0] == 4                      # nothing above the box is counted
     level = result["level"]
     assert 6000 < level < 8000                         # the foot under the band, not the peak above
+
+
+# ── Two bands close together in one box ──────────────────────────────────────
+
+
+def _lane(*bands, rows=120, ground=1000.0, slope=0.0):
+    """One lane 30 px wide: ``bands`` are (row, height, sigma)."""
+    yy = np.arange(rows, dtype=float)[:, None] * np.ones((1, 30))
+    image = ground + slope * yy
+    for centre, height, sigma in bands:
+        image = image + height * np.exp(-0.5 * ((yy - centre) / sigma) ** 2)
+    return image
+
+
+def _volume(height, sigma, width=30):
+    return height * sigma * np.sqrt(2 * np.pi) * width
+
+
+def test_two_tops_inside_one_box_are_measured_together_and_named():
+    image = _lane((50, 6000, 2.0), (57, 4000, 2.0))
+    result = profile_background(image, {"rect": (0, 44, 30, 20)})
+    truth = _volume(6000, 2.0) + _volume(4000, 2.0)
+    assert result["joined"] is True
+    assert result["net"] == pytest.approx(truth, rel=0.03)
+    first, last = result["rows"]
+    assert first < 46 and last > 61
+
+
+def test_a_second_top_on_the_last_row_of_the_box_still_belongs_to_it():
+    image = _lane((50, 6000, 2.0), (57, 4000, 2.0))
+    result = profile_background(image, {"rect": (0, 44, 30, 14)})   # rows 44 to 57
+    assert result["joined"] is True
+    assert result["rows"][1] > 59
+
+
+def test_the_skirt_of_a_band_beside_the_box_is_not_taken_in():
+    image = _lane((50, 6000, 2.0), (62, 9000, 2.0))
+    result = profile_background(image, {"rect": (0, 44, 30, 15)})   # rows 44 to 58, still rising
+    assert result["joined"] is False
+    assert result["net"] == pytest.approx(_volume(6000, 2.0), rel=0.08)
+    assert result["rows"][1] <= 58
+
+
+def test_a_small_shoulder_is_measured_with_the_band_without_a_notice():
+    image = _lane((50, 6000, 2.0), (56, 500, 1.2))
+    result = profile_background(image, {"rect": (0, 43, 30, 18)})
+    assert result["joined"] is False
+    assert result["net"] == pytest.approx(_volume(6000, 2.0) + _volume(500, 1.2), rel=0.04)
+
+
+def test_a_box_set_by_hand_measures_one_band_of_the_two():
+    image = _lane((50, 6000, 2.0), (57, 4000, 2.0))
+    upper = profile_background(image, {"rect": (0, 43, 30, 11), "limited": True})   # rows 43 to 53
+    lower = profile_background(image, {"rect": (0, 54, 30, 10), "limited": True})   # rows 54 to 63
+    assert upper["joined"] is False and lower["joined"] is False
+    assert upper["rows"][0] >= 43 and upper["rows"][1] <= 53
+    assert lower["rows"][0] >= 54 and lower["rows"][1] <= 63
+    # Known limit: the dip between two bands this close stands high, and what
+    # lies under the line to it is not counted, so each band alone reads low.
+    assert 0.4 < upper["net"] / _volume(6000, 2.0) < 1.0
+    assert 0.4 < lower["net"] / _volume(4000, 2.0) < 1.0
+    assert upper["net"] > lower["net"]
+
+
+def test_a_loose_box_set_by_hand_ends_at_the_valleys_inside_it():
+    image = _lane((50, 6000, 2.0), (30, 3000, 2.0), (70, 3000, 2.0))
+    loose = profile_background(image, {"rect": (0, 37, 30, 26), "limited": True})
+    looser = profile_background(image, {"rect": (0, 36, 30, 29), "limited": True})
+    assert loose["source"] == measure.PROFILE_SOURCE.format(above=ANCHOR_VALLEY, below=ANCHOR_VALLEY)
+    assert loose["net"] == pytest.approx(looser["net"], rel=0.01)
+    assert loose["net"] == pytest.approx(_volume(6000, 2.0), rel=0.03)
+
+
+def test_a_box_set_by_hand_through_a_band_ends_at_its_edges():
+    image = _lane((50, 6000, 4.0))
+    result = profile_background(image, {"rect": (0, 47, 30, 7), "limited": True})   # rows 47 to 53
+    assert result["rows"] == (47, 53)
+    assert result["source"] == measure.PROFILE_SOURCE.format(
+        above=ANCHOR_SHOULDER, below=ANCHOR_SHOULDER,
+    )
+    free = profile_background(image, {"rect": (0, 47, 30, 7)})
+    assert result["net"] < 0.3 * free["net"]
+
+
+def test_the_measurement_says_when_a_box_holds_two_bands():
+    image = _lane((50, 6000, 2.0), (57, 4000, 2.0)).astype(np.uint16)
+    box = (0, 44, 30, 20)
+    rows = measure_all_lanes_in_array(image, [_roi(box, profile={"rect": box})])
+    assert rows[0]["Joined bands"] is True
+    session = QuantSession()
+    session.set_image_rows(1, "blot.tif", [[dict(rows[0], band="#1")]])
+    assert ("joined_bands" in [code for code, _details in session.warnings()])
+    assert [record["Two bands in box"] for record in session.records()] == ["yes"]

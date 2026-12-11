@@ -159,8 +159,10 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             "band between the valleys on either side of it; where the profile kept falling "
             "instead of forming a valley, the baseline ended where it touched the profile from "
             "below, and where a band leaned on a stronger band without a dip between them it "
-            "was cut off at the edge of its box over a level baseline. The net volume was "
-            "taken as the signal above this baseline."
+            "was cut off at the edge of its box over a level baseline. Two tops inside one box "
+            "were measured together as one band. Where the top or bottom of a box had been set "
+            "by hand, the baseline ended inside the box, at a valley or else at that edge. The "
+            "net volume was taken as the signal above this baseline."
         )
     elif net:
         parts.append(

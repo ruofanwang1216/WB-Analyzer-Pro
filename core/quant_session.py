@@ -219,6 +219,15 @@ class BandRow:
         ]
 
     @property
+    def joined_bands(self) -> list[str]:
+        """The boxes ("#7") that hold two bands close together, measured as one."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Joined bands") and m.get("band_seen") is not False
+        ]
+
+    @property
     def unsteady_bands(self) -> list[str]:
         """The boxes ("#7") whose net volume depends much on where the box sits."""
         out: list[str] = []
@@ -787,7 +796,8 @@ class QuantSession:
         row something is divided by that hold no band or measure zero or
         less, so no ratio is calculated for them; ``"second_band"`` (image,
         row, bands): boxes with a second band of similar strength in or right
-        beside them; ``"wide_range"`` (image, row, bands): boxes whose net
+        beside them; ``"joined_bands"`` (image, row, bands): boxes that hold
+        two tops close together, measured as one band; ``"wide_range"`` (image, row, bands): boxes whose net
         volume changes by ``WIDE_RANGE_PERCENT`` or more when redrawn a pixel
         or two away; ``"unboxed_band"`` (image, row, side):
         something that looks like a band beside a row, without a box.
@@ -825,6 +835,13 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "bands": ", ".join(double),
+                }))
+            joined = row.joined_bands
+            if joined:
+                notes.append(("joined_bands", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(joined),
                 }))
             unsteady = row.unsteady_bands
             if unsteady:
@@ -925,6 +942,9 @@ class QuantSession:
                     ),
                     "Second band": "" if m.get("second_band") is None else (
                         "yes" if m.get("second_band") else "no"
+                    ),
+                    "Two bands in box": "" if m.get("Joined bands") is None else (
+                        "yes" if m.get("Joined bands") else "no"
                     ),
                 })
         return out
