@@ -581,6 +581,7 @@ class ImageCanvas(QGraphicsView):
         # Where the baseline of each box ends, as measured: (box, first row,
         # last row) per box.  None: the background is read from the strips.
         self._auto_band_baselines: list[tuple[tuple, int, int]] | None = []
+        self._auto_band_divides: list[tuple[tuple, list[int]]] = []
         self._auto_baseline_items: list = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
@@ -1455,6 +1456,34 @@ class ImageCanvas(QGraphicsView):
             self._auto_band_baselines = marks
         self._refresh_auto_background_strips()
 
+    def set_auto_band_divides(self, rows: list | None) -> None:
+        """Where two close bands inside a box part, in "#N" order.
+
+        Each entry lists the image rows (as shown) between two bands found in
+        the box, or is empty.  Drawn as a dotted line across the box, so the
+        user sees where to drag its top or bottom to measure one band.
+        """
+        marks = []
+        for item, divides in zip(self._ordered_auto_band_items_row_major(), rows or []):
+            if not divides:
+                continue
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            marks.append((box, [int(row) for row in divides]))
+        self._auto_band_divides = marks
+        self._refresh_auto_background_strips()
+
+    def auto_band_divide_marks(self) -> list[tuple[QRectF, list[int]]]:
+        """Each box that holds two close bands, with the rows between them."""
+        known = dict(self._auto_band_divides)
+        out: list[tuple[QRectF, list[int]]] = []
+        for item in self._ordered_auto_band_items_row_major():
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            if box in known:
+                out.append((rect, known[box]))
+        return out
+
     def auto_band_baseline_marks(self) -> list[tuple[QRectF, int, int]]:
         """Each box whose baseline is known, with the first and last row of it.
 
@@ -1485,6 +1514,16 @@ class ImageCanvas(QGraphicsView):
         pen = QPen(QColor(*BACKGROUND_STRIP_RGB, 235), 1.2, Qt.PenStyle.DashLine)
         pen.setCosmetic(True)
         fill = QBrush(QColor(*BACKGROUND_STRIP_RGB, 46))
+        # Two close bands in one box: a dotted line where they part.
+        divide_pen = QPen(QColor(self._MARK_COLOR), 1.2, Qt.PenStyle.DotLine)
+        divide_pen.setCosmetic(True)
+        for rect, divides in self.auto_band_divide_marks():
+            for row in divides:
+                y = float(row) + 0.5
+                item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, divide_pen)
+                item.setZValue(10.9)
+                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                self._auto_bg_strip_items.append(item)
         if self._auto_band_baselines is not None:
             # Lane-profile background: a line where the baseline of each box
             # begins and one where it ends.

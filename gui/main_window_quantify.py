@@ -841,19 +841,22 @@ class QuantifyMixin:
 
     def _quant_box_notes(
         self, slot_index: int, band_rois: list[dict],
-    ) -> tuple[list[bool], list[dict]]:
+    ) -> tuple[list[bool], list[dict], list[list[int]]]:
         """What the notices say about the boxes of one image, beyond their numbers.
 
         For each box whether a second band of similar strength lies in or
         beside it, and the places beside the rows where a band is seen but
-        nothing is boxed.  Neither changes a measurement.
+        nothing is boxed; and for each box the image rows on which two close
+        bands inside it part, found on the surface of the lanes of its row
+        (``core.band_surface``).  None of these changes a measurement.
         """
-        from core import box_notes
+        from core import band_clarity, band_surface, box_notes
 
         unboxed: list[dict] = []
         pixels = self._quant_pixels(slot_index)
+        nothing: list[list[int]] = [[] for _roi in band_rois]
         if pixels is None or not band_rois:
-            return [False] * len(band_rois), unboxed
+            return [False] * len(band_rois), unboxed, nothing
         state = self._quant_state(slot_index)
         try:
             cached = self._quant_noise_cache.get(slot_index)
@@ -889,10 +892,19 @@ class QuantifyMixin:
                     pixels, rows, light_on_dark=light_on_dark, noise=noise,
                 ):
                     unboxed.append({"row": numbers[note["row"] - 1], "side": note["side"]})
-            return second, unboxed
+            gray = band_clarity.to_gray(pixels)
+            parts = {
+                number: band_surface.bands_in_row(gray, by_row[number], light_on_dark=light_on_dark)
+                for number in numbers
+            }
+            divides = [
+                [int(round(roi["y"])) + row for row in parts[int(roi["band"])]["divides"]]
+                for roi in band_rois
+            ]
+            return second, unboxed, divides
         except Exception:  # a note must never stop the measurement
             log.exception("Looking beside the boxes failed")
-            return [False] * len(band_rois), []
+            return [False] * len(band_rois), [], nothing
 
     def _quant_measure_dirty_slots(self) -> None:
         for slot_index in sorted(self._quant_dirty_slots):
@@ -929,9 +941,16 @@ class QuantifyMixin:
                 [m.get("Baseline rows") for m in results]
                 if self._quant_session.background_method == METHOD_PROFILE else None
             )
-            second, unboxed = self._quant_box_notes(slot_index, band_rois)
+            second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
+            canvas.set_auto_band_divides(divides)
             by_row: dict[int, list[dict]] = {}
-            for roi, measured, band_seen, doubled in zip(band_rois, results, seen, second):
+            for roi, measured, band_seen, doubled, parted in zip(
+                band_rois, results, seen, second, divides,
+            ):
+                # Two close bands in the box: seen on the lane profile of this
+                # box, or on the surface of the lanes of its row.
+                measured["Joined bands"] = bool(measured.get("Joined bands") or parted)
+                measured["band_divides"] = list(parted)
                 measured.update(
                     box_x=roi["x"], box_y=roi["y"],
                     box_width=roi["width"], box_height=roi["height"],
@@ -1052,9 +1071,12 @@ class QuantifyMixin:
             ("Second band", "yes: down the lane, inside the box or within one box height of it, "
                             "a second band at least 60% as strong as the boxed one, with a dip "
                             "between the two; the box was measured as it stands"),
-            ("Two bands in box", "yes: the box holds two tops close together and both were "
-                                 "measured as one band (lane profile only); the lower top stands "
-                                 "at least 20% as high above the baseline as the higher one"),
+            ("Two bands in box", "yes: the box holds two bands close together and both were "
+                                 "measured as one. Seen on the lane profile of the box (two tops, "
+                                 "the lower at least 20% as high above the baseline as the higher), "
+                                 "or on the surface of the lanes of its row: every three-column "
+                                 "strip of every lane is read on its own, and a band is a row that "
+                                 "at least 40% of the strips mark with a top or a step"),
             ("Notices", "What was shown under Band rows when this was exported: boxes without "
                         "a band, saturation, a band cut by its box, two bands at one box, a "
                         "band left without a box, a value that changes by 20% or more when "

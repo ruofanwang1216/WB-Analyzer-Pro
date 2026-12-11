@@ -104,7 +104,7 @@ def notice_lines(
     if joined:
         lines.append(tr(
             "Two close bands in one box, measured together, in {where}. "
-            "To measure one, drag the top or bottom of the box to the dip between them.",
+            "To measure one, drag the top or bottom of the box to the dotted line between them.",
             language, where="; ".join(joined),
         ))
     if missed:

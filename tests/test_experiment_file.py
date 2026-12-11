@@ -672,3 +672,26 @@ class BackgroundMethodTests(FlowCase):
             for frame in canvas.get_auto_detections() for band in frame["bands"]
         ]
         self.assertEqual(sum(marked), 1)
+
+    def test_where_two_close_bands_part_is_marked_on_the_boxes(self) -> None:
+        window = self._named_window()
+        canvas = window._image_panels[window._loaded_slot_indices()[0]].canvas
+        measured = [m for row in self._rows(window) for m in row.measurements]
+        # The bands of this blot stand alone: nothing to part, no notice.
+        self.assertTrue(all(m["band_divides"] == [] for m in measured))
+        self.assertFalse(any(m["Joined bands"] for m in measured))
+        self.assertEqual(canvas.auto_band_divide_marks(), [])
+        lines = len(canvas._auto_bg_strip_items)
+
+        items = canvas._ordered_auto_band_items_row_major()
+        row = int(items[0].scene_rect().y()) + 4
+        canvas.set_auto_band_divides([[row]] + [[] for _item in items[1:]])
+        marks = canvas.auto_band_divide_marks()
+        self.assertEqual(len(marks), 1)
+        self.assertEqual(marks[0][1], [row])
+        self.assertEqual(len(canvas._auto_bg_strip_items), lines + 1)   # one dotted line
+        # A box that is moved loses its mark until it is measured again.
+        rect = items[0].scene_rect()
+        rect.translate(0, 3)
+        items[0]._set_scene_rect(rect)
+        self.assertEqual(canvas.auto_band_divide_marks(), [])

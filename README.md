@@ -99,8 +99,13 @@ valley:
 
 A dip inside the box does not end the band when another top follows it inside
 the box: two bands that close together are measured as one, and the Notices
-name the boxes (**Two bands in box** in the workbook). To measure one of them,
-drag the top or bottom of the box to the dip. A box whose top or bottom was
+name the boxes (**Two bands in box** in the workbook). Close bands are also
+looked for on the surface of the lanes, not only on their mean: every
+three-column strip of every lane of a row is read on its own, and a band is a
+row that at least 40% of the strips mark with a top or with a step (a fall
+that almost stops and goes on). Where the boxes of a row hold two bands, a
+dotted line across each box shows where they part. To measure one of them,
+drag the top or bottom of the box to that line. A box whose top or bottom was
 set by hand, or that was drawn by hand, limits the baseline: its ends are
 looked for inside the box only, at a valley or else on the profile at that
 edge of the box.
