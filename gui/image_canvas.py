@@ -12,7 +12,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QPixmap, QPen, QBrush, QColor, QPainter, QWheelEvent, QImage,
-    QMouseEvent, QKeyEvent, QTransform,
+    QMouseEvent, QKeyEvent, QTransform, QLinearGradient,
 )
 from PySide6.QtWidgets import (
     QGraphicsTextItem,
@@ -582,6 +582,7 @@ class ImageCanvas(QGraphicsView):
         # last row) per box.  None: the background is read from the strips.
         self._auto_band_baselines: list[tuple[tuple, int, int]] | None = []
         self._auto_band_divides: list[tuple[tuple, list[int]]] = []
+        self._auto_band_counted: dict[tuple, list[float]] = {}
         self._auto_baseline_items: list = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
@@ -1435,25 +1436,33 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(item)
         self._auto_bg_strip_items.clear()
 
-    def set_auto_band_baselines(self, rows: list | None) -> None:
+    def set_auto_band_baselines(self, rows: list | None, counted: list | None = None) -> None:
         """Where the baseline of each box ends, in "#N" order, as just measured.
 
         Each entry is the first and last row of the baseline on the image as
-        shown, or None for a box that could not be measured.  ``None`` for the
-        whole list means the background is read from the strips, which are
-        then shown instead.
+        shown, or None for a box that could not be measured.  ``counted``
+        gives for each box how much every one of those rows adds to its net
+        volume, as a share of the row that adds most: the rows are shaded by
+        it, so the eye sees what was counted and not only between which rows.
+        ``None`` for the whole list means the background is read from the
+        strips, which are then shown instead.
         """
         if rows is None:
             self._auto_band_baselines = None
         else:
             marks = []
-            for item, span in zip(self._ordered_auto_band_items_row_major(), rows):
+            shares_of: dict[tuple, list[float]] = {}
+            counted = list(counted or []) + [None] * len(rows)
+            for item, span, shares in zip(self._ordered_auto_band_items_row_major(), rows, counted):
                 if not span:
                     continue
                 rect = item.scene_rect()
                 box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
                 marks.append((box, int(span[0]), int(span[1])))
+                if shares and len(shares) == int(span[1]) - int(span[0]) + 1:
+                    shares_of[box] = [float(share) for share in shares]
             self._auto_band_baselines = marks
+            self._auto_band_counted = shares_of
         self._refresh_auto_background_strips()
 
     def set_auto_band_divides(self, rows: list | None) -> None:
@@ -1528,11 +1537,32 @@ class ImageCanvas(QGraphicsView):
             # Lane-profile background: a line where the baseline of each box
             # begins and one where it ends.
             for rect, first, last in self.auto_band_baseline_marks():
-                for y in (float(first), float(last + 1)):
-                    item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, pen)
-                    item.setZValue(10.8)
-                    item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-                    self._auto_bg_strip_items.append(item)
+                box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+                shares = self._auto_band_counted.get(box)
+                if not shares:
+                    # Not known how much each row adds: a line at either end.
+                    for y in (float(first), float(last + 1)):
+                        item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, pen)
+                        item.setZValue(10.8)
+                        item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                        self._auto_bg_strip_items.append(item)
+                    continue
+                # One strip over the rows that were counted, each row as
+                # strong as its share of the net volume: full where the band
+                # stands highest above its baseline, nothing where it meets it.
+                count = len(shares)
+                shade = QLinearGradient(0.0, float(first), 0.0, float(last + 1))
+                for index, share in enumerate(shares):
+                    colour = QColor(*BACKGROUND_STRIP_RGB, int(round(self._COUNTED_ALPHA * share)))
+                    shade.setColorAt(index / count, colour)
+                    shade.setColorAt(min(1.0, (index + 1) / count - 1e-6), colour)
+                item = self._scene.addRect(
+                    QRectF(rect.x(), float(first), rect.width(), float(count)),
+                    QPen(Qt.PenStyle.NoPen), QBrush(shade),
+                )
+                item.setZValue(10.8)
+                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                self._auto_bg_strip_items.append(item)
             return
         for _rect, strips in self.auto_band_background_strips():
             for strip in strips:
@@ -1622,6 +1652,7 @@ class ImageCanvas(QGraphicsView):
             item.setPos(QPointF(x, y))
 
     # Marks beside the boxes: "#N" of each box and "R1" of each row.
+    _COUNTED_ALPHA = 150   # of 255: the row that adds most to a net volume
     _MARK_COLOR = "#8C4F21"
     _MARK_POINT_SIZE = 9
 

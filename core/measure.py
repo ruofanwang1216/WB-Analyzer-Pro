@@ -712,7 +712,12 @@ def profile_background(
         for top in passed_tops
     )
     level = float((baseline * weights[span]).sum() / area) if area else None
+    # How much each row between the ends adds, as a share of the row that adds
+    # most: what the marks on the image show.
+    per_row = np.clip((profile[span] - baseline) * weights[span], 0.0, None)
+    most = float(per_row.max()) if per_row.size else 0.0
     result.update(
+        counted=[round(float(value / most), 3) if most > 0 else 0.0 for value in per_row],
         net=net,
         level=None if level is None else sign * level,
         source=PROFILE_SOURCE.format(above=kinds[-1], below=kinds[1]),
@@ -863,6 +868,7 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 # The baseline under the band on the lane profile (the default).
                 row["Background from"] = profiled["source"]
                 row["Baseline rows"] = list(profiled["rows"]) if profiled["rows"] else None
+                row["Baseline counted"] = list(profiled.get("counted") or [])
                 row["Joined bands"] = bool(profiled.get("joined"))
                 if profiled["net"] is None:
                     row["Background"] = None

@@ -327,3 +327,14 @@ def test_the_measurement_says_when_a_box_holds_two_bands():
     session.set_image_rows(1, "blot.tif", [[dict(rows[0], band="#1")]])
     assert ("joined_bands" in [code for code, _details in session.warnings()])
     assert [record["Two bands in box"] for record in session.records()] == ["yes"]
+
+
+def test_the_share_of_every_counted_row_is_reported():
+    image = _lane((50, 6000, 2.0))
+    result = profile_background(image, {"rect": (0, 44, 30, 13)})
+    first, last = result["rows"]
+    shares = result["counted"]
+    assert len(shares) == last - first + 1
+    assert max(shares) == 1.0 and shares[50 - first] == 1.0     # the top of the band adds most
+    assert shares[0] < 0.05 and shares[-1] < 0.05               # the ends add next to nothing
+    assert all(0.0 <= share <= 1.0 for share in shares)

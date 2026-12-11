@@ -247,7 +247,7 @@ class ParamPanel(QWidget):
 
         # Display only: the strips are measured whether they are shown or not.
         self._marks_profiled = True   # the lane-profile baseline, not the strips of version 1.0
-        self._bg_strips_check = QCheckBox("Baseline marks")
+        self._bg_strips_check = QCheckBox("Counted area")
         self._bg_strips_check.setObjectName("background_strips_check")
         self._bg_strips_check.setStyleSheet(
             f"QCheckBox {{ color: {COLOR_TEXT}; font-size: 12px; background: transparent; }}"
@@ -325,11 +325,12 @@ class ParamPanel(QWidget):
         """Refresh the wording without changing any setting."""
         self._language = language
         if self._marks_profiled:
-            self._bg_strips_check.setText(tr("Baseline marks", language))
+            self._bg_strips_check.setText(tr("Counted area", language))
             self._bg_strips_check.setToolTip(tr(
-                "Show or hide the lines at each box: teal where the baseline under the band "
-                "begins and ends, dotted where two close bands part. "
-                "Hiding them changes nothing in the numbers.",
+                "Show or hide the teal shade at each box: the rows that were counted, darker "
+                "where a row adds more to the net volume (the signal above the baseline under "
+                "the band). A dotted line shows where two close bands part. "
+                "Hiding it changes nothing in the numbers.",
                 language,
             ))
         else:
@@ -342,7 +343,7 @@ class ParamPanel(QWidget):
         self._strip_legend.setText(
             f'<span style="color:{BAND_BOX_HEX}">\u25a0</span> {tr("Band", language)}'
             f'&nbsp;&nbsp;<span style="color:{BACKGROUND_STRIP_HEX}">\u25a0</span> '
-            f'{tr("Local background", language)}'
+            f'{tr("Counted", language) if self._marks_profiled else tr("Local background", language)}'
         )
         self._fit_strips_controls()
         self._roi_group.setTitle(tr("Band boxes", language))

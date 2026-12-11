@@ -562,7 +562,7 @@ class BackgroundMethodTests(FlowCase):
         canvas = window._image_panels[window._loaded_slot_indices()[0]].canvas
         # A mark at each end of every baseline.
         self.assertEqual(len(canvas.auto_band_baseline_marks()), len(profile))
-        self.assertEqual(len(canvas._auto_bg_strip_items), 2 * len(profile))
+        self.assertEqual(len(canvas._auto_bg_strip_items), len(profile))   # one shaded strip each
 
         window._background_method_actions["strips"].trigger()
         self._pump(0.05)
@@ -699,8 +699,8 @@ class BackgroundMethodTests(FlowCase):
     def test_the_marks_switch_is_named_after_what_it_shows(self) -> None:
         window = self._named_window()
         check = window.param_panel._bg_strips_check
-        self.assertEqual(check.text(), "Baseline marks")
+        self.assertEqual(check.text(), "Counted area")
         window._set_background_method("strips")
         self.assertEqual(check.text(), "Background strips")
         window._set_background_method("profile")
-        self.assertEqual(check.text(), "Baseline marks")
+        self.assertEqual(check.text(), "Counted area")

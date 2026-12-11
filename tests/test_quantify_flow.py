@@ -210,7 +210,8 @@ class QuantifyFlowTests(FlowCase):
                 self.assertIsNotNone(m["Background"])
                 self.assertLess(m["Net IntDen"], m["IntDen"])
                 self.assertEqual(m["box_width"] * m["box_height"], m["Area"])
-        self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
+        # One shaded strip at each of the twelve boxes: the rows that were counted.
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 12)
 
     def test_target_image_then_loading_image_make_one_replicate(self) -> None:
         window = self._open(

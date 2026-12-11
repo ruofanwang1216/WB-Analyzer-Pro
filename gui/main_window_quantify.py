@@ -938,10 +938,13 @@ class QuantifyMixin:
                 results = []
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
-            canvas.set_auto_band_baselines(
-                [m.get("Baseline rows") for m in results]
-                if self._quant_session.background_method == METHOD_PROFILE else None
-            )
+            if self._quant_session.background_method == METHOD_PROFILE:
+                canvas.set_auto_band_baselines(
+                    [m.get("Baseline rows") for m in results],
+                    [m.get("Baseline counted") for m in results],
+                )
+            else:
+                canvas.set_auto_band_baselines(None)
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
             by_row: dict[int, list[dict]] = {}
