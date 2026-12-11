@@ -15,6 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from core.measure import BACKGROUND_METHODS, METHOD_PROFILE, METHOD_STRIPS
+
 ROLE_TARGET = "target"
 ROLE_LOADING = "loading"
 ROLE_IGNORE = "ignore"
@@ -25,11 +27,32 @@ METRIC_NET = "net"   # band volume minus local background (default)
 METRIC_RAW = "raw"   # band volume as measured
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 
-BACKGROUND_METHOD = (
-    "Local: median of the strips directly above and below each box; where the two differ "
-    "by more than twice their noise, the strip with less signal alone, or the level midway "
-    "between them where strips beyond show the membrane itself to slope across the box"
-)
+BACKGROUND_METHOD_TEXT = {
+    METHOD_PROFILE: (
+        "Lane profile: the mean pixel value of every row across the box, for the rows of the "
+        "box and up to half its height above and below it; a straight baseline is drawn under "
+        "the band from the valley above it to the valley below it (where the profile keeps "
+        "falling instead, to the point at which the line touches the profile from below; "
+        "where the band leans on a stronger band with no dip between them, a level line from "
+        "the other end, cut off at the box edge) and the net volume is what stands above it"
+    ),
+    METHOD_STRIPS: (
+        "Strips (as in version 1.0): median of the strips directly above and below each box; "
+        "where the two differ by more than twice their noise, the strip with less signal "
+        "alone, or the level midway between them where strips beyond show the membrane itself "
+        "to slope across the box"
+    ),
+}
+# Names of the two ways in menus and tables.
+BACKGROUND_METHOD_NAME = {
+    METHOD_PROFILE: "Lane profile",
+    METHOD_STRIPS: "Strips (version 1.0)",
+}
+
+
+def background_method_text(method: str) -> str:
+    return BACKGROUND_METHOD_TEXT.get(method, BACKGROUND_METHOD_TEXT[METHOD_PROFILE])
+
 
 # "Divide by" of a target protein that is reported as measured.
 REFERENCE_NONE = "none"
@@ -266,6 +289,8 @@ class QuantSession:
         # Target protein → what it is divided by (a protein id or REFERENCE_NONE).
         self._references: dict[str, str] = {}
         self.metric = METRIC_NET
+        # How the background of every box is found (see core.measure).
+        self.background_method = METHOD_PROFILE
 
     # ── Images ────────────────────────────────────────────────────────────────
 
@@ -397,6 +422,7 @@ class QuantSession:
                     ] = value
         return {
             "metric": self.metric,
+            "background_method": self.background_method,
             "references": dict(self._references),
             "images": images,
         }
@@ -410,6 +436,8 @@ class QuantSession:
         image_keys = image_keys or {}
         if state.get("metric") in (METRIC_NET, METRIC_RAW):
             self.metric = state["metric"]
+        if state.get("background_method") in BACKGROUND_METHODS:
+            self.background_method = state["background_method"]
         for saved_key, chosen in (state.get("images") or {}).items():
             image_key = image_keys.get(saved_key, saved_key)
             entry = self._images.get(image_key)

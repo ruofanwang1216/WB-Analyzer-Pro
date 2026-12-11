@@ -395,8 +395,17 @@ class KnownAnswerInTheWindow(FlowCase):
         self.assertEqual(len(measurements), 6)
         net = np.array([m["Net IntDen"] for m in measurements])
         np.testing.assert_allclose(net / truth, 1.0, atol=0.06)
-        self.assertIn(BACKGROUND_SLOPE, {m["Background from"] for m in measurements})
+        self.assertTrue(all(m["Background from"].startswith("lane profile") for m in measurements))
         self.assertFalse(any(m["Cuts band"] for m in measurements))
+
+    def test_the_strips_of_version_one_still_find_the_slope(self) -> None:
+        image, truth = self._blot(slope=25.0)
+        window = self._open(image)
+        window._set_background_method("strips")
+        measurements = self._net(window)
+        net = np.array([m["Net IntDen"] for m in measurements])
+        np.testing.assert_allclose(net / truth, 1.0, atol=0.06)
+        self.assertIn(BACKGROUND_SLOPE, {m["Background from"] for m in measurements})
 
     def test_flat_and_sloped_membranes_give_the_same_fold_change(self) -> None:
         flat, _truth = self._blot()

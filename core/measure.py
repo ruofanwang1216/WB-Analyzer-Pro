@@ -458,6 +458,220 @@ def box_cuts_band(background: dict[str, Any], box_mean: float, *, light_on_dark:
     return height > 0 and all(rise > needed for rise in rises)
 
 
+# ── Lane-profile background (default) ────────────────────────────────────────
+
+# How the background of a box is found.
+METHOD_PROFILE = "profile"   # a baseline under the band on the lane profile (default)
+METHOD_STRIPS = "strips"     # the strips above and below the box (versions up to 1.0)
+BACKGROUND_METHODS = (METHOD_PROFILE, METHOD_STRIPS)
+
+# The baseline ends ("anchors") are looked for inside the box and up to half
+# its height beyond it, but never less than this many pixels beyond.
+PROFILE_REACH_MIN_PX = 3
+
+# How each end of the baseline was found (the "Background from" column).
+ANCHOR_VALLEY = "valley"       # the lowest point between the band and what lies beside it
+ANCHOR_TANGENT = "foot"        # no valley: where a line from the other end touches the profile
+ANCHOR_SHOULDER = "box edge"   # the band leans on a stronger one: cut off at the box edge
+PROFILE_SOURCE = "lane profile: {above} above, {below} below"
+
+
+def profile_reach(height: float) -> int:
+    """How many rows beyond a box of this height its baseline may end."""
+    return max(PROFILE_REACH_MIN_PX, int(np.floor(float(height) / 2.0 + 0.5)))
+
+
+def lane_profile(
+    raw_image: np.ndarray,
+    rect: tuple[float, float, float, float],
+    to_canvas: Any = None,
+    *,
+    reach: int | None = None,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Row sums and pixel counts of a box and the rows above and below it.
+
+    ``rect`` is the box as drawn (x, y, width, height on the image as shown);
+    ``to_canvas`` is the 2x3 matrix taking raw-image coordinates to the image
+    as shown (None when the image is shown as it is stored).  Every raw pixel
+    whose centre falls between the left and right edge of the box is counted
+    once, in the row of the image as shown that its centre falls in: the rows
+    of the box together hold exactly the pixels of the box, also when the
+    image is shown rotated.
+
+    Returns ``(sums, counts, first_row)`` for the rows from ``first_row`` on;
+    rows outside the image have a count of zero.
+    """
+    pixels = np.asarray(raw_image)
+    x, y, width, height = (float(value) for value in rect)
+    reach = profile_reach(height) if reach is None else int(reach)
+    first = int(np.floor(y)) - reach
+    last = int(np.ceil(y + height)) + reach          # exclusive
+    rows = last - first
+    image_h, image_w = pixels.shape
+    if to_canvas is None:
+        left, right = max(0, int(round(x))), min(image_w, int(round(x + width)))
+        sums = np.zeros(rows, dtype=np.float64)
+        counts = np.zeros(rows, dtype=np.float64)
+        top, bottom = max(0, first), min(image_h, last)
+        if right > left and bottom > top:
+            block = pixels[top:bottom, left:right]
+            sums[top - first:bottom - first] = block.sum(axis=1, dtype=np.float64)
+            counts[top - first:bottom - first] = right - left
+        return sums, counts, first
+    matrix = np.asarray(to_canvas, dtype=np.float64)[:2]
+    full = np.vstack((matrix, (0.0, 0.0, 1.0)))
+    inverse = np.linalg.inv(full)
+    corners = np.array(
+        ((x, first, 1.0), (x + width, first, 1.0), (x + width, last, 1.0), (x, last, 1.0))
+    ) @ inverse.T
+    left = max(0, int(np.floor(corners[:, 0].min())) - 1)
+    right = min(image_w, int(np.ceil(corners[:, 0].max())) + 1)
+    top = max(0, int(np.floor(corners[:, 1].min())) - 1)
+    bottom = min(image_h, int(np.ceil(corners[:, 1].max())) + 1)
+    sums = np.zeros(rows, dtype=np.float64)
+    counts = np.zeros(rows, dtype=np.float64)
+    if right <= left or bottom <= top:
+        return sums, counts, first
+    yy, xx = np.mgrid[top:bottom, left:right]
+    centre_x = xx + 0.5
+    centre_y = yy + 0.5
+    shown_x = matrix[0, 0] * centre_x + matrix[0, 1] * centre_y + matrix[0, 2]
+    shown_y = matrix[1, 0] * centre_x + matrix[1, 1] * centre_y + matrix[1, 2]
+    # Nine digits: the last digits of the matrix differ between machines and
+    # must not move a pixel centre across an edge.
+    shown_x = np.round(shown_x, 9)
+    shown_y = np.round(shown_y, 9)
+    row = np.floor(shown_y).astype(np.int64) - first
+    inside = (shown_x >= x) & (shown_x < x + width) & (row >= 0) & (row < rows)
+    if np.any(inside):
+        values = pixels[top:bottom, left:right][inside].astype(np.float64)
+        sums = np.bincount(row[inside], weights=values, minlength=rows).astype(np.float64)
+        counts = np.bincount(row[inside], minlength=rows).astype(np.float64)
+    return sums, counts, first
+
+
+def _smoothed(profile: np.ndarray) -> np.ndarray:
+    padded = np.pad(profile, 1, mode="edge")
+    return (padded[:-2] + 2.0 * padded[1:-1] + padded[2:]) / 4.0
+
+
+def profile_background(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    *,
+    light_on_dark: bool = True,
+) -> dict[str, Any]:
+    """Net volume of one band over a baseline drawn under it on the lane profile.
+
+    The lane profile is the mean pixel value of every row across the width of
+    the box, for the rows of the box and ``profile_reach`` rows above and
+    below it.  From the highest row inside the box the profile is followed
+    upwards and downwards (on a profile smoothed over three rows, so that
+    single noisy rows do not stop it):
+
+    - to the first valley, the lowest point before the profile rises again;
+    - where it keeps falling to the end of the rows looked at (the band sits
+      on a slope, such as the tail of a stronger band), the baseline ends
+      where a straight line from the other end touches the profile from
+      below;
+    - where the strongest row of the box is its first or last one (the band
+      leans on a stronger band with no dip between them), the band is cut off
+      at that box edge and the baseline is level, at the height of its other
+      end.
+
+    The baseline is the straight line between the two ends and the net volume
+    is what stands above it, summed over the rows between the ends, which may
+    lie a little outside the box when the band does.
+
+    Returns ``{"net", "level", "source", "rows", "area"}``: the net volume
+    (positive for a band, whatever the polarity), the mean baseline per
+    pixel in image values, how each end was found, the first and last row of
+    the baseline on the image as shown, and the pixels between them.  ``net``
+    is None when the box lies outside the image.
+    """
+    sign = 1.0 if light_on_dark else -1.0
+    rect = tuple(float(value) for value in spec["rect"])
+    sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"))
+    result: dict[str, Any] = {"net": None, "level": None, "source": None, "rows": None, "area": 0}
+    y, height = rect[1], rect[3]
+    box_first = int(np.floor(y)) - first
+    box_last = int(np.ceil(y + height)) - 1 - first
+    filled = counts > 0
+    if not np.all(filled[box_first:box_last + 1]):
+        # Part of the box is outside the image.
+        usable = np.flatnonzero(filled)
+        if usable.size == 0:
+            return result
+        box_first = max(box_first, int(usable[0]))
+        box_last = min(box_last, int(usable[-1]))
+        if box_last < box_first:
+            return result
+    # The rows that can be used: an unbroken run around the box.
+    low = box_first
+    while low > 0 and filled[low - 1]:
+        low -= 1
+    high = box_last
+    while high < len(counts) - 1 and filled[high + 1]:
+        high += 1
+    profile = sign * sums[low:high + 1] / counts[low:high + 1]
+    weights = counts[low:high + 1]
+    smooth = _smoothed(profile)
+    count = len(profile)
+    edge_above, edge_below = box_first - low, box_last - low
+    peak = edge_above + int(np.argmax(smooth[edge_above:edge_below + 1]))
+
+    kinds: dict[int, str] = {}
+    ends: dict[int, int] = {}
+    for step, edge, limit in ((-1, edge_above, 0), (1, edge_below, count - 1)):
+        if peak == edge and edge_below > edge_above:
+            # The strongest row of the box is its first or last one: what
+            # lies there belongs to a stronger band beside the box, whether
+            # its top is just outside the box or just inside it.
+            kinds[step], ends[step] = ANCHOR_SHOULDER, edge
+            continue
+        index = peak
+        while index != limit and smooth[index + step] < smooth[index]:
+            index += step
+        kinds[step] = ANCHOR_VALLEY if index != limit else ANCHOR_TANGENT
+        ends[step] = index
+
+    def touching(fixed: int, step: int) -> int:
+        """Where the lowest line from ``fixed`` meets the profile beyond the peak."""
+        candidates = np.arange(peak + step, count if step > 0 else -1, step)
+        if candidates.size == 0:
+            return peak
+        slopes = (smooth[candidates] - smooth[fixed]) / np.abs(candidates - fixed)
+        return int(candidates[int(np.argmin(slopes))])
+
+    above, below = ends[-1], ends[1]
+    if kinds[-1] == ANCHOR_TANGENT and kinds[1] != ANCHOR_SHOULDER:
+        above = touching(below, -1)
+    if kinds[1] == ANCHOR_TANGENT and kinds[-1] != ANCHOR_SHOULDER:
+        below = touching(above, 1)
+    span = np.arange(above, below + 1)
+    if kinds[-1] == ANCHOR_SHOULDER and kinds[1] == ANCHOR_SHOULDER:
+        baseline = np.full(len(span), min(smooth[above], smooth[below]))
+    elif kinds[-1] == ANCHOR_SHOULDER:
+        baseline = np.full(len(span), smooth[below])
+    elif kinds[1] == ANCHOR_SHOULDER:
+        baseline = np.full(len(span), smooth[above])
+    elif below > above:
+        baseline = np.interp(span, (above, below), (smooth[above], smooth[below]))
+    else:
+        baseline = profile[span]
+    area = float(weights[span].sum())
+    net = float(((profile[span] - baseline) * weights[span]).sum())
+    level = float((baseline * weights[span]).sum() / area) if area else None
+    result.update(
+        net=net,
+        level=None if level is None else sign * level,
+        source=PROFILE_SOURCE.format(above=kinds[-1], below=kinds[1]),
+        rows=(first + low + above, first + low + below),
+        area=int(round(area)),
+    )
+    return result
+
+
 # Robustness range: the box is measured again a little moved and a little
 # larger or smaller, as another person might have drawn it.
 ROBUST_SHIFT_PX = 2   # moved left/right and up/down by this much
@@ -520,6 +734,11 @@ def _net_volume_range(
     sign = 1.0 if light_on_dark else -1.0
     values = [float(net_volume)]
     for variant in variants:
+        if "profile" in variant:
+            measured = profile_background(raw_image, variant["profile"], light_on_dark=light_on_dark)
+            if measured["net"] is not None:
+                values.append(round(measured["net"], 3))
+            continue
         level, _background = _background_level(raw_image, variant, light_on_dark)
         if level is None:
             continue
@@ -573,14 +792,35 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
             row["band"] = band_label or f"Band {int(band_index)}"
         if isinstance(geometry, dict) and (
             "background_profile" in geometry or "background_rois" in geometry
+            or "profile" in geometry
         ):
-            level, background = _background_level(raw_image, geometry, light_on_dark)
+            level, background = (
+                _background_level(raw_image, geometry, light_on_dark)
+                if "background_profile" in geometry or "background_rois" in geometry
+                else (None, None)
+            )
             if background is not None:
                 row["Background from"] = background["source"]
                 row["Cuts band"] = box_cuts_band(
                     background, float(row["Mean"]), light_on_dark=light_on_dark
                 )
-            if level is None:
+            profiled = (
+                profile_background(raw_image, geometry["profile"], light_on_dark=light_on_dark)
+                if "profile" in geometry else None
+            )
+            if profiled is not None:
+                # The baseline under the band on the lane profile (the default).
+                row["Background from"] = profiled["source"]
+                row["Baseline rows"] = list(profiled["rows"]) if profiled["rows"] else None
+                if profiled["net"] is None:
+                    row["Background"] = None
+                    row["Net Mean"] = None
+                    row["Net IntDen"] = None
+                else:
+                    row["Background"] = round(profiled["level"], 3)
+                    row["Net IntDen"] = round(profiled["net"], 3)
+                    row["Net Mean"] = round(profiled["net"] / max(1.0, float(row["Area"])), 3)
+            elif level is None:
                 # No usable background next to this box: report it instead of guessing.
                 row["Background"] = None
                 row["Net Mean"] = None

@@ -45,7 +45,7 @@ class ReportTextTests(unittest.TestCase):
 
         self.assertIn("WB Analyzer Pro 0.4.0", text)
         self.assertIn("box of the same size", text)
-        self.assertIn("median pixel value of the strips directly above and below", text)
+        self.assertIn("A straight baseline was drawn under the band", text)
         self.assertIn("net volume of pERK was divided by the net volume of GAPDH", text)
         self.assertIn("relative to the mean ratio of Ctrl", text)
         self.assertIn("mean ± SD of 3 replicates", text)
@@ -196,10 +196,9 @@ class ExportPackageTests(FlowCase):
         self.assertEqual(detection["boxes_from"], "Detect Band on the whole image")
         self.assertEqual(detection["bands"], "bright on dark")
         box = image["band_rows"][0]["boxes"][0]
-        self.assertIn(box["background_from"], (
-            "both strips", "slope between the strips",
-            "cleaner strip (the other touches signal)", "one strip (the other side is not free)",
-        ))
+        self.assertTrue(box["background_from"].startswith("lane profile: "))
+        self.assertEqual(len(box["baseline_rows"]), 2)
+        self.assertEqual(record["background_method"], "profile")
         self.assertIs(box["box_cuts_band"], False)
 
         method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))

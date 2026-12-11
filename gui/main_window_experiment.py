@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from config.settings import APP_NAME, VERSION
 from core import experiment_file
 from core.experiment_file import ExperimentFileError
+from core.measure import BACKGROUND_METHODS, METHOD_PROFILE, METHOD_STRIPS
 from core.image_transform import (
     geometry_transform_from_dict,
     geometry_transform_to_dict,
@@ -192,6 +193,7 @@ class ExperimentMixin:
             "images": images,
             "session": {
                 "metric": session_state["metric"],
+                "background_method": session_state["background_method"],
                 "references": session_state["references"],
             },
             "table": table.state() if table is not None else None,
@@ -401,6 +403,8 @@ class ExperimentMixin:
         self._converted_documents.clear()
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
+        # New work is measured the default way, whatever the closed experiment used.
+        self._set_background_method(METHOD_PROFILE, measure=False)
         if self._figure_mode_window is not None:
             # The figure belonged to those blots.
             self._figure_mode_window.restore_saved_state(None)
@@ -455,6 +459,14 @@ class ExperimentMixin:
 
     def _experiment_apply(self, pending: dict, slot_of: dict[str, int]) -> None:
         manifest = pending["manifest"]
+        # Before anything is measured: an experiment saved before the lane
+        # profile existed was measured with the strips and stays so, so that
+        # reopening it gives the numbers it was saved with.
+        saved_method = (manifest.get("session") or {}).get("background_method")
+        self._set_background_method(
+            saved_method if saved_method in BACKGROUND_METHODS else METHOD_STRIPS,
+            measure=False,
+        )
         key_of: dict[str, str] = {}
         rows_of: dict[str, dict] = {}
         selected: int | None = None

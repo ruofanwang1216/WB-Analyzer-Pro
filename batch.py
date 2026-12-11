@@ -1,6 +1,6 @@
 """Run analyses without using the window.
 
-    python main.py --batch [--out FOLDER] [--lanes N] FILE [FILE ...]
+    python main.py --batch [--out FOLDER] [--lanes N] [--background profile|strips] FILE [FILE ...]
 
 Each FILE is
 
@@ -61,6 +61,11 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--lanes", type=int, default=None, metavar="N",
         help="lane count for Detect Band on blot images (default: estimated per image)",
+    )
+    parser.add_argument(
+        "--background", choices=("profile", "strips"), default="profile",
+        help="how the background of each box is found on blot images: the lane profile "
+             "(default) or the strips of version 1.0; an experiment file keeps its own",
     )
     return parser.parse_args(argv)
 
@@ -137,11 +142,15 @@ class _QuietBoxes:
 class BatchRunner:
     """One hidden window that the inputs go through one after the other."""
 
-    def __init__(self, app, window, boxes: _QuietBoxes, *, lanes: int | None = None) -> None:
+    def __init__(
+        self, app, window, boxes: _QuietBoxes, *, lanes: int | None = None,
+        background: str = "profile",
+    ) -> None:
         self._app = app
         self._window = window
         self._boxes = boxes
         self._lanes = lanes
+        self._background = background
 
     # ── Waiting ────────────────────────────────────────────────────────────────
 
@@ -198,6 +207,7 @@ class BatchRunner:
         """Import one blot and run Detect Band on it.  None when that worked."""
         window = self._window
         window._close_experiment()
+        window._set_background_method(self._background, measure=False)
         window._open_quantify_workspace()
         window._import_paths([str(path)])
         if not self._wait(lambda: self._images_ready(1)):
@@ -310,7 +320,9 @@ def run_batch(app, arguments: argparse.Namespace) -> int:
                 if not inputs:
                     print("No experiment file or blot image was found.", file=sys.stderr)
                     return 2
-                runner = BatchRunner(app, window, boxes, lanes=arguments.lanes)
+                runner = BatchRunner(
+                    app, window, boxes, lanes=arguments.lanes, background=arguments.background,
+                )
                 taken: set[str] = set()
                 for number, path in enumerate(inputs, start=1):
                     line, records = runner.run_one(path, out / output_name(path, taken))

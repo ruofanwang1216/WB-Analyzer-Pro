@@ -151,7 +151,18 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         f"{box} was placed on each band of a row, and the raw volume of a band "
         "was taken as the sum of the pixel values inside its box.",
     ]
-    if net:
+    if net and info.get("background_method", "profile") == "profile":
+        parts.append(
+            "The background of each band was taken from its lane profile, the mean pixel "
+            "value of every row across the width of the box, over the rows of the box and up "
+            "to half its height above and below it. A straight baseline was drawn under the "
+            "band between the valleys on either side of it; where the profile kept falling "
+            "instead of forming a valley, the baseline ended where it touched the profile from "
+            "below, and where a band leaned on a stronger band without a dip between them it "
+            "was cut off at the edge of its box over a level baseline. The net volume was "
+            "taken as the signal above this baseline."
+        )
+    elif net:
         parts.append(
             "Local background was estimated for each box as the median pixel value of the "
             "strips directly above and below it. Where the two strips differed by more than "

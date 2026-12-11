@@ -838,7 +838,7 @@ class QuantifyFlowTests(FlowCase):
         items = dict(zip(method["Item"], method["Value"]))
         self.assertIn("WB Analyzer Pro", items["Software"])
         self.assertEqual(items["Value in the table and chart"], "Net volume (Net IntDen)")
-        self.assertIn("median", items["Background (per px)"])
+        self.assertIn("Lane profile", items["Background (per px)"])
 
     # ── Figure Layout Auto-Fit keeps using the same detector ───────────────────
 

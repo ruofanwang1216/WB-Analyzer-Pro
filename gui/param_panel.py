@@ -246,7 +246,7 @@ class ParamPanel(QWidget):
         layout.addWidget(self._adjacent_band_check)
 
         # Display only: the strips are measured whether they are shown or not.
-        self._bg_strips_check = QCheckBox("Background strips")
+        self._bg_strips_check = QCheckBox("Background marks")
         self._bg_strips_check.setObjectName("background_strips_check")
         self._bg_strips_check.setStyleSheet(
             f"QCheckBox {{ color: {COLOR_TEXT}; font-size: 12px; background: transparent; }}"
@@ -316,10 +316,11 @@ class ParamPanel(QWidget):
     def set_language(self, language: str) -> None:
         """Refresh the wording without changing any setting."""
         self._language = language
-        self._bg_strips_check.setText(tr("Background strips", language))
+        self._bg_strips_check.setText(tr("Background marks", language))
         self._bg_strips_check.setToolTip(tr(
-            "Show or hide the teal strips beside each box that its local background is read from "
-            "(the orange box is the band). Hiding them changes nothing in the numbers.",
+            "Show or hide the teal marks at each box that show where its background is read: "
+            "the two ends of the baseline under the band (or, with the strips of version 1.0, "
+            "the strips beside the box). Hiding them changes nothing in the numbers.",
             language,
         ))
         self._strip_legend.setText(

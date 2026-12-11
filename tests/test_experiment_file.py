@@ -540,3 +540,77 @@ class RecentExperimentsTests(FlowCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackgroundMethodTests(FlowCase):
+    """How the background is found belongs to the experiment."""
+
+    _wait_opened = ExperimentFlowTests._wait_opened
+    _named_window = ExperimentFlowTests._named_window
+    _folder = ExperimentFlowTests._folder
+
+    def _net(self, window: MainWindow) -> list[float]:
+        return [m["Net IntDen"] for row in self._rows(window) for m in row.measurements]
+
+    def test_new_work_uses_the_lane_profile_and_the_strips_can_be_chosen(self) -> None:
+        window = self._named_window()
+        self.assertEqual(window._quant_session.background_method, "profile")
+        self.assertTrue(window._background_method_actions["profile"].isChecked())
+        profile = self._net(window)
+        sources = {m["Background from"] for row in self._rows(window) for m in row.measurements}
+        self.assertTrue(all(source.startswith("lane profile: ") for source in sources))
+        canvas = window._image_panels[window._loaded_slot_indices()[0]].canvas
+        # A mark at each end of every baseline.
+        self.assertEqual(len(canvas.auto_band_baseline_marks()), len(profile))
+        self.assertEqual(len(canvas._auto_bg_strip_items), 2 * len(profile))
+
+        window._background_method_actions["strips"].trigger()
+        self._pump(0.05)
+        strips = self._net(window)
+        sources = {m["Background from"] for row in self._rows(window) for m in row.measurements}
+        self.assertFalse(any(source.startswith("lane profile") for source in sources))
+        self.assertNotEqual(strips, profile)
+        self.assertEqual(canvas.auto_band_baseline_marks(), [])
+        self.assertTrue(canvas._auto_bg_strip_items)            # the strips are shown again
+
+        window._background_method_actions["profile"].trigger()
+        self._pump(0.05)
+        self.assertEqual(self._net(window), profile)
+
+    def test_the_method_comes_back_with_the_experiment(self) -> None:
+        window = self._named_window()
+        window._set_background_method("strips")
+        strips = self._net(window)
+        path = self._folder() / "strips.wbexp"
+        self.assertTrue(window._save_experiment_to(path))
+        other = self._open()
+        self.assertEqual(other._quant_session.background_method, "profile")
+        self.assertTrue(other.open_experiment(path))
+        self._wait_opened(other)
+        self.assertEqual(other._quant_session.background_method, "strips")
+        self.assertTrue(other._background_method_actions["strips"].isChecked())
+        self.assertEqual(self._net(other), strips)
+
+    def test_an_experiment_of_version_one_keeps_the_numbers_it_was_saved_with(self) -> None:
+        window = self._named_window()
+        window._set_background_method("strips")
+        strips = self._net(window)
+        path = self._folder() / "old.wbexp"
+        self.assertTrue(window._save_experiment_to(path))
+        # As version 1.0 wrote it: no word on the background method.
+        with zipfile.ZipFile(path) as archive:
+            members = {name: archive.read(name) for name in archive.namelist()}
+        manifest = json.loads(members[experiment_file.MANIFEST_NAME].decode("utf-8"))
+        del manifest["session"]["background_method"]
+        members[experiment_file.MANIFEST_NAME] = json.dumps(manifest).encode("utf-8")
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        other = self._open()
+        self.assertTrue(other.open_experiment(path))
+        self._wait_opened(other)
+        self.assertEqual(other._quant_session.background_method, "strips")
+        self.assertEqual(self._net(other), strips)
+        # Closing it brings the default back for new work.
+        other._close_experiment()
+        self.assertEqual(other._quant_session.background_method, "profile")

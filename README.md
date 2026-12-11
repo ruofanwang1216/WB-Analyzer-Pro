@@ -80,19 +80,38 @@ protein (two rows with the same name, usually on two blots): with one, none
 is drawn and the chooser is greyed. **Data points** beside the chooser draws
 every replicate as a point on its bar.
 
-The value in the table and chart is the **net volume**: the sum of the pixel
-values inside the box minus the local background (the median of the strips
-directly above and below the box, times the box area). **Raw volume** can be
-chosen instead.
+The value in the table and chart is the **net volume**: what stands above a
+baseline drawn under the band on its lane profile. **Raw volume** (the sum of
+the pixel values inside the box) can be chosen instead.
 
-When the two strips differ by more than twice their pixel noise, one of them
-is nearly always touching other signal (a second band, a smear), and the strip
-with less signal is used alone. Only when a second strip beyond each one shows
-that the membrane itself gets steadily brighter across the box (a sloped
-background) is the level midway between the two strips used. On raw ChemiDoc
-blots the pixel noise is 10 to 20% of the background, a slope does not make
-the strips differ, and both strips are used. The workbook says for every box
-which it was (**Background from**).
+The lane profile is the mean pixel value of every row across the width of the
+box, for the rows of the box and up to half its height above and below it.
+From the strongest row inside the box the profile is followed upwards and
+downwards to the valley on either side, and a straight baseline joins the two
+valleys, as when a peak is closed by hand on a lane plot. Two cases have no
+valley:
+
+- the band sits on a slope, such as the tail of a stronger band above it, and
+  the profile keeps falling: the baseline ends at the **foot**, where a line
+  from the other end touches the profile from below;
+- the band leans on a stronger band with no dip between them: it is cut off
+  at the **box edge** on that side, over a level baseline from the other end.
+
+The net volume is summed between the two ends of the baseline, which lie a
+little outside the box when the band does. The workbook names for every box
+how each end was found (**Background from**), and **Background marks** above
+the image shows the two ends as teal lines at every box.
+
+Versions up to 1.0 read the background from thin strips directly above and
+below the box (their median; where the two differed by more than twice their
+noise, the strip with less signal alone, or the level midway between them on a
+sloped membrane). That way cannot measure a band on the tail of another band
+and reads a band taller than its box too low. It is kept under **Experiment ▸
+Background method ▸ Strips (version 1.0)** so that earlier results can be
+repeated, and an experiment file saved with version 1.0 opens with it. On
+ordinary bands the two ways agree: on the 24 sample blots the ratios between
+the lanes of a row differ by a median of 3%, and the lane profile reads about
+8% higher, because it includes the faint edges of a band outside its box.
 
 The app warns, in the notices under the **Band rows** list and in the export, when
 
@@ -107,9 +126,10 @@ The app warns, in the notices under the **Band rows** list and in the export, wh
   band of its image, so faint bands on a noisy blot are kept); the workbook
   has a **Band seen** column;
 - a **band reaches past its box** at the top and bottom, so that the
-  background strips lie on the band itself and part of it is subtracted (the
-  strips stand more than 8% of the band's height above the strips beyond
-  them): make the box taller. The workbook has a **Box cuts band** column;
+  band is taller than the box (strips directly above and below the box stand
+  more than 8% of the band's height above the strips beyond them). The
+  baseline follows a band for up to half the height of its box; a band taller
+  than that is measured too low: make the box taller. The workbook has a **Box cuts band** column;
 - **no ratio is calculated** for a lane, because the box it would be divided
   by holds no band or measures zero or less. The lane is left empty in the
   data table and does not count as a replicate.
@@ -118,7 +138,7 @@ For every box the workbook also gives a **robustness range**: the columns
 **Net volume low**, **Net volume high** and **Net volume range (±%)**. The
 box is measured again at 26 places beside the drawn one (moved by 2 px left,
 right, up and down, and with every side 1 px further out or in, each with its
-own background strips), and the lowest and highest net volume are reported.
+own baseline), and the lowest and highest net volume are reported.
 A band well inside its box changes by a few percent; a fuzzy, cut or
 saturated band changes far more, and its number depends on where exactly the
 box was drawn. The net volume itself is not changed by this.
@@ -226,6 +246,7 @@ check that the numbers come out the same), run from the source folder:
 python3 main.py --batch --out results  run1.wbexp run2.wbexp   # saved experiments
 python3 main.py --batch --out results  blots/                  # every blot in a folder
 python3 main.py --batch --out results --lanes 8  blot.scn      # Detect Band with 8 lanes
+python3 main.py --batch --out results --background strips blots/   # background as in version 1.0
 ```
 
 - An **experiment file** (`.wbexp`) is repeated as it was saved: its blots are

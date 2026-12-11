@@ -7,8 +7,11 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QEvent, QTimer
+from core.measure import BACKGROUND_METHODS, METHOD_PROFILE
+from core.quant_session import BACKGROUND_METHOD_NAME
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QCloseEvent,
     QFont,
     QFontMetrics,
@@ -306,6 +309,23 @@ class MainWindow(
         self._experiment_menu.addSeparator()
         self._experiment_menu.addAction(self._act_save_experiment)
         self._experiment_menu.addAction(self._act_save_experiment_as)
+        # How the background under each band is found.  The lane profile is
+        # the default; the strips are kept so that results of version 1.0
+        # can be repeated.
+        self._experiment_menu.addSeparator()
+        self._background_menu = self._experiment_menu.addMenu("Background method")
+        self._background_method_group = QActionGroup(self)
+        self._background_method_actions: dict[str, QAction] = {}
+        for method in BACKGROUND_METHODS:
+            action = QAction(BACKGROUND_METHOD_NAME[method], self)
+            action.setCheckable(True)
+            action.setChecked(method == METHOD_PROFILE)
+            action.triggered.connect(
+                lambda _checked=False, chosen=method: self._set_background_method(chosen)
+            )
+            self._background_method_group.addAction(action)
+            self._background_menu.addAction(action)
+            self._background_method_actions[method] = action
         self._experiment_btn = QToolButton()
         self._experiment_btn.setObjectName("experiment_btn")
         self._experiment_btn.setText("Experiment")
@@ -902,6 +922,15 @@ class MainWindow(
         ))
         self._act_open_experiment.setText(tr("Open Experiment…", language))
         self._act_recent_experiments.setText(tr("Recent Experiments…", language))
+        self._background_menu.setTitle(tr("Background method", language))
+        self._background_menu.setToolTip(tr(
+            "How the background under each band is found. Lane profile: a baseline drawn "
+            "under the band, as in gel analysis by lane plots. Strips: the way of version 1.0, "
+            "kept so that older results can be repeated.",
+            language,
+        ))
+        for method, action in self._background_method_actions.items():
+            action.setText(tr(BACKGROUND_METHOD_NAME[method], language))
         self._act_save_experiment.setText(tr("Save Experiment", language))
         self._act_save_experiment_as.setText(tr("Save Experiment As…", language))
         # "&&" shows a literal ampersand instead of a keyboard mnemonic.

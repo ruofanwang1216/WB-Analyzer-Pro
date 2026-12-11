@@ -564,6 +564,10 @@ class ImageCanvas(QGraphicsView):
         self._same_size_rows = True
         self._auto_bg_strip_items: list[QGraphicsRectItem] = []
         self._bg_strips_visible = True
+        # Where the baseline of each box ends, as measured: (box, first row,
+        # last row) per box.  None: the background is read from the strips.
+        self._auto_band_baselines: list[tuple[tuple, int, int]] | None = []
+        self._auto_baseline_items: list = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
         self._rotation_dragging = False
@@ -1415,6 +1419,44 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(item)
         self._auto_bg_strip_items.clear()
 
+    def set_auto_band_baselines(self, rows: list | None) -> None:
+        """Where the baseline of each box ends, in "#N" order, as just measured.
+
+        Each entry is the first and last row of the baseline on the image as
+        shown, or None for a box that could not be measured.  ``None`` for the
+        whole list means the background is read from the strips, which are
+        then shown instead.
+        """
+        if rows is None:
+            self._auto_band_baselines = None
+        else:
+            marks = []
+            for item, span in zip(self._ordered_auto_band_items_row_major(), rows):
+                if not span:
+                    continue
+                rect = item.scene_rect()
+                box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+                marks.append((box, int(span[0]), int(span[1])))
+            self._auto_band_baselines = marks
+        self._refresh_auto_background_strips()
+
+    def auto_band_baseline_marks(self) -> list[tuple[QRectF, int, int]]:
+        """Each box whose baseline is known, with the first and last row of it.
+
+        A box that was moved or resized since it was measured is left out
+        until it is measured again.
+        """
+        if not self._auto_band_baselines:
+            return []
+        known = {box: (first, last) for box, first, last in self._auto_band_baselines}
+        out: list[tuple[QRectF, int, int]] = []
+        for item in self._ordered_auto_band_items_row_major():
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            if box in known:
+                out.append((rect, *known[box]))
+        return out
+
     def set_background_strips_visible(self, visible: bool) -> None:
         """Show or hide the strips; what is measured stays the same."""
         self._bg_strips_visible = bool(visible)
@@ -1428,6 +1470,16 @@ class ImageCanvas(QGraphicsView):
         pen = QPen(QColor(*BACKGROUND_STRIP_RGB, 235), 1.2, Qt.PenStyle.DashLine)
         pen.setCosmetic(True)
         fill = QBrush(QColor(*BACKGROUND_STRIP_RGB, 46))
+        if self._auto_band_baselines is not None:
+            # Lane-profile background: a line where the baseline of each box
+            # begins and one where it ends.
+            for rect, first, last in self.auto_band_baseline_marks():
+                for y in (float(first), float(last + 1)):
+                    item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, pen)
+                    item.setZValue(10.8)
+                    item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                    self._auto_bg_strip_items.append(item)
+            return
         for _rect, strips in self.auto_band_background_strips():
             for strip in strips:
                 item = self._scene.addRect(strip, pen, fill)

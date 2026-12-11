@@ -486,6 +486,21 @@ class QuantifyMixin:
             self._set_active_slot(loaded[0])
         return self._active_slot_index
 
+    def _set_background_method(self, method: str, *, measure: bool = True) -> None:
+        """Choose how the background of every box is found; measure all boxes again."""
+        from core.measure import BACKGROUND_METHODS, METHOD_PROFILE
+
+        if method not in BACKGROUND_METHODS:
+            method = METHOD_PROFILE
+        changed = method != self._quant_session.background_method
+        self._quant_session.background_method = method
+        for chosen, action in getattr(self, "_background_method_actions", {}).items():
+            action.setChecked(chosen == method)
+        if changed and measure:
+            for slot_index in self._loaded_slot_indices():
+                self._quant_measure_slot(slot_index, refresh=False)
+            self._refresh_quant_results()
+
     def _show_background_strips(self, visible: bool) -> None:
         """Show or hide the background strips on every image (display only)."""
         for panel in self._image_panels:
@@ -746,12 +761,35 @@ class QuantifyMixin:
                 for entry in background_profile(rect, others, image_size)
             ]
 
+        from core.measure import METHOD_PROFILE
+
+        profiled = self._quant_session.background_method == METHOD_PROFILE
+        to_canvas = None
+        transform = canvas.get_geometry_transform()
+        raw_size = canvas.raw_image_size()
+        if profiled and raw_size is not None and not transform.is_identity():
+            matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
+            to_canvas = [[float(value) for value in line] for line in matrix[:2]]
+
+        def near_box(near: tuple, others: list) -> dict:
+            """One of the boxes a little beside the drawn one, ready to measure."""
+            if profiled:
+                # Measured on the lane profile: nothing to map, the profile does it.
+                return {"profile": {"rect": near, "to_canvas": to_canvas}}
+            return canvas.map_canvas_roi_to_raw({
+                "x": near[0], "y": near[1], "width": near[2], "height": near[3],
+                "background_profile": strips(near, others),
+            })
+
         for row_number, row in enumerate(rows, start=1):
             for _rect, lane in row:
                 position = len(rois)
                 box = boxes[position]
                 others = boxes[:position] + boxes[position + 1:]
                 rois.append({
+                    # The baseline under the band on the lane profile (the
+                    # default way to find the background).
+                    **({"profile": {"rect": box, "to_canvas": to_canvas}} if profiled else {}),
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
                     "band": row_number,
@@ -765,11 +803,7 @@ class QuantifyMixin:
                     # The same box a little moved, larger and smaller: how far
                     # its net volume depends on where exactly it was drawn.
                     "robustness": [
-                        canvas.map_canvas_roi_to_raw({
-                            "x": near[0], "y": near[1], "width": near[2], "height": near[3],
-                            "background_profile": strips(near, others),
-                        })
-                        for near in robustness_boxes(box, image_size)
+                        near_box(near, others) for near in robustness_boxes(box, image_size)
                     ],
                     "light_on_dark": light_on_dark,
                 })
@@ -864,7 +898,7 @@ class QuantifyMixin:
 
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
-        from core.measure import measure_all_lanes_in_array
+        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array
 
         slot = self._slot_states[slot_index]
         path = slot.get("path")
@@ -884,6 +918,10 @@ class QuantifyMixin:
                 results = []
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
+            canvas.set_auto_band_baselines(
+                [m.get("Baseline rows") for m in results]
+                if self._quant_session.background_method == METHOD_PROFILE else None
+            )
             second, unboxed = self._quant_box_notes(slot_index, band_rois)
             by_row: dict[int, list[dict]] = {}
             for roi, measured, band_seen, doubled in zip(band_rois, results, seen, second):
@@ -929,11 +967,13 @@ class QuantifyMixin:
         from config.settings import APP_NAME, VERSION
         from core import provenance
         from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
-        from core.quant_session import BACKGROUND_METHOD, METRIC_NET
+        from core.measure import METHOD_PROFILE
+        from core.quant_session import METRIC_NET, background_method_text
 
         from core.normalization import error_label
 
         session = self._quant_session
+        profiled = session.background_method == METHOD_PROFILE
         table = self._embedded_column_table
         used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
         method = [
@@ -944,8 +984,11 @@ class QuantifyMixin:
             ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
             ("Value in the table and chart", used),
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
-            ("Background (per px)", BACKGROUND_METHOD),
-            ("Net volume (Net IntDen)", "Raw volume minus background per pixel × box area"),
+            ("Background (per px)", background_method_text(session.background_method)),
+            ("Net volume (Net IntDen)",
+             "What stands above the baseline, summed over the rows between its two ends "
+             "(they may lie a little outside the box when the band does)"
+             if profiled else "Raw volume minus background per pixel × box area"),
             ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
                       if session.metric == METRIC_NET else
                       "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
@@ -960,18 +1003,26 @@ class QuantifyMixin:
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
-            ("Background from", "both strips: the two agree; slope between the strips: the "
+            ("Background from", "how each end of the baseline was found. valley: the lowest "
+                                "point between the band and what lies beside it; foot: no valley, "
+                                "the point where a line from the other end touches the profile; "
+                                "box edge: the band leans on a stronger band and is cut off at "
+                                "the edge of its box"
+             if profiled else   "both strips: the two agree; slope between the strips: the "
                                 "membrane gets brighter across the box and the level at the middle "
                                 "of the box is used; cleaner strip: the other strip touches other "
                                 "signal; one strip: the other side is at the image border or "
                                 "another box"),
-            ("Box cuts band", "yes: the band reaches past the top and bottom of its box, so the "
+            ("Box cuts band", "yes: the band reaches past the top and bottom of its box; the "
+                              "baseline can follow it for up to half the height of the box, a "
+                              "band taller than that is measured too low"
+             if profiled else "yes: the band reaches past the top and bottom of its box, so the "
                               "background strips lie on the band and the net volume is too low"),
             ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
                                       f"moved by {ROBUST_SHIFT_PX} px left, right, up and down and "
                                       f"with every side {ROBUST_GROW_PX} px further out or in "
                                       f"(26 boxes beside the drawn one, each with its own "
-                                      f"background strips)"),
+                                      + ("baseline)" if profiled else "background strips)")),
             ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
                                       "far the number depends on where exactly the box was drawn"),
             ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "

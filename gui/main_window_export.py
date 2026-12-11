@@ -23,7 +23,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
 from core import band_clarity, measure, provenance
-from core.quant_session import BACKGROUND_METHOD, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
+from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
@@ -180,6 +180,7 @@ class ExportMixin:
             "software_url": APP_URL,
             "exported": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "metric": session.metric,
+            "background_method": session.background_method,
             "targets": names(ROLE_TARGET),
             "loadings": names(ROLE_LOADING),
             "proteins": proteins,
@@ -222,6 +223,7 @@ class ExportMixin:
                         "raw_volume": m.get("IntDen"),
                         "background_per_px": m.get("Background"),
                         "background_from": m.get("Background from"),
+                        "baseline_rows": m.get("Baseline rows"),
                         "box_cuts_band": m.get("Cuts band"),
                         "net_volume": m.get("Net IntDen"),
                         "net_volume_range": (
@@ -274,8 +276,11 @@ class ExportMixin:
             "exported": info["exported"],
             "experiment_file": str(self._experiment_path) if self._experiment_path else None,
             "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",
-            "background": BACKGROUND_METHOD,
+            "background": background_method_text(self._quant_session.background_method),
+            "background_method": self._quant_session.background_method,
             "settings": {
+                "profile_reach_px": f"half the box height, at least {measure.PROFILE_REACH_MIN_PX}",
+                "profile_smoothing": "1-2-1 over three rows, to find the ends of the baseline",
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,
                 "slope_step_share": [measure.SLOPE_STEP, 1.0 / measure.SLOPE_STEP],
