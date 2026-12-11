@@ -829,7 +829,10 @@ class QuantSession:
                     "row": row.row_number,
                     "bands": ", ".join(cut),
                 }))
-            double = row.double_bands
+            # A box named for two close bands inside it is not named again for
+            # a second band beside it: one notice for one thing.
+            together = set(row.joined_bands)
+            double = [band for band in row.double_bands if band not in together]
             if double:
                 notes.append(("second_band", {
                     "image": row.image_name,

@@ -695,3 +695,12 @@ class BackgroundMethodTests(FlowCase):
         rect.translate(0, 3)
         items[0]._set_scene_rect(rect)
         self.assertEqual(canvas.auto_band_divide_marks(), [])
+
+    def test_the_marks_switch_is_named_after_what_it_shows(self) -> None:
+        window = self._named_window()
+        check = window.param_panel._bg_strips_check
+        self.assertEqual(check.text(), "Baseline marks")
+        window._set_background_method("strips")
+        self.assertEqual(check.text(), "Background strips")
+        window._set_background_method("profile")
+        self.assertEqual(check.text(), "Baseline marks")

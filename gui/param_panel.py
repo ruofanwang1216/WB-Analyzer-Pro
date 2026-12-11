@@ -246,7 +246,8 @@ class ParamPanel(QWidget):
         layout.addWidget(self._adjacent_band_check)
 
         # Display only: the strips are measured whether they are shown or not.
-        self._bg_strips_check = QCheckBox("Background marks")
+        self._marks_profiled = True   # the lane-profile baseline, not the strips of version 1.0
+        self._bg_strips_check = QCheckBox("Baseline marks")
         self._bg_strips_check.setObjectName("background_strips_check")
         self._bg_strips_check.setStyleSheet(
             f"QCheckBox {{ color: {COLOR_TEXT}; font-size: 12px; background: transparent; }}"
@@ -313,16 +314,31 @@ class ParamPanel(QWidget):
             self._fit_strips_controls()
         return super().eventFilter(watched, event)
 
+    def set_background_method(self, method: str) -> None:
+        """Name the marks switch after what it shows: a baseline, or the strips."""
+        profiled = method != "strips"
+        if profiled != self._marks_profiled:
+            self._marks_profiled = profiled
+            self.set_language(getattr(self, "_language", "en"))
+
     def set_language(self, language: str) -> None:
         """Refresh the wording without changing any setting."""
         self._language = language
-        self._bg_strips_check.setText(tr("Background marks", language))
-        self._bg_strips_check.setToolTip(tr(
-            "Show or hide the teal marks at each box that show where its background is read: "
-            "the two ends of the baseline under the band (or, with the strips of version 1.0, "
-            "the strips beside the box). Hiding them changes nothing in the numbers.",
-            language,
-        ))
+        if self._marks_profiled:
+            self._bg_strips_check.setText(tr("Baseline marks", language))
+            self._bg_strips_check.setToolTip(tr(
+                "Show or hide the lines at each box: teal where the baseline under the band "
+                "begins and ends, dotted where two close bands part. "
+                "Hiding them changes nothing in the numbers.",
+                language,
+            ))
+        else:
+            self._bg_strips_check.setText(tr("Background strips", language))
+            self._bg_strips_check.setToolTip(tr(
+                "Show or hide the teal strips beside each box in which its background is read. "
+                "Hiding them changes nothing in the numbers.",
+                language,
+            ))
         self._strip_legend.setText(
             f'<span style="color:{BAND_BOX_HEX}">\u25a0</span> {tr("Band", language)}'
             f'&nbsp;&nbsp;<span style="color:{BACKGROUND_STRIP_HEX}">\u25a0</span> '

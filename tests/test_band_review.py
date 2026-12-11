@@ -285,7 +285,8 @@ class BandReviewFlowTests(FlowCase):
         self.assertEqual([(note["row"], note["bands"]) for note in notes], [(1, "#1")])
         label = window.results_panel._warning_label
         self.assertFalse(label.isHidden())
-        self.assertIn("No band is seen in", label.text())
+        self.assertIn("<b>No band</b>: ", label.text())           # in a few words
+        self.assertIn("No band is seen in", label.toolTip())      # the whole sentence
         self.assertIn("(#1)", label.text())
         # On the image that box is drawn dashed, the others as before.
         items = window.canvas._ordered_auto_band_items_row_major()
@@ -305,7 +306,8 @@ class BandReviewFlowTests(FlowCase):
         window.results_panel.set_language("zh_CN")
         window.results_panel.show_session(window._quant_session)
 
-        self.assertIn("没有看到条带", window.results_panel._warning_label.text())
+        self.assertIn("没有条带", window.results_panel._warning_label.text())
+        self.assertIn("没有看到条带", window.results_panel._warning_label.toolTip())
 
     def test_box_drawn_on_empty_membrane_is_named(self) -> None:
         window = self._open(self._one_row_blot(shape=(140, 260)))

@@ -515,14 +515,25 @@ class ResultsPanel(QWidget):
         """The notices under the list: a count to click, and one numbered line each."""
         # File names are long and sit in the middle of a sentence: in quotes,
         # italic and underlined they are seen at a glance.
+        # Each notice in a few words and the place; the whole sentence, with
+        # what to do about it, is the tooltip (and what the export writes).
         lines = notice_lines(
-            self._warnings, self._language, name=lambda text: f"\x02{text}\x03",
+            self._warnings, self._language, name=lambda text: f"\x02{text}\x03", short=True,
         )
         self._notice_count = len(lines)
+
+        def shown(line: str) -> str:
+            text = html.escape(line, quote=False)
+            head, colon, rest = text.partition(": ")
+            if colon:
+                text = f"<b>{head}</b>{colon}{rest}"
+            return text.replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
+
         self._warning_label.setText("<br>".join(
-            f"{number}. " + html.escape(line, quote=False)
-            .replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
-            for number, line in enumerate(lines, start=1)
+            f"{number}. " + shown(line) for number, line in enumerate(lines, start=1)
+        ))
+        self._warning_label.setToolTip("\n\n".join(
+            f"{number}. {line}" for number, line in enumerate(self.notice_lines(), start=1)
         ))
         self._refresh_notice_header()
         self._notice_header.setVisible(bool(lines))
@@ -545,7 +556,7 @@ class ResultsPanel(QWidget):
         self._warning_label.setVisible(shown and getattr(self, "_notice_count", 0) > 0)
 
     def notice_lines(self) -> list[str]:
-        """The notices as shown, without their numbers."""
+        """The notices as whole sentences (the tooltip and the export), without their numbers."""
         return notice_lines(self._warnings, self._language)
 
     def _delete_button(self, index: int) -> QToolButton | None:

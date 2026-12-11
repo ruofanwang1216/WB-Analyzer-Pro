@@ -496,6 +496,7 @@ class QuantifyMixin:
         self._quant_session.background_method = method
         for chosen, action in getattr(self, "_background_method_actions", {}).items():
             action.setChecked(chosen == method)
+        self.param_panel.set_background_method(method)
         if changed and measure:
             for slot_index in self._loaded_slot_indices():
                 self._quant_measure_slot(slot_index, refresh=False)

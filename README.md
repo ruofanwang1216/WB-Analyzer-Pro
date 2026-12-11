@@ -112,7 +112,7 @@ edge of the box.
 
 The net volume is summed between the two ends of the baseline, which lie a
 little outside the box when the band does. The workbook names for every box
-how each end was found (**Background from**), and **Background marks** above
+how each end was found (**Background from**), and **Baseline marks** above
 the image shows the two ends as teal lines at every box.
 
 Versions up to 1.0 read the background from thin strips directly above and

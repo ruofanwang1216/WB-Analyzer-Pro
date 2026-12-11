@@ -124,3 +124,26 @@ def test_a_notice_is_listed_once_in_the_plain_list() -> None:
     session = QuantSession()
     session.set_image_rows(1, "blot.tif", [[_measurement(100.0), _measurement(200.0)]])
     assert notice_lines(session.warnings(), LANG_EN) == []
+
+
+def test_the_panel_names_a_notice_in_a_few_words_and_a_run_of_boxes_by_its_ends() -> None:
+    from core.notice_text import band_ranges
+
+    assert band_ranges("#1, #2, #3, #4, #6, #7") == "#1–#4, #6, #7"
+    assert band_ranges("#2") == "#2"
+    session = QuantSession()
+    session.set_image_rows(1, "blot.tif", [[
+        _measurement(100.0 + n, band=f"#{n}", second_band=True, **{"Joined bands": True})
+        for n in range(1, 10)
+    ]])
+    warnings = session.warnings()
+    # Two close bands inside the box: not named again for a second band beside it.
+    assert [code for code, _details in warnings if code in ("second_band", "joined_bands")] == [
+        "joined_bands",
+    ]
+    brief = notice_lines(warnings, LANG_EN, short=True)
+    whole = notice_lines(warnings, LANG_EN)
+    assert len(brief) == len(whole)
+    assert "Two close bands, measured together: “blot.tif” row 1 (#1–#9)" in brief
+    assert all(len(a) < len(b) for a, b in zip(brief, whole))
+    assert notice_lines(warnings, LANG_ZH_CN, short=True) != brief

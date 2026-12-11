@@ -24,12 +24,35 @@ def quoted(name: str) -> str:
     return f"\u201c{name}\u201d"
 
 
+def band_ranges(bands: str) -> str:
+    """"#1, #2, #3, #5" as "#1–#3, #5": three or more boxes in a run are named by its ends."""
+    try:
+        numbers = [int(part.strip().lstrip("#")) for part in bands.split(",")]
+    except ValueError:
+        return bands
+    runs: list[list[int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][-1] + 1:
+            runs[-1].append(number)
+        else:
+            runs.append([number])
+    return ", ".join(
+        f"#{run[0]}\u2013#{run[-1]}" if len(run) >= 3 else ", ".join(f"#{n}" for n in run)
+        for run in runs
+    )
+
+
 def notice_lines(
     warnings: list[tuple[str, dict[str, Any]]],
     language: str,
     name: Callable[[str], str] = quoted,
+    short: bool = False,
 ) -> list[str]:
     """``QuantSession.warnings()`` as sentences (no numbers in front).
+
+    ``short`` gives each notice as a few words and the place (what the Band
+    rows panel shows; the whole sentence, with what to do, is its tooltip and
+    what the export writes).  The two lists have the same length and order.
 
     ``name`` writes a file name so that it stands out from the sentence:
     quotation marks in plain text (the export), and the Band rows panel adds
@@ -50,9 +73,13 @@ def notice_lines(
 
     def bands(code: str) -> list[str]:
         return [
-            tr("{image} row {row} ({bands})", language, **d)
+            tr("{image} row {row} ({bands})", language,
+               **{**d, "bands": band_ranges(str(d["bands"])) if short else d["bands"]})
             for found, d in warnings if found == code
         ]
+
+    def say(brief: str, whole: str, **values: str) -> str:
+        return tr(brief if short else whole, language, **values)
 
     def replicate(details: dict[str, Any]) -> str:
         protein = details.get("protein")
@@ -78,70 +105,81 @@ def notice_lines(
 
     lines: list[str] = []
     if empty:
-        lines.append(tr(
+        lines.append(say(
+            "No band: {where}",
             "No band is seen in {where}. If a lane is empty that is as it should be; "
             "otherwise move the box onto its band, or delete the row.",
-            language, where="; ".join(empty),
+            where="; ".join(empty),
         ))
     if saturated:
-        lines.append(tr(
+        lines.append(say(
+            "Saturated: {where}",
             "Saturated pixels in {where}. A saturated band is underestimated: "
             "use a shorter exposure for quantification.",
-            language, where="; ".join(saturated),
+            where="; ".join(saturated),
         ))
     if cut:
-        lines.append(tr(
+        lines.append(say(
+            "Band taller than its box: {where}",
             "The band reaches past its box in {where}. Part of the band is then "
             "subtracted as background: make the box taller.",
-            language, where="; ".join(cut),
+            where="; ".join(cut),
         ))
     if double:
-        lines.append(tr(
+        lines.append(say(
+            "Second band beside the box: {where}",
             "Two bands of similar strength lie in or right beside the box in {where}. "
             "Check which band the box holds; to choose yourself, drag a box round the band you mean.",
-            language, where="; ".join(double),
+            where="; ".join(double),
         ))
     if joined:
-        lines.append(tr(
+        lines.append(say(
+            "Two close bands, measured together: {where}",
             "Two close bands in one box, measured together, in {where}. "
             "To measure one, drag the top or bottom of the box to the dotted line between them.",
-            language, where="; ".join(joined),
+            where="; ".join(joined),
         ))
     if missed:
-        lines.append(tr(
+        lines.append(say(
+            "Band without a box: {where}",
             "A band may be without a box in {where}. If it belongs to the row, raise Lanes "
             "or drag a box round the whole row.",
-            language, where="; ".join(missed),
+            where="; ".join(missed),
         ))
     if unsteady:
-        lines.append(tr(
+        lines.append(say(
+            "Value changes with the box position: {where}",
             "The value depends on where the box sits in {where}: it changes by 20% or more "
             "when the box is redrawn a pixel or two away (a faint band or uneven background). "
             "Read these lanes with care.",
-            language, where="; ".join(unsteady),
+            where="; ".join(unsteady),
         ))
     if no_ratio:
-        lines.append(tr(
+        lines.append(say(
+            "No ratio: {where}",
             "No ratio is calculated for {where}: there is no band to divide by.",
-            language, where="; ".join(no_ratio),
+            where="; ".join(no_ratio),
         ))
     if mismatched:
-        lines.append(tr(
+        lines.append(say(
+            "Different lane counts: replicate {replicates}",
             "Replicate {replicates}: the target row and its loading control have "
             "different numbers of lanes.",
-            language, replicates=", ".join(mismatched),
+            replicates=", ".join(mismatched),
         ))
     if alone:
-        lines.append(tr(
+        lines.append(say(
+            "Nothing to divide by: {where}",
             "{where}: nothing to divide this target by. If it is another protein, "
             "type the protein names; a target without a loading control can be set "
             "to Divide by: Nothing.",
-            language, where="; ".join(alone),
+            where="; ".join(alone),
         ))
     if apart:
-        lines.append(tr(
+        lines.append(say(
+            "Target and control on different images: replicate {replicates}",
             "Replicate {replicates}: the target and what it is divided by are on "
             "different images. A loading control should come from the same membrane.",
-            language, replicates=", ".join(apart),
+            replicates=", ".join(apart),
         ))
     return lines

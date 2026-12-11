@@ -158,8 +158,9 @@ class ResultsPanelTests(unittest.TestCase):
 
         self.panel.show_session(session)
 
-        self.assertIn("“<i><u>blot.tif</u></i>” row 2: nothing to divide this target by",
+        self.assertIn("<b>Nothing to divide by</b>: “<i><u>blot.tif</u></i>” row 2",
                       self.panel._warning_label.text())
+        self.assertIn("nothing to divide this target by", self.panel._warning_label.toolTip())
 
     def test_every_box_shows_what_was_measured_in_it_beside_its_row(self) -> None:
         self.panel.show_session(self.session)
@@ -247,7 +248,8 @@ class ResultsPanelTests(unittest.TestCase):
         self.assertNotEqual(table.item(4, saturated).foreground().color(), plain)
         self.assertFalse(self.panel._warning_label.isHidden())
         self.assertIn("“<i><u>blot.tif</u></i>” row 2 (lanes 2–3)", self.panel._warning_label.text())
-        self.assertIn("shorter exposure", self.panel._warning_label.text())
+        self.assertIn("<b>Saturated</b>: ", self.panel._warning_label.text())
+        self.assertIn("shorter exposure", self.panel._warning_label.toolTip())
 
     def test_picking_a_role_reports_the_row(self) -> None:
         self.panel.show_session(self.session)
