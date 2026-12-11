@@ -82,8 +82,8 @@ class NoticesFlowTests(FlowCase):
         check = window.param_panel._bg_strips_check
         legend = window.param_panel._strip_legend
         self.assertTrue(check.isChecked())
-        self.assertEqual(len(window.canvas._auto_bg_strip_items), 12)
-        self.assertIn("Counted", legend.text())
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
+        self.assertIn("Local background", legend.text())
         window.resize(1700, 850)
         self._pump(0.05)
         self.assertFalse(legend.isHidden())
@@ -96,7 +96,7 @@ class NoticesFlowTests(FlowCase):
         self.assertEqual(before, after)
 
         check.click()
-        self.assertEqual(len(window.canvas._auto_bg_strip_items), 12)
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         self.assertFalse(legend.isHidden())
 
     def test_legend_never_widens_the_image_side(self) -> None:
