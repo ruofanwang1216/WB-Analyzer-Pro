@@ -146,6 +146,24 @@ The app warns, in the notices under the **Band rows** list and in the export, wh
 - **no ratio is calculated** for a lane, because the box it would be divided
   by holds no band or measures zero or less. The lane is left empty in the
   data table and does not count as a replicate.
+- a box is **not above blank** or **detected, quantify with caution** (see
+  below).
+
+**The blank.** An empty box seldom measures exactly zero: on the lane profile
+a baseline between two low points of the noise leaves a small positive value
+on nine empty boxes of ten. The app therefore measures what an empty box
+gives on each image: boxes of the size of a row's boxes are placed on bare
+membrane in the lanes above and below the bands (up to 1000, clear of every
+box and of everything that stands out of the ground) and measured with the
+background method in use. Their 95th percentile is the **blank limit** of the
+row. Nothing is subtracted from any net volume. A box that measures no more
+than the limit is **not above blank**: it cannot be told from empty membrane
+and its net volume is left empty (the measured value stays in **Net volume as
+measured**). A box above the limit but under 4 times the limit is **detected,
+quantify with caution**: the band is there, its amount is uncertain. With
+fewer than 50 blank boxes on an image there is no limit, and the **Blank**
+column of the workbook says so. The workbook also gives **Blank limit (95th
+percentile)**, **Blank median** and **Blank boxes** for every box.
 
 For every box the workbook also gives a **robustness range**: the columns
 **Net volume low**, **Net volume high** and **Net volume range (±%)**. The
@@ -155,6 +173,27 @@ own baseline), and the lowest and highest net volume are reported.
 A band well inside its box changes by a few percent; a fuzzy, cut or
 saturated band changes far more, and its number depends on where exactly the
 box was drawn. The net volume itself is not changed by this.
+With the lane profile a second range is given, **Net volume low / high (sides
+only)**: only the left and right edge of the box are moved, over the baseline
+of the drawn box. Where the full range is much wider than this one, the value
+depends on where the top and bottom of the box sit.
+
+**Known limits.** Measured on test blots with known amounts (`benchmark/`):
+
+- A weak band close to a stronger one is read too low, because its baseline
+  cannot end in a valley on both sides. A weak band between two neighbours
+  read 33%, 25% and 5% low with 10, 12 and 15 pixels between the bands, and
+  the ratios between its lanes were off by 29%, 12% and 2%. Report ratios
+  only for such bands. The strips of version 1.0 give no value there at all.
+- **Detect Band** on the whole image did not box a weak row lying 10 to 15
+  pixels under a strong one in any of 60 test images: such rows have to be
+  boxed by hand.
+- A saturated band is read too low whatever the background method: on the
+  test blot with saturated bands the ratios between lanes stay off by 38%
+  with every method. Only a shorter exposure helps.
+
+`methods.txt` of an export repeats the first and the third where they apply
+to the analysis.
 
 An 8-bit or colour picture is an export made for display, not the detector's
 data: the methods text of the export says so when one was measured.
@@ -201,7 +240,7 @@ in the same file, with its labels, size marks, texts and lines.
 
 | File | Content |
 | --- | --- |
-| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, saturated pixels) and the method |
+| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, its ranges, how it stands to the blank, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
 | `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |

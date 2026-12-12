@@ -239,6 +239,17 @@ class BandRow:
         ]
 
     @property
+    def caution_bands(self) -> list[str]:
+        """The boxes ("#7") above the blank limit but under four times the limit."""
+        from core.blank import TIER_CAUTION
+
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Blank tier") == TIER_CAUTION
+        ]
+
+    @property
     def unsteady_bands(self) -> list[str]:
         """The boxes ("#7") whose net volume depends much on where the box sits."""
         out: list[str] = []
@@ -800,8 +811,9 @@ class QuantSession:
         Codes: ``"saturated"`` (image, row, lanes); ``"no_band"`` (image, row,
         bands): boxes in which no band stands out of the background;
         ``"below_blank"`` (image, row, bands): boxes that measure no more than
-        empty membrane (they have no net volume; a box that could not be
-        corrected for the blank is not a notice, the export says it);
+        empty membrane (they have no net volume; a row without a blank
+        limit is not a notice, the export says it); ``"blank_caution"`` (image,
+        row, bands): boxes above the blank limit but under four times the limit;
         ``"lane_mismatch"``
         (replicate, and protein when it has a name): a target row and the row
         it is divided by have different numbers of lanes; ``"separate_images"``
@@ -847,6 +859,13 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "bands": ", ".join(below),
+                }))
+            faint = [band for band in row.caution_bands if band not in set(empty)]
+            if faint:
+                notes.append(("blank_caution", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(faint),
                 }))
             cut = row.cut_bands
             if cut:
@@ -967,14 +986,11 @@ class QuantSession:
                     "Net volume range, sides only (±%)": net_range_percent(
                         m, "Net side low", "Net side high"
                     ),
-                    "Net volume uncorrected": m.get("Net uncorrected", m.get("Net IntDen")),
-                    "Blank median": m.get("Blank median"),
+                    "Net volume as measured": m.get("Net measured", m.get("Net IntDen")),
+                    "Blank": m.get("Blank tier") or m.get("Blank note") or "",
                     "Blank limit (95th percentile)": m.get("Blank limit"),
+                    "Blank median": m.get("Blank median"),
                     "Blank boxes": m.get("Blank boxes"),
-                    "Blank correction": m.get("Blank correction") or "",
-                    "Above blank": "" if m.get("Below blank") is None else (
-                        "no" if m.get("Below blank") else "yes"
-                    ),
                     "Saturated pixels": m.get("Saturated"),
                     "Band seen": "" if m.get("band_seen") is None else (
                         "yes" if m.get("band_seen") else "no"

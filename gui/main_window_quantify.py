@@ -912,18 +912,20 @@ class QuantifyMixin:
     def _quant_correct_for_blank(
         self, slot_index: int, raw: np.ndarray, band_rois: list[dict], results: list[dict],
     ) -> None:
-        """Take what an empty box measures off the boxes of one image (lane profile only).
+        """Say how the boxes of one image stand to what an empty box measures.
 
         Each row of boxes gets its own blank, from blank boxes of its size on
-        the membrane beside the rows of the image (``core.blank``).
+        the membrane beside the rows of the image, measured with the
+        background method in use (``core.blank``).  Nothing is subtracted.
         """
         from core import blank
-        from core.measure import METHOD_PROFILE
+        from core.measure import METHOD_PROFILE, background_profile, local_background, quantify_roi
 
-        if self._quant_session.background_method != METHOD_PROFILE or len(results) != len(band_rois):
+        if len(results) != len(band_rois) or not band_rois:
             return
+        profiled = self._quant_session.background_method == METHOD_PROFILE
         shown = self._quant_pixels(slot_index)
-        if shown is None or not all("profile" in roi for roi in band_rois):
+        if shown is None or (profiled and not all("profile" in roi for roi in band_rois)):
             return
         try:
             cached = self._quant_blank_cache.get(slot_index)
@@ -931,22 +933,61 @@ class QuantifyMixin:
                 cached = (shown, blank.occupied(shown))
                 self._quant_blank_cache[slot_index] = cached
             taken = cached[1]
+            canvas = self._image_panels[slot_index].canvas
             numbers = sorted({int(roi["band"]) for roi in band_rois})
             boxes = {
-                number: [tuple(roi["profile"]["rect"]) for roi in band_rois if int(roi["band"]) == number]
+                number: [
+                    (float(roi["x"]), float(roi["y"]), float(roi["width"]), float(roi["height"]))
+                    for roi in band_rois if int(roi["band"]) == number
+                ]
                 for number in numbers
             }
+            every = [box for number in numbers for box in boxes[number]]
+            size = canvas.image_scene_size()
+            image_size = (
+                (size.width(), size.height()) if size is not None
+                else (float(shown.shape[1]), float(shown.shape[0]))
+            )
+
+            def by_strips(place: tuple, light_on_dark: bool) -> tuple[float | None, str | None]:
+                # A blank box measured as version 1.0 measures a band: the
+                # strips above and below it, clear of every box.
+                roi = canvas.map_canvas_roi_to_raw({
+                    "x": place[0], "y": place[1], "width": place[2], "height": place[3],
+                    "background_profile": [
+                        {
+                            "roi": canvas.map_canvas_roi_to_raw(QRectF(*entry["rect"])),
+                            "offset": entry["offset"],
+                            "near": entry["near"],
+                        }
+                        for entry in background_profile(place, every, image_size)
+                    ],
+                })
+                box = quantify_roi(raw, roi, light_on_dark=light_on_dark)
+                background = local_background(
+                    raw, roi["background_profile"], light_on_dark=light_on_dark
+                )
+                if background["level"] is None or not box.get("Area"):
+                    return None, None
+                sign = 1.0 if light_on_dark else -1.0
+                net = sign * (float(box["IntDen"]) - background["level"] * float(box["Area"]))
+                return net, background["source"]
+
             for number in numbers:
                 members = [
                     (roi, measured) for roi, measured in zip(band_rois, results)
                     if int(roi["band"]) == number
                 ]
                 first = members[0][0]
+                light_on_dark = bool(first.get("light_on_dark", True))
                 found = blank.blank_of_row(
                     raw, taken, boxes[number], [boxes[other] for other in numbers],
-                    to_canvas=first["profile"].get("to_canvas"),
-                    limited=any(roi["profile"].get("limited") for roi, _m in members),
-                    light_on_dark=bool(first.get("light_on_dark", True)),
+                    to_canvas=first["profile"].get("to_canvas") if profiled else None,
+                    limited=profiled and any(roi["profile"].get("limited") for roi, _m in members),
+                    light_on_dark=light_on_dark,
+                    measure=None if profiled else (
+                        lambda place, light=light_on_dark: by_strips(place, light)
+                    ),
                 )
                 blank.apply_blank([measured for _roi, measured in members], found)
         except Exception:  # the measured values stay as they are
@@ -1106,29 +1147,32 @@ class QuantifyMixin:
                  "the drawn box (the same first and last row), with their own columns. Where "
                  "the full range is much wider than this one, the value depends on where the "
                  "top and bottom of the box sit"),
-                ("Net volume uncorrected", "The net volume as measured over the baseline, before "
-                                           "the blank median was subtracted"),
-                ("Blank median", "What an empty box measures: the median net volume of the blank "
-                                 "boxes of this row. It is subtracted from the net volume, its "
-                                 "low and high; add it to undo the correction"),
-                ("Blank limit (95th percentile)", "The 95th percentile of the blank boxes, in "
-                                                  "uncorrected values"),
-                ("Blank boxes", "How many blank boxes of the kind of this box were measured for the row (at "
-                                "most 1000 of both kinds together): "
-                                "boxes of the row's box size on bare membrane, in the columns of "
-                                "the rows of boxes of the image, within 5 box heights above or "
-                                "below a row and no further than the first thing that crosses "
-                                "the lane, clear of every box and of everything that stands out "
-                                "of the ground by more than 3 robust standard deviations"),
-                ("Blank correction", "subtracted, or not made: with fewer than 50 blank boxes "
-                                     "the net volume is left as measured. A box whose baseline "
-                                     "ends at an edge of the box (Background from: box edge) is "
-                                     "compared with blank boxes that ended the same way, every "
-                                     "other box with the others: on empty membrane the first "
-                                     "kind measures the slope of the ground, the second the noise"),
-                ("Above blank", "no: the uncorrected net volume does not exceed the blank limit; "
-                                "the box cannot be told from empty membrane and has no net volume"),
             ] if profiled else []),
+            ("Net volume as measured", "What the box measured. The same as the net volume, "
+                                       "except in a box that is not above blank, whose net "
+                                       "volume is left empty. Nothing is subtracted for the blank"),
+            ("Blank", "not above blank: the box measures no more than the blank limit, it "
+                      "cannot be told from empty membrane and has no net volume; detected, "
+                      "quantify with caution: above the blank limit but under 4 times the "
+                      "limit; above blank: 4 times the limit or more; or why there is no "
+                      "blank limit (fewer than 50 blank boxes)"),
+            ("Blank limit (95th percentile)", "The 95th percentile of the net volumes of the "
+                                              "blank boxes of this row"),
+            ("Blank median", "What an empty box measures: the median net volume of the blank "
+                             "boxes of this row. For information; it is not subtracted"),
+            ("Blank boxes", "How many blank boxes of the kind of this box were measured for the row (at "
+                            "most 1000 together): "
+                            "boxes of the row's box size on bare membrane, in the columns of "
+                            "the rows of boxes of the image, within 5 box heights above or "
+                            "below a row and no further than the first thing that crosses "
+                            "the lane, clear of every box and of everything that stands out "
+                            "of the ground by more than 3 robust standard deviations, "
+                            "measured with the background method of the row. "
+                            + ("A box whose baseline "
+                               "ends at an edge of the box (Background from: box edge) is "
+                               "compared with blank boxes that ended the same way, every "
+                               "other box with the others" if profiled else
+                               "Blank boxes without a free strip are left out")),
             ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
                                  "holds no band or measures zero or less"),
             ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "

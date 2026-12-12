@@ -3,18 +3,23 @@
 A baseline under a band on the lane profile runs between two low points of
 the profile.  On bare membrane the noise alone has low points too, so an
 empty box nearly always measures a little above zero, and a very faint band
-measures too high.  Here that is measured and taken away:
+measures too high.  Nothing is taken off a measured value for that (what a
+real band gains is not what an empty box measures); instead the blank says
+how far a small value can be trusted:
 
 - boxes of the size of a row's own boxes are laid on bare membrane beside
-  the bands (``blank_places``) and measured exactly like a band;
-- their median is what an empty box measures, and it is subtracted from the
-  net volume of every box of the row (``apply_blank``);
-- a box whose baseline ends at the edge of the box (it lies on a slope or
-  leans on a stronger band) measures something else on empty membrane than
-  a box with a top between two low points, so the two kinds are kept apart
-  (``box_kind``): each box is compared with blank boxes of its own kind;
-- their 95th percentile is the limit of blank: a box that measures no more
-  than that cannot be told from empty membrane, and gets no number.
+  the bands (``blank_places``) and measured exactly like the row's boxes,
+  with the background method the row uses (the lane profile, or the strips);
+- their 95th percentile is the blank limit.  A box that measures no more
+  than that cannot be told from empty membrane: it is "not above blank" and
+  gets no net volume (``apply_blank``);
+- a box above the limit but under ``CAUTION_TIMES`` times the limit is
+  "detected, quantify with caution": it keeps its value;
+- on the lane profile, a box whose baseline ends at the edge of the box (it
+  lies on a slope or leans on a stronger band) measures something else on
+  empty membrane than a box with a top between two low points, so the two
+  kinds are kept apart (``box_kind``): each box is compared with blank boxes
+  of its own kind.
 
 Blank boxes are taken on the membrane only.  The membrane is not outlined in
 a blot image, so a blank box must lie where the membrane certainly is: in
@@ -23,14 +28,14 @@ or below it and no further than the first thing that crosses the lane
 (another row of bands, or the edge of the membrane), clear of every box,
 clear of anything that stands out of the ground (other bands, smears,
 specks, writing) and clear of the empty area beside a cut membrane.  With fewer than
-``MIN_BLANK_BOXES`` such places nothing is corrected, and the export says so.
+``MIN_BLANK_BOXES`` such places there is no limit, and the export says so.
 
 Only whole-number arithmetic and medians are used to choose the places, so
 that the same image gives the same places on every machine.
 """
 from __future__ import annotations
 
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 
@@ -38,7 +43,7 @@ from core.measure import ANCHOR_SHOULDER, profile_background, profile_reach
 
 Box = tuple[float, float, float, float]
 
-# Fewer blank boxes than this on an image: no correction is made.
+# Fewer blank boxes than this on an image: there is no blank limit.
 MIN_BLANK_BOXES = 50
 # No more than this many are measured (evenly taken from all usable places).
 MAX_BLANK_BOXES = 1000
@@ -65,8 +70,15 @@ KEEP_AWAY_PX = 2
 KIND_OPEN = "open"
 KIND_EDGE = "edge"
 
-CORRECTED = "subtracted"
-NOT_CORRECTED = "not made: {count} blank boxes on the membrane, {needed} needed"
+# A box above the blank limit but under this many times the limit is
+# "detected, quantify with caution".
+CAUTION_TIMES = 4.0
+
+# What the blank says of a box (the "Blank" column).
+TIER_NOT_ABOVE = "not above blank"
+TIER_CAUTION = "detected, quantify with caution"
+TIER_ABOVE = "above blank"
+NO_LIMIT = "no blank limit: {count} blank boxes on the membrane, {needed} needed"
 
 
 def _smooth_121(values: np.ndarray, axis: int) -> np.ndarray:
@@ -245,13 +257,17 @@ def blank_of_row(
     to_canvas: Any = None,
     limited: bool = False,
     light_on_dark: bool = True,
+    measure: Callable[[Box], tuple[float | None, str | None]] | None = None,
 ) -> dict[str, Any]:
     """The blank for one row of boxes: ``{"places", KIND_OPEN: {...}, KIND_EDGE: {...}}``.
 
     Blank boxes have the middle width and height of the row's boxes, lie on
     the membrane anywhere beside the rows of the image (``blank_places``)
-    and are measured like the row's boxes (``profile_background``;
-    ``limited`` when the top and bottom of the row's boxes were set by hand).
+    and are measured like the row's boxes: on the lane profile
+    (``profile_background``; ``limited`` when the top and bottom of the row's
+    boxes were set by hand), or by ``measure`` when it is given: it takes a
+    place and returns its net volume and its "Background from" (the strips
+    of version 1.0; a place without a free strip has no value and is left out).
     They are kept apart by ``box_kind``, and each kind has its ``"count"``,
     ``"median"`` and ``"limit"`` (the ``LIMIT_PERCENTILE``); the last two are
     None with fewer than ``MIN_BLANK_BOXES`` of that kind.
@@ -269,12 +285,16 @@ def blank_of_row(
     out["places"] = places
     values: dict[str, list[float]] = {KIND_OPEN: [], KIND_EDGE: []}
     for place in places:
-        measured = profile_background(
-            raw_image, {"rect": place, "to_canvas": to_canvas, "limited": limited},
-            light_on_dark=light_on_dark,
-        )
-        if measured["net"] is not None:
-            values[box_kind(measured["source"])].append(round(float(measured["net"]), 3))
+        if measure is not None:
+            net, source = measure(place)
+        else:
+            measured = profile_background(
+                raw_image, {"rect": place, "to_canvas": to_canvas, "limited": limited},
+                light_on_dark=light_on_dark,
+            )
+            net, source = measured["net"], measured["source"]
+        if net is not None:
+            values[box_kind(source)].append(round(float(net), 3))
     for kind, found in values.items():
         out[kind]["count"] = len(found)
         if len(found) >= MIN_BLANK_BOXES:
@@ -283,48 +303,54 @@ def blank_of_row(
     return out
 
 
+def tier_of(net: float | None, limit: float | None) -> str | None:
+    """What the blank says of a measured value: one of the ``TIER_`` texts.
+
+    None without a value or without a limit.
+    """
+    if net is None or limit is None:
+        return None
+    if float(net) <= float(limit):
+        return TIER_NOT_ABOVE
+    if float(net) < CAUTION_TIMES * float(limit):
+        return TIER_CAUTION
+    return TIER_ABOVE
+
+
 def apply_blank(measurements: list[dict[str, Any]], blank: dict[str, Any]) -> None:
-    """Correct the measured boxes of one row for its blank, in place.
+    """Say of the measured boxes of one row how they stand to its blank, in place.
 
-    Every box keeps what it measured as ``"Net uncorrected"`` and gets
-    ``"Blank median"``, ``"Blank limit"``, ``"Blank boxes"`` and
-    ``"Blank correction"`` (``CORRECTED`` or why not), from the blank boxes of
-    its own kind (``box_kind``).  With a blank:
+    Nothing is subtracted.  Every box keeps what it measured as
+    ``"Net measured"`` and gets ``"Blank median"``, ``"Blank limit"``,
+    ``"Blank boxes"`` and ``"Blank note"`` (why there is no limit, else
+    None), from the blank boxes of its own kind (``box_kind``).  With a limit:
 
-    - ``"Net IntDen"`` (and the ends of its ranges) become the measured value
-      less the blank median, ``"Net Mean"`` follows;
+    - ``"Blank tier"`` is one of the ``TIER_`` texts (``tier_of``);
     - a box that measured no more than the blank limit is ``"Below blank"``:
-      it has no net volume (None), since it cannot be told from empty
-      membrane.
-
-    The correction is undone by adding the blank median to the net volume.
+      it has no net volume (None) and no ranges, since it cannot be told from
+      empty membrane.  What it measured stays in ``"Net measured"``.
     """
     for m in measurements:
         own = blank.get(box_kind(m.get("Background from"))) or {}
         median, limit = own.get("median"), own.get("limit")
         count = int(own.get("count") or 0)
         net = m.get("Net IntDen")
-        m["Net uncorrected"] = net
+        m["Net measured"] = net
         m["Blank boxes"] = count
         m["Blank median"] = median
         m["Blank limit"] = limit
-        if median is None or limit is None:
-            m["Blank correction"] = NOT_CORRECTED.format(count=count, needed=MIN_BLANK_BOXES)
+        m["Blank tier"] = tier_of(net, limit)
+        if limit is None:
+            m["Blank note"] = NO_LIMIT.format(count=count, needed=MIN_BLANK_BOXES)
             m["Below blank"] = None
             continue
-        m["Blank correction"] = CORRECTED
+        m["Blank note"] = None
         if net is None:
             m["Below blank"] = None
             continue
-        below = float(net) <= float(limit)
+        below = m["Blank tier"] == TIER_NOT_ABOVE
         m["Below blank"] = below
-        for key in ("Net low", "Net high", "Net side low", "Net side high"):
-            if m.get(key) is not None:
-                m[key] = None if below else round(float(m[key]) - float(median), 3)
         if below:
-            m["Net IntDen"] = None
-            m["Net Mean"] = None
-        else:
-            corrected = round(float(net) - float(median), 3)
-            m["Net IntDen"] = corrected
-            m["Net Mean"] = round(corrected / max(1.0, float(m.get("Area") or 1.0)), 3)
+            for key in ("Net low", "Net high", "Net side low", "Net side high", "Net IntDen", "Net Mean"):
+                if key in m:
+                    m[key] = None

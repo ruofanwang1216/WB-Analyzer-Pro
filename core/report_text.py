@@ -135,44 +135,50 @@ def _division_sentences(info: dict[str, Any], volume: str) -> list[str]:
 
 
 def _blank_sentences(info: dict[str, Any]) -> list[str]:
-    """How the net volumes were corrected for what an empty box measures."""
+    """How small values were judged against what an empty box measures."""
     blank = info.get("blank") or {}
-    if info.get("background_method", "profile") != "profile":
-        return []
-    uncorrected = [
-        f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
-        for entry in blank.get("uncorrected", [])
-    ]
+
+    def where(key: str) -> list[str]:
+        return [
+            f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
+            for entry in blank.get(key, [])
+        ]
+
+    no_limit = where("no_limit")
     out: list[str] = []
-    if blank.get("corrected"):
+    if blank.get("with_limit"):
         out.append(
-            "Because a baseline drawn between two low points of a noisy profile leaves a "
-            "small positive value even where there is no band, the blank of each row of "
+            "Because an empty box seldom measures exactly zero, the blank of each row of "
             "bands was measured: boxes of the size of the row's boxes (up to 1000, at least "
             "50) were placed on bare membrane in the lanes above and below the bands of the "
-            "image, clear of every band, and measured in the same way. Their median was "
-            "subtracted from the net volume of every band of the row, and a band whose "
-            "uncorrected net volume did not exceed the 95th percentile of the blank boxes "
-            "was reported as not above the blank, without a value. Boxes whose baseline "
-            "ended at an edge of the box were compared with blank boxes of that kind only."
+            "image, clear of every band, and measured in the same way as the bands of the "
+            "row. Their 95th percentile was taken as the blank limit. Nothing was subtracted "
+            "from the net volumes. A band whose net volume did not exceed the blank limit was "
+            "reported as not above the blank, without a value; a band above the limit but "
+            "under four times the limit was reported as detected, to be quantified with "
+            "caution."
+            + (
+                " Boxes whose baseline ended at an edge of the box were compared with blank "
+                "boxes of that kind only."
+                if info.get("background_method", "profile") == "profile" else ""
+            )
         )
-        below = [
-            f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
-            for entry in blank.get("below", [])
-        ]
+        below = where("below")
         if below:
             out.append("Not above the blank: " + "; ".join(below) + ".")
-        if uncorrected:
+        caution = where("caution")
+        if caution:
+            out.append("Detected, quantify with caution: " + "; ".join(caution) + ".")
+        if no_limit:
             out.append(
-                "No blank correction was made where fewer than 50 blank boxes of the kind of "
-                "the box fitted on bare membrane: " + "; ".join(uncorrected) + "."
+                "No blank limit was set where fewer than 50 blank boxes of the kind of "
+                "the box fitted on bare membrane: " + "; ".join(no_limit) + "."
             )
-    elif uncorrected:
+    elif no_limit:
         out.append(
-            "The net volumes were not corrected for the blank (the small positive value a "
-            "baseline between two low points of a noisy profile leaves on empty membrane), "
-            "because fewer than 50 blank boxes fitted on bare membrane beside the bands: "
-            + "; ".join(uncorrected) + "."
+            "The net volumes were not compared with a blank (what an empty box measures on "
+            "bare membrane), because fewer than 50 blank boxes fitted on bare membrane "
+            "beside the bands: " + "; ".join(no_limit) + "."
         )
     return out
 
@@ -368,6 +374,34 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
     return notes
 
 
+def known_limits(info: dict[str, Any]) -> list[str]:
+    """The known limits of the measurement that apply to this analysis.
+
+    The numbers come from blots made with known amounts (``benchmark/``).
+    """
+    notes: list[str] = []
+    leaning = [
+        f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
+        for entry in info.get("no_valley", [])
+    ]
+    if leaning:
+        notes.append(
+            "A weak band close to a stronger one is read too low, because its baseline cannot "
+            "end in a valley on both sides. On test blots with known amounts, a weak band "
+            "between two neighbours read 33%, 25% and 5% low with 10, 12 and 15 pixels between "
+            "the bands, and the ratios between its lanes were off by 29%, 12% and 2%. For such "
+            "bands report the ratios between lanes only, not amounts. Here the baseline did "
+            "not end in a valley on both sides in " + "; ".join(leaning) + "."
+        )
+    if info.get("saturated"):
+        notes.append(
+            "A band with saturated pixels is read too low whatever the background method: on "
+            "the test blot with saturated bands the ratios between lanes were off by 38% with "
+            "every method. Only a shorter exposure helps."
+        )
+    return notes
+
+
 def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
     """The whole ``methods.txt``: methods, legend, display settings, checklist, file list."""
     out = [
@@ -387,6 +421,10 @@ def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
     out.extend(f"{number}. {line}" for number, line in enumerate(notices, start=1))
     if not notices:
         out.append("None.")
+    limits = known_limits(info)
+    if limits:
+        out += ["", "KNOWN LIMITS (that apply to this analysis)"]
+        out.extend(f"- {note}" for note in limits)
     out += ["", "BEFORE YOU SUBMIT"]
     out.extend(f"- {note}" for note in before_you_submit(info))
     out += ["", "FILES IN THIS FOLDER"]

@@ -12,14 +12,19 @@ from core import blank
 from test_quantify_flow import FlowCase
 
 
-def blot_with_an_empty_lane(seed: int = 5, height: int = 200) -> tuple[np.ndarray, np.ndarray]:
-    """Six lanes; the fourth holds nothing.  Returns the image and the true volumes."""
+def blot_with_an_empty_lane(
+    seed: int = 5, height: int = 200, faint: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Six lanes; the fourth holds nothing (or a band of height ``faint``).
+
+    Returns the image and the true volumes.
+    """
     rng = np.random.default_rng(seed)
     width = 348
     yy, xx = np.mgrid[0:height, 0:width].astype(float)
     image = 3000.0 + rng.normal(0.0, 60.0, (height, width))
     truth = []
-    for lane, amount in enumerate([8000.0, 6000.0, 4000.0, 0.0, 6000.0, 8000.0]):
+    for lane, amount in enumerate([8000.0, 6000.0, 4000.0, faint, 6000.0, 8000.0]):
         centre = 60.0 + 44.0 * lane
         band = np.exp(-(((xx - centre) / 11.0) ** 4) - 0.5 * ((yy - height / 2.0) / 2.0) ** 2)
         image += amount * band
@@ -43,20 +48,57 @@ class BlankFlowTests(FlowCase):
         self.assertEqual(len(measurements), 6)
         empty = measurements[3]
         self.assertTrue(empty["Below blank"])
+        self.assertEqual(empty["Blank tier"], blank.TIER_NOT_ABOVE)
         self.assertIsNone(empty["Net IntDen"])
-        self.assertIsNotNone(empty["Net uncorrected"])
+        self.assertIsNotNone(empty["Net measured"])
         for index in (0, 1, 2, 4, 5):
             m = measurements[index]
             self.assertFalse(m["Below blank"])
-            self.assertEqual(m["Blank correction"], blank.CORRECTED)
-            self.assertAlmostEqual(m["Net IntDen"] + m["Blank median"], m["Net uncorrected"], delta=0.01)
+            self.assertEqual(m["Blank tier"], blank.TIER_ABOVE)
+            # Nothing is subtracted: the net volume is what the box measured.
+            self.assertEqual(m["Net IntDen"], m["Net measured"])
             self.assertAlmostEqual(m["Net IntDen"] / truth[index], 1.0, delta=0.05)
         # One notice for the empty lane (it is not named twice), in a few words on screen.
         codes = [code for code, _details in window._quant_session.warnings()]
         self.assertEqual(codes.count("no_band") + codes.count("below_blank"), 1)
+        self.assertNotIn("blank_caution", codes)
         self.assertEqual(window._quant_session.rows()[0].unusable_lanes(), [4])
 
-    def test_the_export_keeps_both_values_and_says_what_was_done(self) -> None:
+    def test_a_faint_band_is_detected_with_caution(self) -> None:
+        # The fourth lane holds a band a little above what empty membrane measures.
+        from core.notice_text import notice_lines
+        from utils.i18n import LANG_EN
+
+        found = None
+        for amount in (150.0, 200.0, 250.0, 300.0, 400.0):
+            image, _truth = blot_with_an_empty_lane(faint=amount)
+            window = self._open(image, detect=False)
+            measurements = self._detect(window)
+            if measurements[3].get("Blank tier") == blank.TIER_CAUTION:
+                found = (window, measurements)
+                break
+        self.assertIsNotNone(found, "no faint amount fell between the limit and four times the limit")
+        window, measurements = found
+        faint = measurements[3]
+        self.assertFalse(faint["Below blank"])
+        self.assertEqual(faint["Net IntDen"], faint["Net measured"])
+        self.assertGreater(faint["Net IntDen"], faint["Blank limit"])
+        self.assertLess(faint["Net IntDen"], blank.CAUTION_TIMES * faint["Blank limit"])
+        warnings = window._quant_session.warnings()
+        codes = [code for code, _details in warnings]
+        if faint.get("band_seen") is not False:
+            self.assertEqual(codes.count("blank_caution"), 1)
+            short = notice_lines(warnings, LANG_EN, short=True)
+            self.assertTrue(any(line.startswith("Detected, quantify with caution:") for line in short))
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+        self.assertEqual(sheet["Blank"][3], blank.TIER_CAUTION)
+        self.assertFalse(pd.isna(sheet["Net volume (Net IntDen)"][3]))
+        self.assertIn("Detected, quantify with caution: blot1.tif (row 1, lane 4)", methods)
+
+    def test_the_export_keeps_the_measured_value_and_says_what_was_done(self) -> None:
         image, _truth = blot_with_an_empty_lane()
         window = self._open(image, detect=False)
         self._detect(window)
@@ -67,37 +109,39 @@ class BlankFlowTests(FlowCase):
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         for column in (
-            "Net volume uncorrected", "Blank median", "Blank limit (95th percentile)",
-            "Blank boxes", "Blank correction", "Above blank",
+            "Net volume as measured", "Blank", "Blank limit (95th percentile)", "Blank median",
+            "Blank boxes",
             "Net volume low (sides only)", "Net volume high (sides only)",
             "Net volume range, sides only (±%)",
         ):
             self.assertIn(column, sheet.columns)
-        self.assertEqual(list(sheet["Above blank"]), ["yes", "yes", "yes", "no", "yes", "yes"])
+        for gone in ("Net volume uncorrected", "Blank correction"):
+            self.assertNotIn(gone, sheet.columns)
+        above, below = blank.TIER_ABOVE, blank.TIER_NOT_ABOVE
+        self.assertEqual(list(sheet["Blank"]), [above, above, above, below, above, above])
         self.assertTrue(pd.isna(sheet["Net volume (Net IntDen)"][3]))
-        self.assertFalse(pd.isna(sheet["Net volume uncorrected"][3]))
-        kept = sheet[sheet["Above blank"] == "yes"]
+        self.assertFalse(pd.isna(sheet["Net volume as measured"][3]))
+        kept = sheet[sheet["Blank"] == above]
         np.testing.assert_allclose(
-            kept["Net volume (Net IntDen)"] + kept["Blank median"], kept["Net volume uncorrected"],
-            atol=0.01,
+            kept["Net volume (Net IntDen)"], kept["Net volume as measured"], atol=0.001,
         )
         self.assertTrue((sheet["Blank boxes"] >= blank.MIN_BLANK_BOXES).all())
-        for item in ("Blank median", "Blank correction", "Above blank", "Net volume uncorrected"):
+        for item in ("Blank", "Blank median", "Blank limit (95th percentile)", "Net volume as measured"):
             self.assertIn(item, set(method["Item"]))
         boxes = record["images"][0]["band_rows"][0]["boxes"]
         self.assertIsNone(boxes[3]["net_volume"])
         self.assertFalse(boxes[3]["above_blank"])
-        self.assertEqual(boxes[0]["blank_correction"], blank.CORRECTED)
-        self.assertAlmostEqual(
-            boxes[0]["net_volume"] + boxes[0]["blank_median"], boxes[0]["net_volume_uncorrected"],
-            delta=0.01,
-        )
+        self.assertEqual(boxes[3]["blank"], below)
+        self.assertEqual(boxes[0]["blank"], above)
+        self.assertEqual(boxes[0]["net_volume"], boxes[0]["net_volume_as_measured"])
         self.assertIsNotNone(boxes[0]["net_volume_range_sides_only"])
         self.assertEqual(record["settings"]["blank_boxes_needed"], blank.MIN_BLANK_BOXES)
-        self.assertIn("95th percentile of the blank boxes", methods)
+        self.assertEqual(record["settings"]["blank_caution_under_times_limit"], blank.CAUTION_TIMES)
+        self.assertIn("Their 95th percentile was taken as the blank limit", methods)
+        self.assertIn("Nothing was subtracted", methods)
         self.assertIn("Not above the blank: blot1.tif (row 1, lane 4)", methods)
 
-    def test_too_little_membrane_means_no_correction_and_the_export_says_so(self) -> None:
+    def test_too_little_membrane_means_no_limit_and_the_export_says_so(self) -> None:
         # A strip cut close to its bands: no room for 50 blank boxes.
         image, _truth = blot_with_an_empty_lane(height=44)
         window = self._open(image, detect=False)
@@ -105,28 +149,62 @@ class BlankFlowTests(FlowCase):
         self.assertTrue(measurements)
         for m in measurements:
             self.assertLess(m["Blank boxes"], blank.MIN_BLANK_BOXES)
-            self.assertIsNone(m["Blank median"])
-            self.assertEqual(m["Net IntDen"], m["Net uncorrected"])
-            self.assertTrue(m["Blank correction"].startswith("not made"))
+            self.assertIsNone(m["Blank limit"])
+            self.assertEqual(m["Net IntDen"], m["Net measured"])
+            self.assertTrue(m["Blank note"].startswith("no blank limit"))
         # Not a notice on screen (nothing can be done about it there): the export says it.
         codes = [code for code, _details in window._quant_session.warnings()]
-        self.assertNotIn("below_blank", codes)
         self.assertEqual([code for code in codes if "blank" in code], [])
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
             sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
-        self.assertTrue(sheet["Blank correction"].str.startswith("not made").all())
-        self.assertIn("were not corrected for the blank", methods)
+        self.assertTrue(sheet["Blank"].str.startswith("no blank limit").all())
+        self.assertIn("were not compared with a blank", methods)
 
-    def test_the_strips_of_version_one_are_not_corrected(self) -> None:
-        image, _truth = blot_with_an_empty_lane()
+    def test_the_strips_of_version_one_get_their_own_blank(self) -> None:
+        image, truth = blot_with_an_empty_lane()
         window = self._open(image, detect=False)
-        self._detect(window)
+        profile = [dict(m) for m in self._detect(window)]
         window._set_background_method("strips")
         self._pump(0.2)
-        for m in window._quant_session.rows()[0].measurements:
-            self.assertNotIn("Blank median", m)
+        measurements = window._quant_session.rows()[0].measurements
+        for index, m in enumerate(measurements):
             self.assertNotIn("Net side low", m)
-        codes = [code for code, _details in window._quant_session.warnings()]
-        self.assertNotIn("below_blank", codes)
+            self.assertGreaterEqual(m["Blank boxes"], blank.MIN_BLANK_BOXES)
+            # Blank boxes measured with strips: about zero in the middle,
+            # well under what the lane profile leaves on empty membrane.
+            self.assertLess(abs(m["Blank median"]), 0.5 * profile[index]["Blank median"])
+            self.assertGreater(m["Blank limit"], 0)
+            if index != 3:
+                self.assertEqual(m["Blank tier"], blank.TIER_ABOVE)
+                self.assertEqual(m["Net IntDen"], m["Net measured"])
+                self.assertAlmostEqual(m["Net IntDen"] / truth[index], 1.0, delta=0.06)
+        self.assertIn(measurements[3]["Blank tier"], (blank.TIER_NOT_ABOVE, blank.TIER_CAUTION))
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+        self.assertIn("Blank", sheet.columns)
+        self.assertIn("Their 95th percentile was taken as the blank limit", methods)
+        self.assertNotIn("ended at an edge of the box", methods)
+
+
+# ── Known limits in methods.txt ──────────────────────────────────────────────
+
+
+def test_known_limits_are_stated_only_where_they_apply():
+    from core.report_text import known_limits, methods_document
+
+    assert known_limits({}) == []
+    leaning = {"no_valley": [{"image": "a.scn", "row": 2, "lanes": "1–3"}]}
+    notes = known_limits(leaning)
+    assert len(notes) == 1
+    for number in ("33%, 25% and 5% low", "10, 12 and 15 pixels", "29%, 12% and 2%"):
+        assert number in notes[0]
+    assert "a.scn (row 2, lanes 1–3)" in notes[0]
+    saturated = known_limits({"saturated": [{"image": "a.scn", "row": 1, "lanes": "2"}]})
+    assert len(saturated) == 1 and "38%" in saturated[0]
+    text = methods_document({**leaning, "saturated": [{"image": "a.scn", "row": 1, "lanes": "2"}]}, [])
+    assert "KNOWN LIMITS (that apply to this analysis)" in text
+    assert "KNOWN LIMITS" not in methods_document({}, [])

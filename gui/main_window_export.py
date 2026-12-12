@@ -197,24 +197,45 @@ class ExportMixin:
             "no_ratio": no_ratio,
             "cut_bands": cut_bands,
             "notices": notice_lines(session.warnings(), LANG_EN),
-            # What an empty box measures, row by row (lane profile only).
+            # Boxes whose baseline on the lane profile does not end in a valley
+            # on both sides (the band leans on something beside it).
+            "no_valley": [
+                {"image": row.image_name, "row": row.row_number, "lanes": lane_ranges(leaning)}
+                for row in rows
+                for leaning in [[
+                    int(m.get("lane", index))
+                    for index, m in enumerate(row.measurements, start=1)
+                    if m.get("band_seen") is not False and any(
+                        mark in str(m.get("Background from") or "")
+                        for mark in (measure.ANCHOR_TANGENT, measure.ANCHOR_SHOULDER)
+                    )
+                ]]
+                if leaning and session.background_method == measure.METHOD_PROFILE
+            ],
+            # What an empty box measures, row by row.
             "blank": {
-                "corrected": sum(
+                "with_limit": sum(
                     1 for row in rows
-                    if any(m.get("Blank median") is not None for m in row.measurements)
+                    if any(m.get("Blank limit") is not None for m in row.measurements)
                 ),
-                "uncorrected": [
+                "no_limit": [
                     {"image": row.image_name, "row": row.row_number,
                      "lanes": lane_ranges([
                          int(m.get("lane", index))
                          for index, m in enumerate(row.measurements, start=1)
-                         if m.get("Blank correction") and m.get("Blank median") is None
+                         if m.get("Blank note")
                      ])}
                     for row in rows
-                    if any(
-                        m.get("Blank correction") and m.get("Blank median") is None
-                        for m in row.measurements
-                    )
+                    if any(m.get("Blank note") for m in row.measurements)
+                ],
+                "caution": [
+                    {"image": row.image_name, "row": row.row_number,
+                     "lanes": lane_ranges([
+                         int(m.get("lane", index))
+                         for index, m in enumerate(row.measurements, start=1)
+                         if m.get("Blank tier") == blank.TIER_CAUTION
+                     ])}
+                    for row in rows if row.caution_bands
                 ],
                 "below": [
                     {"image": row.image_name, "row": row.row_number,
@@ -264,11 +285,12 @@ class ExportMixin:
                             None if m.get("Net side low") is None
                             else [m.get("Net side low"), m.get("Net side high")]
                         ),
-                        "net_volume_uncorrected": m.get("Net uncorrected", m.get("Net IntDen")),
-                        "blank_median": m.get("Blank median"),
+                        "net_volume_as_measured": m.get("Net measured", m.get("Net IntDen")),
+                        "blank": m.get("Blank tier"),
                         "blank_limit": m.get("Blank limit"),
+                        "blank_median": m.get("Blank median"),
                         "blank_boxes": m.get("Blank boxes"),
-                        "blank_correction": m.get("Blank correction"),
+                        "blank_note": m.get("Blank note"),
                         "above_blank": (
                             None if m.get("Below blank") is None else not m.get("Below blank")
                         ),
@@ -334,6 +356,7 @@ class ExportMixin:
                 "blank_boxes_needed": blank.MIN_BLANK_BOXES,
                 "blank_boxes_at_most": blank.MAX_BLANK_BOXES,
                 "blank_limit_percentile": blank.LIMIT_PERCENTILE,
+                "blank_caution_under_times_limit": blank.CAUTION_TIMES,
                 "blank_within_box_heights": blank.NEAR_BOX_HEIGHTS,
                 "blank_stands_out_at_sd": blank.STANDS_OUT,
                 "band_seen_contrast": band_clarity.SEEN_CONTRAST,

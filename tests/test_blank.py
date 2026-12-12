@@ -117,7 +117,7 @@ def test_the_same_image_gives_the_same_places():
 # ── What an empty box measures ───────────────────────────────────────────────
 
 
-def test_empty_membrane_measures_above_zero_before_the_correction():
+def test_empty_membrane_measures_above_zero():
     # The finding this module answers: noise alone gives a positive net volume.
     image, boxes, _truth = blot([8000.0] * LANES)
     places = blank.blank_places(blank.occupied(image), [boxes], (BOX_W, BOX_H))
@@ -135,77 +135,116 @@ def test_a_truly_empty_lane_gets_no_number():
         image, boxes, _truth = blot(amounts, seed=seed)
         measured, found = measure_row(image, boxes)
         empty = measured[2]
-        assert empty["Blank correction"] == blank.CORRECTED
+        assert empty["Blank note"] is None
         # What was measured is kept, with the blank beside it.
-        assert empty["Net uncorrected"] is not None
-        assert empty["Blank median"] == found[blank.box_kind(empty["Background from"])]["median"]
+        assert empty["Net measured"] is not None
+        assert empty["Blank limit"] == found[blank.box_kind(empty["Background from"])]["limit"]
         if empty["Below blank"]:
             hits += 1
+            assert empty["Blank tier"] == blank.TIER_NOT_ABOVE
             assert empty["Net IntDen"] is None and empty["Net Mean"] is None
             assert empty["Net low"] is None and empty["Net high"] is None
-        assert not any(m["Below blank"] for index, m in enumerate(measured) if index != 2)
+        for index, m in enumerate(measured):
+            if index != 2:
+                assert m["Blank tier"] == blank.TIER_ABOVE and not m["Below blank"]
     # The limit is the 95th percentile of blank boxes: about 19 of 20 empty lanes.
     assert hits >= 17
 
 
-def test_the_correction_can_be_undone():
-    image, boxes, _truth = blot([8000.0, 4000.0, 2000.0, 1000.0, 500.0, 8000.0, 4000.0, 2000.0])
-    measured, found = measure_row(image, boxes)
-    for m in measured:
-        assert m["Net IntDen"] is not None
-        assert m["Net IntDen"] + m["Blank median"] == pytest.approx(m["Net uncorrected"], abs=0.01)
-        assert m["Net Mean"] == pytest.approx(m["Net IntDen"] / m["Area"], abs=0.01)
+def test_nothing_is_subtracted():
+    # Flag only: the net volume of a band is what it measured, with or without a blank.
+    image, boxes, truth = blot([8000.0, 4000.0, 2000.0, 1000.0, 500.0, 8000.0, 4000.0, 2000.0])
+    from core.measure import measure_all_lanes_in_array
 
-
-def test_strong_bands_hardly_change():
-    image, boxes, truth = blot([8000.0] * LANES)
+    plain = measure_all_lanes_in_array(image, [{"profile": {"rect": box}, "x": box[0], "y": box[1],
+                                                "width": box[2], "height": box[3]} for box in boxes])
     measured, _found = measure_row(image, boxes)
-    net = np.array([m["Net IntDen"] for m in measured])
-    raw = np.array([m["Net uncorrected"] for m in measured])
-    np.testing.assert_allclose(net / truth, 1.0, atol=0.03)
-    assert np.all((raw - net) / raw < 0.02)
+    for m, before in zip(measured, plain):
+        assert m["Net IntDen"] == before["Net IntDen"] == m["Net measured"]
+        assert m["Net Mean"] == before["Net Mean"]
+        assert m["Blank median"] > 0
+
+
+def test_the_three_tiers_at_known_values():
+    # Known answers: a limit of 100 puts 100 at "not above", 101 to 399 at
+    # "caution" and 400 at "above".
+    blank_row = {
+        blank.KIND_OPEN: {"count": 60, "median": 40.0, "limit": 100.0},
+        blank.KIND_EDGE: {"count": 0, "median": None, "limit": None},
+    }
+    values = [-5.0, 100.0, 100.5, 399.9, 400.0, 5000.0, None]
+    measured = [
+        {"Net IntDen": value, "Net Mean": None if value is None else value / 10.0, "Area": 10.0,
+         "Net low": value, "Net high": value, "Background from": "lane profile: valley above, valley below"}
+        for value in values
+    ]
+    blank.apply_blank(measured, blank_row)
+    assert [m["Blank tier"] for m in measured] == [
+        blank.TIER_NOT_ABOVE, blank.TIER_NOT_ABOVE, blank.TIER_CAUTION, blank.TIER_CAUTION,
+        blank.TIER_ABOVE, blank.TIER_ABOVE, None,
+    ]
+    assert [m["Net IntDen"] for m in measured] == [None, None, 100.5, 399.9, 400.0, 5000.0, None]
+    assert [m["Net measured"] for m in measured] == values
+    assert [m["Net low"] for m in measured][:3] == [None, None, 100.5]
+    # A box that ended at its edge has no blank boxes of its kind here: no limit, value kept.
+    edge = [{"Net IntDen": 50.0, "Background from": "lane profile: box edge above, valley below"}]
+    blank.apply_blank(edge, blank_row)
+    assert edge[0]["Blank tier"] is None and edge[0]["Net IntDen"] == 50.0
+    assert edge[0]["Blank note"].startswith("no blank limit")
 
 
 def test_a_dilution_series_down_to_the_noise():
     # Two-fold steps from a strong band (100 times the faintest) into the noise.
     amounts = [6400.0 / 2 ** step for step in range(LANES)]     # 6400 … 50
-    corrected, uncorrected, below = [], [], []
+    values, tiers = [], []
     for seed in range(40):
         image, boxes, truth = blot(amounts, seed=seed, noise=150.0)
         measured, _found = measure_row(image, boxes)
-        # Every band, also the ones that got no number (what they measured
-        # less the blank), so that the faint end is not judged on its
-        # luckiest copies only.
-        corrected.append([
-            (m["Net uncorrected"] - m["Blank median"]) / true for m, true in zip(measured, truth)
-        ])
-        uncorrected.append([m["Net uncorrected"] / true for m, true in zip(measured, truth)])
-        below.append([bool(m["Below blank"]) for m in measured])
-    corrected = np.median(np.array(corrected), axis=0)
-    uncorrected = np.median(np.array(uncorrected), axis=0)
-    below = np.mean(np.array(below), axis=0)
-    # The strong steps are right either way and are never called blank.
-    np.testing.assert_allclose(corrected[:4], 1.0, atol=0.05)
-    np.testing.assert_allclose(uncorrected[:4], 1.0, atol=0.05)
+        values.append([m["Net measured"] / true for m, true in zip(measured, truth)])
+        tiers.append([m["Blank tier"] for m in measured])
+    values = np.median(np.array(values), axis=0)
+    tiers = np.array(tiers)
+    below = (tiers == blank.TIER_NOT_ABOVE).mean(axis=0)
+    caution = (tiers == blank.TIER_CAUTION).mean(axis=0)
+    # The strong steps are right, are never called blank and need no caution.
+    np.testing.assert_allclose(values[:4], 1.0, atol=0.05)
     assert np.all(below[:5] == 0)
-    # Uncorrected, the faint end bends upwards, more with every step ...
-    assert uncorrected[6] > 1.2 and uncorrected[7] > 1.5
-    assert uncorrected[7] > uncorrected[6] > uncorrected[4]
-    # ... corrected, it does not, and the two faintest steps are much closer to the truth.
-    assert np.all(corrected[4:] < 1.05)
-    for step in (6, 7):
-        assert abs(corrected[step] - 1.0) < abs(uncorrected[step] - 1.0)
-    # Known limit: an empty box is pushed up more than a box with a faint band
-    # in it, so the faint steps read somewhat low after the correction.
-    assert np.all(corrected[4:] > 0.78)
-    # At the noise the bands are reported as not above the blank.
+    assert np.all(caution[:3] == 0)
+    # The faint end bends upwards, more with every step: that is what the tiers are for ...
+    assert values[6] > 1.2 and values[7] > 1.5
+    assert values[7] > values[6] > values[4]
+    # ... the two faintest steps are flagged in nearly every copy, one way or the other.
+    assert np.all((below + caution)[6:] > 0.9)
     assert below[7] > 0.5 and below[6] > 0.1
+
+
+def test_blank_boxes_can_be_measured_another_way():
+    # The strips of version 1.0: the caller measures each place; a place without a value is left out.
+    image, boxes, _truth = blot([8000.0] * LANES)
+    taken = blank.occupied(image)
+
+    def by_strips(place):
+        x, y, w, h = (int(v) for v in place)
+        if x % 2:            # stands for a place without a free strip
+            return None, None
+        inside = image[y:y + h, x:x + w].astype(float)
+        around = np.concatenate([image[y - 3:y, x:x + w].ravel(), image[y + h:y + h + 3, x:x + w].ravel()])
+        return float(inside.sum() - np.median(around) * inside.size), "both strips"
+
+    found = blank.blank_of_row(image, taken, boxes, [boxes], measure=by_strips)
+    places = blank.blank_places(taken, [boxes], (BOX_W, BOX_H))
+    assert found[blank.KIND_EDGE]["count"] == 0
+    assert found[blank.KIND_OPEN]["count"] == sum(1 for place in places if not int(place[0]) % 2)
+    # Strips on bare membrane measure about zero in the middle, unlike the lane profile.
+    profile = blank.blank_of_row(image, taken, boxes, [boxes])
+    assert abs(found[blank.KIND_OPEN]["median"]) < 0.5 * profile[blank.KIND_OPEN]["median"]
+    assert found[blank.KIND_OPEN]["limit"] > 0
 
 
 # ── Too few blank boxes ──────────────────────────────────────────────────────
 
 
-def test_with_fewer_than_fifty_blank_boxes_nothing_is_corrected():
+def test_with_fewer_than_fifty_blank_boxes_there_is_no_limit():
     # A strip of membrane hardly taller than the bands: no room for blank boxes.
     image, boxes, _truth = blot([8000.0] * LANES)
     strip = image[BAND_Y - 14:BAND_Y + 14, :].copy()
@@ -215,14 +254,14 @@ def test_with_fewer_than_fifty_blank_boxes_nothing_is_corrected():
         assert found[kind]["count"] < blank.MIN_BLANK_BOXES
         assert found[kind]["median"] is None and found[kind]["limit"] is None
     for m in measured:
-        assert m["Net IntDen"] == m["Net uncorrected"]
-        assert m["Blank median"] is None
-        assert m["Below blank"] is None
-        assert m["Blank correction"].startswith("not made")
-        assert str(m["Blank boxes"]) in m["Blank correction"]
+        assert m["Net IntDen"] == m["Net measured"]
+        assert m["Blank median"] is None and m["Blank limit"] is None
+        assert m["Below blank"] is None and m["Blank tier"] is None
+        assert m["Blank note"].startswith("no blank limit")
+        assert str(m["Blank boxes"]) in m["Blank note"]
 
 
-def test_dark_bands_on_a_light_ground_are_corrected_the_same_way():
+def test_dark_bands_on_a_light_ground_get_the_same_blank():
     image, boxes, _truth = blot([8000.0, 6000.0, 0.0, 4000.0, 8000.0, 6000.0, 4000.0, 8000.0])
     turned = (65535 - image.astype(np.int64)).astype(np.uint16)
     taken = blank.occupied(turned)
@@ -249,8 +288,8 @@ def test_an_empty_box_on_a_slope_is_not_taken_for_the_blank_of_a_band():
     for m, true in zip(measured, truth):
         assert blank.box_kind(m["Background from"]) == blank.KIND_OPEN
         # Too few blank boxes of the band's own kind: left as measured, and right.
-        assert m["Blank correction"].startswith("not made")
-        assert m["Net IntDen"] == m["Net uncorrected"]
+        assert m["Blank note"].startswith("no blank limit")
+        assert m["Net IntDen"] == m["Net measured"]
         assert m["Net IntDen"] / true == pytest.approx(1.0, abs=0.06)
 
 
@@ -264,5 +303,5 @@ def test_an_empty_lane_on_a_slope_is_still_not_above_the_blank():
     assert blank.box_kind(empty["Background from"]) == blank.KIND_EDGE
     assert found[blank.KIND_EDGE]["count"] >= blank.MIN_BLANK_BOXES
     # It measures the slope, like the blank boxes around it: within their spread.
-    assert empty["Net uncorrected"] > 0
-    assert empty["Blank median"] == pytest.approx(empty["Net uncorrected"], rel=0.25)
+    assert empty["Net measured"] > 0
+    assert empty["Blank median"] == pytest.approx(empty["Net measured"], rel=0.25)

@@ -120,6 +120,15 @@ def notice_lines(
             "volume. If a lane is empty that is as it should be.",
             where="; ".join(below),
         ))
+    faint = bands("blank_caution")
+    if faint:
+        lines.append(say(
+            "Detected, quantify with caution: {where}",
+            "Detected, quantify with caution: {where}. The box measures more than empty "
+            "membrane does, but less than four times the blank limit (the 95th percentile "
+            "of blank boxes on this image): the band is there, its amount is uncertain.",
+            where="; ".join(faint),
+        ))
     if saturated:
         lines.append(say(
             "Saturated: {where}",
