@@ -1,4 +1,3 @@
-qt.qpa.fonts: Populating font family aliases took 66 ms. Replace uses of missing font family "Sans Serif" with one that exists to avoid this cost. 
 [1/24] 01_clean_single_row_6lanes.tif: exported (1 band row(s), 6 box(es))
 [2/24] 02_clean_two_rows_with_gap.tif: exported (2 band row(s), 16 box(es))
 [3/24] 03_vinculin_hires_two_groups.tif: exported (2 band row(s), 6 box(es))
@@ -23,5 +22,4 @@ qt.qpa.fonts: Populating font family aliases took 66 ms. Replace uses of missing
 [22/24] 22_specks_streak_artifact.tif: nothing boxed (22_specks_streak_artifact.tif: no clear band row was found. Set Lanes, then drag a box round a row of bands.)
 [23/24] 23_auto_exposure_hires_doublet.tif: exported (4 band row(s), 12 box(es))
 [24/24] 24_merged_chemi_with_marker.tif: exported (1 band row(s), 6 box(es))
-21 of 24 exported. Tables: /Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/app_tif/batch_summary.csv, /Volumes/Skye SSD/文件整理/02 Research/05 Code/WB-benchmark/app_tif/batch_bands.csv
-$PY main.py --batch --out "$B/app_tif" "$B/raw_tif"  18.71s user 0.90s system 55% cpu 35.327 total
+21 of 24 exported. Tables: /home/claude/work/bench/app_tif/batch_summary.csv, /home/claude/work/bench/app_tif/batch_bands.csv

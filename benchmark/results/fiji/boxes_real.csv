@@ -218,9 +218,9 @@ image,row,lane,x,y,w,h
 23_auto_exposure_hires_doublet.tif,1,1,113,176,64,21
 23_auto_exposure_hires_doublet.tif,1,2,177,173,64,21
 23_auto_exposure_hires_doublet.tif,1,3,241,171,64,21
-23_auto_exposure_hires_doublet.tif,2,1,349,169,62,19
-23_auto_exposure_hires_doublet.tif,2,2,411,167,62,19
-23_auto_exposure_hires_doublet.tif,2,3,473,167,62,19
+23_auto_exposure_hires_doublet.tif,2,1,348,169,62,19
+23_auto_exposure_hires_doublet.tif,2,2,410,167,62,19
+23_auto_exposure_hires_doublet.tif,2,3,472,167,62,19
 23_auto_exposure_hires_doublet.tif,3,1,113,258,63,41
 23_auto_exposure_hires_doublet.tif,3,2,176,257,63,41
 23_auto_exposure_hires_doublet.tif,3,3,239,255,63,41

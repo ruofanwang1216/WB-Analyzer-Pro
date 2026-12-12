@@ -1,51 +1,59 @@
 # Benchmark numbers
 
+Rerun on Dec 11 2026 for version 1.1 (lane-profile baseline with the blank correction): the app on all 50 synthetic images and the 24 real samples with both background methods (`--background profile`, the default, and `--background strips`, the method of version 1.0), and ImageJ 1.54p on the app's present boxes (22 boxes sit elsewhere than in the first run: 19 on S08, 3 on sample 23; on the other 972 boxes ImageJ gave the stored numbers again). WispLab and BandQuant were not run again; their rows are the Dec 5-6 values.
+
 Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04, S08 (26 images, 412 bands) were run in every tool. `band err` = mean |error| of each band relative to lane 1 of its row; `norm err` = |error| of (target/loading) relative to lane 1; `missing` = bands the tool gave no value for.
 
 ## Accuracy on the 26 synthetic images
 
 | Tool | band err % | norm err median % | norm err mean % | norm err max % | missing of 412 |
 |---|---|---|---|---|---|
-| WB Analyzer Pro (net volume) | 1.9 | 0.6 | 3.0 | 41.0 | 0 |
-| Fiji Gel-Analyzer style (straight baseline) | 7.4 | 1.2 | 12.5 | 280.9 | 0 |
-| Fiji rolling ball 50 + RawIntDen | 12.6 | 2.2 | 24.0 | 341.1 | 0 |
-| Fiji RawIntDen, no background | 76.4 | 49.5 | 141.1 | 1122.6 | 0 |
+| WB Analyzer Pro 1.1 (lane profile, blank subtracted) | 2.1 | 0.5 | 3.3 | 40.5 | 0 |
+| WB Analyzer Pro 1.1, lane profile before the blank correction | 2.1 | 0.4 | 3.5 | 66.7 | 0 |
+| WB Analyzer Pro, strips (version 1.0 method) | 2.0 | 0.6 | 3.1 | 41.0 | 0 |
+| Fiji Gel-Analyzer style (straight baseline) | 7.2 | 1.2 | 12.2 | 274.0 | 0 |
+| Fiji rolling ball 50 + RawIntDen | 12.8 | 2.2 | 24.5 | 366.1 | 0 |
+| Fiji RawIntDen, no background | 76.8 | 49.5 | 141.9 | 1154.7 | 0 |
 | WispLab (auto, dark background) | 2.5 | 0.4 | 5.4 | 40.6 | 67 |
 | BandQuant, raw input (Guest Mode) | 266.3 | 209.7 | 532.6 | 3403.1 | 0 |
 | BandQuant, inverted input (Guest Mode) | 77.1 | 51.2 | 142.8 | 1144.1 | 0 |
 
 ### Per image: norm err mean % (base images)
 
-| Image | app | fiji_gel | fiji_rb | fiji_raw | wisplab | bandquant | bandquant_inv |
-|---|---|---|---|---|---|---|---|
-| S01_dilution_flat | 0.3 | 2.4 | 5.3 | 93.8 | 0.2 | 640.8 | 97.5 |
-| S02_dilution_gradient | 0.9 | 4.2 | 4.7 | 169.6 | 2.0 | 643.4 | 175.7 |
-| S03_dilution_uneven | 1.8 | 1.3 | 2.1 | 109.9 | 13.0 | 655.5 | 111.2 |
-| S04_two_groups_fold2 | 0.2 | 0.1 | 0.3 | 6.4 | 0.1 | 34.6 | 6.5 |
-| S05_unequal_loading | 0.3 | 0.3 | 0.3 | 8.5 | 0.3 | 32.0 | 9.2 |
-| S06_smile_tilt | 0.4 | 2.5 | 5.0 | 93.9 | 0.2 | 641.0 | 96.7 |
-| S07_saturated_top | 38.4 | 39.0 | 39.9 | 69.1 | 37.3 | 1244.3 | 72.3 |
-| S08_low_signal | 5.3 | 40.5 | 99.1 | 331.6 | – | 578.4 | 334.8 |
-| S09_fuzzy_wide | 0.9 | 7.4 | 5.7 | 291.3 | – | 599.5 | 282.9 |
-| S10_close_rows | 0.6 | 2.7 | 5.3 | 93.9 | 0.2 | 640.7 | 97.5 |
+| Image | app | app_uncorr | app_strips | fiji_gel | fiji_rb | fiji_raw | wisplab | bandquant | bandquant_inv |
+|---|---|---|---|---|---|---|---|---|---|
+| S01_dilution_flat | 0.4 | 0.7 | 0.3 | 2.4 | 5.3 | 93.8 | 0.2 | 640.8 | 97.5 |
+| S02_dilution_gradient | 0.6 | 0.5 | 0.9 | 4.2 | 4.7 | 169.6 | 2.0 | 643.4 | 175.7 |
+| S03_dilution_uneven | 0.5 | 0.4 | 1.8 | 1.3 | 2.1 | 109.9 | 13.0 | 655.5 | 111.2 |
+| S04_two_groups_fold2 | 0.3 | 0.3 | 0.2 | 0.1 | 0.3 | 6.4 | 0.1 | 34.6 | 6.5 |
+| S05_unequal_loading | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 8.5 | 0.3 | 32.0 | 9.2 |
+| S06_smile_tilt | 0.6 | 0.8 | 0.4 | 2.5 | 5.0 | 93.9 | 0.2 | 641.0 | 96.7 |
+| S07_saturated_top | 37.9 | 38.0 | 38.4 | 39.0 | 39.9 | 69.1 | 37.3 | 1244.3 | 72.3 |
+| S08_low_signal | 9.3 | 5.9 | 6.1 | 39.1 | 104.8 | 340.7 | – | 578.4 | 334.8 |
+| S09_fuzzy_wide | 1.5 | 1.5 | 0.9 | 7.4 | 5.7 | 291.3 | – | 599.5 | 282.9 |
+| S10_close_rows | 0.7 | 0.8 | 0.6 | 2.7 | 5.3 | 93.9 | 0.2 | 640.7 | 97.5 |
 
 ## App and Fiji on all 50 synthetic images (every base image × 5)
 
 | Tool | band err % | norm err median % | norm err mean % | norm err max % | missing of 760 |
 |---|---|---|---|---|---|
-| WB Analyzer Pro (net volume) | 2.8 | 0.5 | 4.2 | 41.2 | 0 |
-| Fiji Gel-Analyzer style (straight baseline) | 6.2 | 1.3 | 10.1 | 280.9 | 0 |
-| Fiji rolling ball 50 + RawIntDen | 9.2 | 2.1 | 16.5 | 341.1 | 0 |
-| Fiji RawIntDen, no background | 78.4 | 49.4 | 131.1 | 1122.6 | 0 |
+| WB Analyzer Pro 1.1 (lane profile, blank subtracted) | 2.8 | 0.4 | 4.4 | 41.1 | 0 |
+| WB Analyzer Pro 1.1, lane profile before the blank correction | 2.9 | 0.4 | 4.5 | 66.7 | 0 |
+| WB Analyzer Pro, strips (version 1.0 method) | 2.8 | 0.5 | 4.3 | 41.2 | 0 |
+| Fiji Gel-Analyzer style (straight baseline) | 6.1 | 1.3 | 10.0 | 274.0 | 0 |
+| Fiji rolling ball 50 + RawIntDen | 9.3 | 2.1 | 16.8 | 366.1 | 0 |
+| Fiji RawIntDen, no background | 78.6 | 49.4 | 131.6 | 1154.7 | 0 |
 
 ## Spread across noisy copies (CV % of target/loading vs lane 1, base + _r1.._r4)
 
 | Tool | S01 | S03 | S04 | S08 | mean |
 |---|---|---|---|---|---|
-| WB Analyzer Pro (net volume) | 0.5 | 1.0 | 0.2 | 7.7 | 2.3 |
-| Fiji Gel-Analyzer style (straight baseline) | 0.9 | 0.8 | 0.3 | 10.3 | 3.1 |
-| Fiji rolling ball 50 + RawIntDen | 0.5 | 0.6 | 0.2 | 2.3 | 0.9 |
-| Fiji RawIntDen, no background | 0.1 | 2.4 | 0.4 | 0.4 | 0.8 |
+| WB Analyzer Pro 1.1 (lane profile, blank subtracted) | 0.5 | 0.6 | 0.2 | 8.6 | 2.5 |
+| WB Analyzer Pro 1.1, lane profile before the blank correction | 0.5 | 0.6 | 0.2 | 8.0 | 2.3 |
+| WB Analyzer Pro, strips (version 1.0 method) | 0.5 | 1.0 | 0.2 | 8.4 | 2.5 |
+| Fiji Gel-Analyzer style (straight baseline) | 0.9 | 0.8 | 0.3 | 10.0 | 3.0 |
+| Fiji rolling ball 50 + RawIntDen | 0.5 | 0.6 | 0.2 | 2.6 | 1.0 |
+| Fiji RawIntDen, no background | 0.1 | 2.4 | 0.4 | 1.0 | 1.0 |
 | WispLab (auto, dark background) | 0.3 | 0.2 | 0.3 | – | 0.3 |
 | BandQuant, raw input (Guest Mode) | 0.1 | 0.6 | 0.6 | 0.0 | 0.3 |
 | BandQuant, inverted input (Guest Mode) | 0.8 | 2.3 | 0.7 | 0.7 | 1.1 |
@@ -61,17 +69,27 @@ Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04
 
 | Tool | images with ≥1 band | bands measured | note |
 |---|---|---|---|
-| WB Analyzer Pro (net volume) | 21 | 234 |  |
+| WB Analyzer Pro 1.1 (lane profile, blank subtracted) | 21 | 234 |  |
+| WB Analyzer Pro 1.1, lane profile before the blank correction | 21 | 234 |  |
+| WB Analyzer Pro, strips (version 1.0 method) | 21 | 234 |  |
 | Fiji Gel-Analyzer style (straight baseline) | 21 | 234 | boxes = the app's boxes |
 | Fiji rolling ball 50 + RawIntDen | 21 | 234 | boxes = the app's boxes |
 | Fiji RawIntDen, no background | 21 | 234 | boxes = the app's boxes |
 | WispLab (auto, dark background) | 6 | 20 |  |
 | BandQuant, raw input (Guest Mode) | 20 | 222 | rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes; AI box count wrong and no app boxes to draw from: 11, 21, 22; automation timed out (twice) on 23, rows after row 1 missing |
 | BandQuant, inverted input (Guest Mode) | 21 | 234 | rows = the app's rows (cropped); AI boxes or hand-drawn at the app's boxes; input = 65535 − pixel; AI box count wrong and no app boxes to draw from: 11, 21, 22 |
-- fiji_gel vs app, lane/lane-1 ratios on the same boxes: median difference 7.0%, 90th percentile 39.5% (167 lanes)
-- fiji_rb vs app, lane/lane-1 ratios on the same boxes: median difference 5.9%, 90th percentile 42.3% (169 lanes)
-- bandquant vs app, lane/lane-1 ratios: median difference 32.4%, 90th percentile 368.4% (161 lanes)
-- bandquant_inv vs app, lane/lane-1 ratios: median difference 15.0%, 90th percentile 91.6% (169 lanes)
+- fiji_gel vs app, lane/lane-1 ratios on the same boxes: median difference 8.0%, 90th percentile 35.4% (168 lanes)
+- fiji_rb vs app, lane/lane-1 ratios on the same boxes: median difference 6.4%, 90th percentile 34.9% (168 lanes)
+- bandquant vs app, lane/lane-1 ratios: median difference 32.2%, 90th percentile 322.0% (160 lanes)
+- bandquant_inv vs app, lane/lane-1 ratios: median difference 17.2%, 90th percentile 107.5% (168 lanes)
+- fiji_gel vs app_uncorr, lane/lane-1 ratios on the same boxes: median difference 7.9%, 90th percentile 36.0% (172 lanes)
+- fiji_rb vs app_uncorr, lane/lane-1 ratios on the same boxes: median difference 6.3%, 90th percentile 44.2% (174 lanes)
+- bandquant vs app_uncorr, lane/lane-1 ratios: median difference 33.1%, 90th percentile 374.3% (166 lanes)
+- bandquant_inv vs app_uncorr, lane/lane-1 ratios: median difference 16.9%, 90th percentile 113.2% (174 lanes)
+- fiji_gel vs app_strips, lane/lane-1 ratios on the same boxes: median difference 7.0%, 90th percentile 39.5% (167 lanes)
+- fiji_rb vs app_strips, lane/lane-1 ratios on the same boxes: median difference 5.9%, 90th percentile 42.3% (169 lanes)
+- bandquant vs app_strips, lane/lane-1 ratios: median difference 32.4%, 90th percentile 368.4% (161 lanes)
+- bandquant_inv vs app_strips, lane/lane-1 ratios: median difference 15.0%, 90th percentile 91.6% (169 lanes)
 
 ## BandQuant: where its boxes came from
 
