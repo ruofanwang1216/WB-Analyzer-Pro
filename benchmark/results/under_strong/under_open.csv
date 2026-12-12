@@ -1,0 +1,481 @@
+image,row,lane,distance,strong,true,uncorrected,corrected,blank_median,blank_limit,kind,source,joined,strips,strips_from,gel_area,rb_intden
+U_d10_s05,Target,1,10,0.5,2200000.0,1582584.5,1579735.0,2849.5,7048.375,open,"lane profile: valley above, foot below",False,2109867.0,one strip (the other side is not free),6311941.6,2245500
+U_d10_s05,Target,2,10,0.5,1650000.0,1112670.25,1109820.75,2849.5,7048.375,open,"lane profile: valley above, foot below",False,1587429.0,one strip (the other side is not free),6257307.1,1742588
+U_d10_s05,Target,3,10,0.5,1100000.0,702769.75,699920.25,2849.5,7048.375,open,"lane profile: valley above, foot below",False,1082546.0,one strip (the other side is not free),5691439.0,1206335
+U_d10_s05,Target,4,10,0.5,770000.0,442932.25,440082.75,2849.5,7048.375,open,"lane profile: valley above, foot below",False,796263.0,one strip (the other side is not free),5699396.6,933438
+U_d10_s05,Target,5,10,0.5,550000.0,269056.5,266207.0,2849.5,7048.375,open,"lane profile: valley above, valley below",False,568146.0,one strip (the other side is not free),4759758.9,639104
+U_d10_s05,Target,6,10,0.5,330000.0,432661.5,429660.0,3001.5,8549.1,edge,"lane profile: box edge above, valley below",True,408130.0,one strip (the other side is not free),5126113.6,479870
+U_d10_s05,Target,7,10,0.5,220000.0,305652.5,302651.0,3001.5,8549.1,edge,"lane profile: box edge above, valley below",True,287757.0,one strip (the other side is not free),4914208.0,353254
+U_d10_s05,Target,8,10,0.5,110000.0,169773.0,166771.5,3001.5,8549.1,edge,"lane profile: box edge above, foot below",True,167517.0,one strip (the other side is not free),4683889.4,218886
+U_d10_s05,Loading,1,10,0.5,11000000.0,10922718.125,10916606.813,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10668373.0,both strips,10952486.7,10919144
+U_d10_s05,Loading,2,10,0.5,11000000.0,10921953.0,10915841.688,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10658810.0,both strips,10959337.5,10902901
+U_d10_s05,Loading,3,10,0.5,11000000.0,10926680.5,10920569.188,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10657973.0,both strips,10960411.5,10908096
+U_d10_s05,Loading,4,10,0.5,11000000.0,10933506.0,10927394.688,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10669440.0,both strips,10963391.7,10918249
+U_d10_s05,Loading,5,10,0.5,11000000.0,10913030.5,10906919.188,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10643740.0,both strips,10945827.0,10901130
+U_d10_s05,Loading,6,10,0.5,11000000.0,10935452.875,10929341.563,6111.312,13553.725,open,"lane profile: valley above, foot below",False,10631050.0,both strips,10945416.6,10890974
+U_d10_s05,Loading,7,10,0.5,11000000.0,10904222.625,10898111.313,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10653980.0,both strips,10961278.0,10905806
+U_d10_s05,Loading,8,10,0.5,11000000.0,10916549.5,10910438.188,6111.312,13553.725,open,"lane profile: valley above, valley below",False,10674436.0,both strips,10945558.0,10923467
+U_d10_s10,Target,1,10,1.0,2200000.0,1395829.0,1392860.75,2968.25,7432.5,open,"lane profile: valley above, foot below",False,2182692.0,one strip (the other side is not free),11080419.8,2341055
+U_d10_s10,Target,2,10,1.0,1650000.0,877384.375,874416.125,2968.25,7432.5,open,"lane profile: valley above, valley below",False,1652311.0,one strip (the other side is not free),9793861.4,1756771
+U_d10_s10,Target,3,10,1.0,1100000.0,590933.0,587964.75,2968.25,7432.5,open,"lane profile: valley above, foot below",False,1156756.0,one strip (the other side is not free),10104720.2,1268621
+U_d10_s10,Target,4,10,1.0,770000.0,1010837.5,1007781.75,3055.75,8351.65,edge,"lane profile: box edge above, foot below",True,920719.0,one strip (the other side is not free),10427594.5,1035395
+U_d10_s10,Target,5,10,1.0,550000.0,809885.25,806829.5,3055.75,8351.65,edge,"lane profile: box edge above, foot below",True,734637.0,one strip (the other side is not free),10286200.8,840936
+U_d10_s10,Target,6,10,1.0,330000.0,416537.0,413481.25,3055.75,8351.65,edge,"lane profile: box edge above, valley below",True,400278.0,one strip (the other side is not free),8907538.2,457238
+U_d10_s10,Target,7,10,1.0,220000.0,365684.0,362628.25,3055.75,8351.65,edge,"lane profile: box edge above, valley below",True,332086.0,one strip (the other side is not free),9464993.5,402485
+U_d10_s10,Target,8,10,1.0,110000.0,244056.0,241000.25,3055.75,8351.65,edge,"lane profile: box edge above, valley below",False,242149.0,one strip (the other side is not free),9372632.8,289673
+U_d10_s10,Loading,1,10,1.0,11000000.0,10920002.0,10913367.125,6634.875,13646.1,open,"lane profile: valley above, valley below",False,10641804.0,both strips,10951490.0,10900725
+U_d10_s10,Loading,2,10,1.0,11000000.0,10927874.5,10921239.625,6634.875,13646.1,open,"lane profile: valley above, valley below",False,10641905.0,both strips,10949409.1,10895069
+U_d10_s10,Loading,3,10,1.0,11000000.0,10947907.75,10941272.875,6634.875,13646.1,open,"lane profile: valley above, foot below",False,10647548.0,both strips,10932887.0,10907846
+U_d10_s10,Loading,4,10,1.0,11000000.0,10919981.5,10913346.625,6634.875,13646.1,open,"lane profile: valley above, valley below",False,10650341.0,both strips,10959580.6,10908190
+U_d10_s10,Loading,5,10,1.0,11000000.0,10917419.0,10910784.125,6634.875,13646.1,open,"lane profile: foot above, valley below",False,10636650.0,both strips,10960542.5,10895895
+U_d10_s10,Loading,6,10,1.0,11000000.0,10936132.25,10929497.375,6634.875,13646.1,open,"lane profile: valley above, foot below",False,10643674.0,both strips,10952502.4,10897858
+U_d10_s10,Loading,7,10,1.0,11000000.0,10907702.375,10901067.5,6634.875,13646.1,open,"lane profile: valley above, valley below",False,10644869.0,both strips,10956517.2,10899913
+U_d10_s10,Loading,8,10,1.0,11000000.0,10935025.5,10928390.625,6634.875,13646.1,open,"lane profile: valley above, valley below",False,10656981.0,both strips,10954741.0,10918684
+U_d12_s05,Target,1,12,0.5,2200000.0,1939365.25,1936452.438,2912.812,7369.412,open,"lane profile: valley above, foot below",False,2049342.0,one strip (the other side is not free),3060041.5,2192211
+U_d12_s05,Target,2,12,0.5,1650000.0,1438166.5,1435253.688,2912.812,7369.412,open,"lane profile: valley above, foot below",False,1512811.0,one strip (the other side is not free),2379070.6,1658512
+U_d12_s05,Target,3,12,0.5,1100000.0,917969.0,915056.188,2912.812,7369.412,open,"lane profile: valley above, valley below",False,1012238.0,one strip (the other side is not free),2356055.7,1124046
+U_d12_s05,Target,4,12,0.5,770000.0,627415.0,624502.188,2912.812,7369.412,open,"lane profile: valley above, foot below",False,717349.0,one strip (the other side is not free),1993861.3,800749
+U_d12_s05,Target,5,12,0.5,550000.0,437357.75,434444.938,2912.812,7369.412,open,"lane profile: valley above, valley below",False,489148.0,one strip (the other side is not free),2904546.8,586967
+U_d12_s05,Target,6,12,0.5,330000.0,246591.0,243678.188,2912.812,7369.412,open,"lane profile: valley above, foot below",False,299095.0,one strip (the other side is not free),2733182.3,372721
+U_d12_s05,Target,7,12,0.5,220000.0,153984.375,151071.563,2912.812,7369.412,open,"lane profile: valley above, valley below",False,212899.0,one strip (the other side is not free),2532836.5,267257
+U_d12_s05,Target,8,12,0.5,110000.0,77616.0,74703.188,2912.812,7369.412,open,"lane profile: valley above, valley below",False,115686.0,one strip (the other side is not free),2469469.3,165155
+U_d12_s05,Loading,1,12,0.5,11000000.0,10917917.0,10911551.0,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10653547.0,both strips,10984607.5,10909463
+U_d12_s05,Loading,2,12,0.5,11000000.0,10906657.5,10900291.5,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10655854.0,both strips,10958553.5,10905997
+U_d12_s05,Loading,3,12,0.5,11000000.0,10937412.875,10931046.875,6366.0,13315.775,open,"lane profile: valley above, foot below",False,10657120.0,both strips,10952943.1,10915474
+U_d12_s05,Loading,4,12,0.5,11000000.0,10906766.0,10900400.0,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10646000.0,both strips,10975526.3,10912094
+U_d12_s05,Loading,5,12,0.5,11000000.0,10912356.375,10905990.375,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10660021.0,both strips,10987533.5,10907896
+U_d12_s05,Loading,6,12,0.5,11000000.0,10923919.0,10917553.0,6366.0,13315.775,open,"lane profile: foot above, foot below",False,10639157.0,both strips,10966878.0,10903309
+U_d12_s05,Loading,7,12,0.5,11000000.0,10924537.75,10918171.75,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10665533.0,both strips,10968675.7,10919843
+U_d12_s05,Loading,8,12,0.5,11000000.0,10923956.375,10917590.375,6366.0,13315.775,open,"lane profile: valley above, valley below",False,10636078.0,both strips,10977333.0,10895801
+U_d12_s10,Target,1,12,1.0,2200000.0,1841986.625,1839145.625,2841.0,6839.65,open,"lane profile: valley above, foot below",False,2044762.0,one strip (the other side is not free),4587887.9,2190062
+U_d12_s10,Target,2,12,1.0,1650000.0,1371855.0,1369014.0,2841.0,6839.65,open,"lane profile: valley above, valley below",False,1527296.0,one strip (the other side is not free),5112240.2,1663109
+U_d12_s10,Target,3,12,1.0,1100000.0,885653.5,882812.5,2841.0,6839.65,open,"lane profile: valley above, foot below",False,1017828.0,one strip (the other side is not free),4478667.5,1123755
+U_d12_s10,Target,4,12,1.0,770000.0,589250.5,586409.5,2841.0,6839.65,open,"lane profile: valley above, foot below",False,682208.0,one strip (the other side is not free),5990404.0,810188
+U_d12_s10,Target,5,12,1.0,550000.0,413007.0,410166.0,2841.0,6839.65,open,"lane profile: valley above, valley below",False,516228.0,one strip (the other side is not free),4267884.2,588767
+U_d12_s10,Target,6,12,1.0,330000.0,238168.0,235327.0,2841.0,6839.65,open,"lane profile: valley above, foot below",False,295913.0,one strip (the other side is not free),6443612.0,385927
+U_d12_s10,Target,7,12,1.0,220000.0,151648.0,148807.0,2841.0,6839.65,open,"lane profile: valley above, foot below",False,203354.0,one strip (the other side is not free),6161032.2,281065
+U_d12_s10,Target,8,12,1.0,110000.0,64535.5,61694.5,2841.0,6839.65,open,"lane profile: valley above, valley below",False,110702.0,one strip (the other side is not free),4291495.5,161329
+U_d12_s10,Loading,1,12,1.0,11000000.0,10930183.5,10924031.75,6151.75,13169.987,open,"lane profile: foot above, valley below",False,10648230.0,both strips,10944609.2,10915052
+U_d12_s10,Loading,2,12,1.0,11000000.0,10933542.5,10927390.75,6151.75,13169.987,open,"lane profile: valley above, valley below",False,10651191.0,both strips,10970304.7,10937052
+U_d12_s10,Loading,3,12,1.0,11000000.0,10927782.25,10921630.5,6151.75,13169.987,open,"lane profile: valley above, valley below",False,10664325.0,both strips,10951875.5,10922729
+U_d12_s10,Loading,4,12,1.0,11000000.0,10923607.375,10917455.625,6151.75,13169.987,open,"lane profile: valley above, foot below",False,10644437.0,both strips,10961921.0,10913266
+U_d12_s10,Loading,5,12,1.0,11000000.0,10898759.125,10892607.375,6151.75,13169.987,open,"lane profile: valley above, valley below",False,10653710.0,both strips,10940602.0,10906706
+U_d12_s10,Loading,6,12,1.0,11000000.0,10923620.375,10917468.625,6151.75,13169.987,open,"lane profile: valley above, valley below",False,10659767.0,both strips,10961612.0,10911608
+U_d12_s10,Loading,7,12,1.0,11000000.0,10930973.0,10924821.25,6151.75,13169.987,open,"lane profile: valley above, valley below",False,10643780.0,both strips,10986319.5,10894795
+U_d12_s10,Loading,8,12,1.0,11000000.0,10928731.875,10922580.125,6151.75,13169.987,open,"lane profile: valley above, foot below",False,10657540.0,both strips,10955381.1,10914927
+U_d15_s05,Target,1,15,0.5,2200000.0,2136464.75,2133533.5,2931.25,6955.525,open,"lane profile: valley above, foot below",False,2047786.0,one strip (the other side is not free),1474436.0,2187735
+U_d15_s05,Target,2,15,0.5,1650000.0,1602571.125,1599639.875,2931.25,6955.525,open,"lane profile: valley above, foot below",False,1456455.0,one strip (the other side is not free),716249.0,1644783
+U_d15_s05,Target,3,15,0.5,1100000.0,1064886.0,1061954.75,2931.25,6955.525,open,"lane profile: valley above, valley below",False,1004672.0,one strip (the other side is not free),506145.1,1114691
+U_d15_s05,Target,4,15,0.5,770000.0,742132.0,739200.75,2931.25,6955.525,open,"lane profile: valley above, foot below",False,682263.0,one strip (the other side is not free),86383.1,787763
+U_d15_s05,Target,5,15,0.5,550000.0,527015.0,524083.75,2931.25,6955.525,open,"lane profile: valley above, foot below",False,501703.0,one strip (the other side is not free),30806.1,580502
+U_d15_s05,Target,6,15,0.5,330000.0,311402.375,308471.125,2931.25,6955.525,open,"lane profile: valley above, valley below",False,276347.0,one strip (the other side is not free),0.0,363975
+U_d15_s05,Target,7,15,0.5,220000.0,215804.0,212872.75,2931.25,6955.525,open,"lane profile: valley above, foot below",False,214413.0,one strip (the other side is not free),0.0,263232
+U_d15_s05,Target,8,15,0.5,110000.0,103062.125,100130.875,2931.25,6955.525,open,"lane profile: valley above, valley below",False,93915.0,one strip (the other side is not free),0.0,152697
+U_d15_s05,Loading,1,15,0.5,11000000.0,10912391.75,10906311.688,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10640721.0,both strips,10960526.0,10890622
+U_d15_s05,Loading,2,15,0.5,11000000.0,10926846.125,10920766.063,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10653121.0,both strips,10935788.3,10907970
+U_d15_s05,Loading,3,15,0.5,11000000.0,10927412.625,10921332.563,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10644302.0,both strips,10961246.8,10897055
+U_d15_s05,Loading,4,15,0.5,11000000.0,10915021.5,10908941.438,6080.062,13579.088,open,"lane profile: foot above, valley below",False,10649991.0,both strips,10956116.0,10904252
+U_d15_s05,Loading,5,15,0.5,11000000.0,10925045.5,10918965.438,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10643068.0,both strips,10956214.5,10900066
+U_d15_s05,Loading,6,15,0.5,11000000.0,10929621.25,10923541.188,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10658985.0,both strips,10966236.0,10902686
+U_d15_s05,Loading,7,15,0.5,11000000.0,10914571.25,10908491.188,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10648234.0,both strips,10958968.0,10897505
+U_d15_s05,Loading,8,15,0.5,11000000.0,10906541.0,10900460.938,6080.062,13579.088,open,"lane profile: valley above, valley below",False,10646142.0,both strips,10971215.0,10899332
+U_d15_s10,Target,1,15,1.0,2200000.0,2125217.625,2122220.125,2997.5,7483.481,open,"lane profile: valley above, foot below",False,1957033.0,one strip (the other side is not free),604338.8,2165639
+U_d15_s10,Target,2,15,1.0,1650000.0,1593119.0,1590121.5,2997.5,7483.481,open,"lane profile: valley above, foot below",False,1423064.0,one strip (the other side is not free),185817.7,1638519
+U_d15_s10,Target,3,15,1.0,1100000.0,1058708.0,1055710.5,2997.5,7483.481,open,"lane profile: valley above, foot below",False,970613.0,one strip (the other side is not free),0.0,1107098
+U_d15_s10,Target,4,15,1.0,770000.0,734193.25,731195.75,2997.5,7483.481,open,"lane profile: valley above, foot below",False,720956.0,one strip (the other side is not free),8513.6,793780
+U_d15_s10,Target,5,15,1.0,550000.0,516993.625,513996.125,2997.5,7483.481,open,"lane profile: valley above, valley below",False,501327.0,one strip (the other side is not free),0.0,578607
+U_d15_s10,Target,6,15,1.0,330000.0,308009.0,305011.5,2997.5,7483.481,open,"lane profile: valley above, valley below",False,303303.0,one strip (the other side is not free),0.0,367637
+U_d15_s10,Target,7,15,1.0,220000.0,211445.0,208447.5,2997.5,7483.481,open,"lane profile: valley above, foot below",False,196239.0,one strip (the other side is not free),0.0,261098
+U_d15_s10,Target,8,15,1.0,110000.0,101845.125,98847.625,2997.5,7483.481,open,"lane profile: valley above, valley below",False,102626.0,one strip (the other side is not free),0.0,150633
+U_d15_s10,Loading,1,15,1.0,11000000.0,10903055.0,10896952.0,6103.0,13266.938,open,"lane profile: valley above, valley below",False,10648680.0,both strips,10961579.5,10900131
+U_d15_s10,Loading,2,15,1.0,11000000.0,10932364.25,10926261.25,6103.0,13266.938,open,"lane profile: valley above, foot below",False,10633924.0,both strips,10955044.1,10895064
+U_d15_s10,Loading,3,15,1.0,11000000.0,10936981.625,10930878.625,6103.0,13266.938,open,"lane profile: valley above, valley below",False,10664758.0,both strips,10951196.4,10914990
+U_d15_s10,Loading,4,15,1.0,11000000.0,10924632.125,10918529.125,6103.0,13266.938,open,"lane profile: valley above, valley below",False,10654097.0,both strips,10957751.5,10913533
+U_d15_s10,Loading,5,15,1.0,11000000.0,10930164.0,10924061.0,6103.0,13266.938,open,"lane profile: valley above, valley below",False,10652751.0,both strips,10960222.9,10919198
+U_d15_s10,Loading,6,15,1.0,11000000.0,10918392.875,10912289.875,6103.0,13266.938,open,"lane profile: valley above, valley below",False,10661414.0,both strips,10964107.0,10916252
+U_d15_s10,Loading,7,15,1.0,11000000.0,10920869.25,10914766.25,6103.0,13266.938,open,"lane profile: foot above, valley below",False,10630295.0,both strips,10972757.0,10891578
+U_d15_s10,Loading,8,15,1.0,11000000.0,10929949.25,10923846.25,6103.0,13266.938,open,"lane profile: valley above, foot below",False,10649946.0,both strips,10965079.5,10906778
+U_d10_s05_r1,Target,1,10,0.5,2200000.0,1572817.0,1569976.875,2840.125,7619.175,open,"lane profile: valley above, foot below",False,2079070.0,one strip (the other side is not free),7067511.6,2302169
+U_d10_s05_r1,Target,2,10,0.5,1650000.0,1128815.5,1125975.375,2840.125,7619.175,open,"lane profile: valley above, foot below",False,1586332.0,one strip (the other side is not free),6620179.6,1784573
+U_d10_s05_r1,Target,3,10,0.5,1100000.0,696774.5,693934.375,2840.125,7619.175,open,"lane profile: valley above, foot below",False,1090070.0,one strip (the other side is not free),5430616.9,1187345
+U_d10_s05_r1,Target,4,10,0.5,770000.0,449778.875,446938.75,2840.125,7619.175,open,"lane profile: valley above, foot below",False,789025.0,one strip (the other side is not free),5531955.2,902498
+U_d10_s05_r1,Target,5,10,0.5,550000.0,292530.125,289690.0,2840.125,7619.175,open,"lane profile: valley above, foot below",False,585752.0,one strip (the other side is not free),5141098.4,670527
+U_d10_s05_r1,Target,6,10,0.5,330000.0,376833.5,374291.5,2542.0,8903.8,edge,"lane profile: box edge above, valley below",True,357966.0,one strip (the other side is not free),4589214.7,417834
+U_d10_s05_r1,Target,7,10,0.5,220000.0,293722.5,291180.5,2542.0,8903.8,edge,"lane profile: box edge above, valley below",True,283292.0,one strip (the other side is not free),4756229.3,338536
+U_d10_s05_r1,Target,8,10,0.5,110000.0,163061.75,160519.75,2542.0,8903.8,edge,"lane profile: box edge above, foot below",True,156148.0,one strip (the other side is not free),4483510.3,205273
+U_d10_s05_r1,Loading,1,10,0.5,11000000.0,10934516.375,10928347.0,6169.375,14170.062,open,"lane profile: valley above, foot below",False,10654596.0,both strips,10939841.5,10916258
+U_d10_s05_r1,Loading,2,10,0.5,11000000.0,10901651.0,10895481.625,6169.375,14170.062,open,"lane profile: valley above, valley below",False,10641554.0,both strips,10964909.5,10897962
+U_d10_s05_r1,Loading,3,10,0.5,11000000.0,10940508.5,10934339.125,6169.375,14170.062,open,"lane profile: valley above, valley below",False,10647142.0,both strips,10968268.0,10909992
+U_d10_s05_r1,Loading,4,10,0.5,11000000.0,10923782.625,10917613.25,6169.375,14170.062,open,"lane profile: valley above, valley below",False,10643740.0,both strips,10960378.6,10905894
+U_d10_s05_r1,Loading,5,10,0.5,11000000.0,10938891.0,10932721.625,6169.375,14170.062,open,"lane profile: foot above, valley below",False,10659785.0,both strips,10968003.0,10919798
+U_d10_s05_r1,Loading,6,10,0.5,11000000.0,10915115.875,10908946.5,6169.375,14170.062,open,"lane profile: valley above, valley below",False,10624032.0,both strips,10968550.5,10884255
+U_d10_s05_r1,Loading,7,10,0.5,11000000.0,10941708.75,10935539.375,6169.375,14170.062,open,"lane profile: valley above, foot below",False,10662700.0,both strips,10956171.5,10909303
+U_d10_s05_r1,Loading,8,10,0.5,11000000.0,10931585.5,10925416.125,6169.375,14170.062,open,"lane profile: valley above, foot below",False,10645712.0,both strips,10975958.0,10904014
+U_d10_s10_r1,Target,1,10,1.0,2200000.0,1381754.75,1378747.062,3007.688,7356.688,open,"lane profile: valley above, foot below",False,2203220.0,one strip (the other side is not free),11925505.6,2429663
+U_d10_s10_r1,Target,2,10,1.0,1650000.0,939246.0,936238.312,3007.688,7356.688,open,"lane profile: valley above, foot below",False,1713908.0,one strip (the other side is not free),11321742.6,1893886
+U_d10_s10_r1,Target,3,10,1.0,1100000.0,608248.0,605240.312,3007.688,7356.688,open,"lane profile: valley above, foot below",False,1151590.0,one strip (the other side is not free),9707990.4,1239070
+U_d10_s10_r1,Target,4,10,1.0,770000.0,1003272.0,1000017.25,3254.75,7935.712,edge,"lane profile: box edge above, valley below",True,924083.0,one strip (the other side is not free),10464501.5,1034621
+U_d10_s10_r1,Target,5,10,1.0,550000.0,707565.25,704310.5,3254.75,7935.712,edge,"lane profile: box edge above, valley below",True,672416.0,one strip (the other side is not free),9788551.0,749660
+U_d10_s10_r1,Target,6,10,1.0,330000.0,425929.5,422674.75,3254.75,7935.712,edge,"lane profile: box edge above, valley below",True,415256.0,one strip (the other side is not free),8985546.5,464698
+U_d10_s10_r1,Target,7,10,1.0,220000.0,470803.5,467548.75,3254.75,7935.712,edge,"lane profile: box edge above, valley below",False,442172.0,one strip (the other side is not free),9983085.4,512617
+U_d10_s10_r1,Target,8,10,1.0,110000.0,244061.5,240806.75,3254.75,7935.712,edge,"lane profile: box edge above, valley below",False,238567.0,one strip (the other side is not free),9339149.2,290637
+U_d10_s10_r1,Loading,1,10,1.0,11000000.0,10916559.0,10910048.062,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10643598.0,both strips,10951757.3,10898877
+U_d10_s10_r1,Loading,2,10,1.0,11000000.0,10943185.5,10936674.562,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10661625.0,both strips,10957802.2,10914885
+U_d10_s10_r1,Loading,3,10,1.0,11000000.0,10917948.75,10911437.812,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10653760.0,both strips,10965244.5,10911034
+U_d10_s10_r1,Loading,4,10,1.0,11000000.0,10920908.0,10914397.062,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10645819.0,both strips,10950279.0,10882631
+U_d10_s10_r1,Loading,5,10,1.0,11000000.0,10926153.875,10919642.937,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10652580.0,both strips,10964525.3,10898746
+U_d10_s10_r1,Loading,6,10,1.0,11000000.0,10931651.375,10925140.437,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10650354.0,both strips,10964368.1,10904664
+U_d10_s10_r1,Loading,7,10,1.0,11000000.0,10933586.5,10927075.562,6510.938,13115.456,open,"lane profile: valley above, foot below",False,10655849.0,both strips,11000582.8,10906257
+U_d10_s10_r1,Loading,8,10,1.0,11000000.0,10919558.5,10913047.562,6510.938,13115.456,open,"lane profile: valley above, valley below",False,10658245.0,both strips,10954551.1,10908934
+U_d12_s05_r1,Target,1,12,0.5,2200000.0,1947325.0,1944472.938,2852.062,7038.275,open,"lane profile: valley above, foot below",False,2055660.0,one strip (the other side is not free),2654132.0,2195710
+U_d12_s05_r1,Target,2,12,0.5,1650000.0,1424992.75,1422140.688,2852.062,7038.275,open,"lane profile: valley above, foot below",False,1531387.0,one strip (the other side is not free),2632634.0,1656705
+U_d12_s05_r1,Target,3,12,0.5,1100000.0,930327.75,927475.688,2852.062,7038.275,open,"lane profile: valley above, foot below",False,1022022.0,one strip (the other side is not free),2001595.5,1126276
+U_d12_s05_r1,Target,4,12,0.5,770000.0,632931.375,630079.313,2852.062,7038.275,open,"lane profile: valley above, foot below",False,708062.0,one strip (the other side is not free),2259927.2,797928
+U_d12_s05_r1,Target,5,12,0.5,550000.0,441478.25,438626.188,2852.062,7038.275,open,"lane profile: valley above, valley below",False,502441.0,one strip (the other side is not free),2383798.6,586906
+U_d12_s05_r1,Target,6,12,0.5,330000.0,253575.0,250722.938,2852.062,7038.275,open,"lane profile: valley above, foot below",False,281936.0,one strip (the other side is not free),3279891.0,375805
+U_d12_s05_r1,Target,7,12,0.5,220000.0,158694.375,155842.313,2852.062,7038.275,open,"lane profile: valley above, valley below",False,202110.0,one strip (the other side is not free),2358505.5,264959
+U_d12_s05_r1,Target,8,12,0.5,110000.0,82241.0,79388.938,2852.062,7038.275,open,"lane profile: valley above, foot below",False,99764.0,one strip (the other side is not free),2888264.0,159225
+U_d12_s05_r1,Loading,1,12,0.5,11000000.0,10921030.5,10914885.75,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10649700.0,both strips,10965075.0,10913849
+U_d12_s05_r1,Loading,2,12,0.5,11000000.0,10926427.0,10920282.25,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10673917.0,both strips,10970969.3,10923491
+U_d12_s05_r1,Loading,3,12,0.5,11000000.0,10920154.75,10914010.0,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10668872.0,both strips,10959280.0,10914199
+U_d12_s05_r1,Loading,4,12,0.5,11000000.0,10927086.375,10920941.625,6144.75,13191.05,open,"lane profile: valley above, foot below",False,10651370.0,both strips,10948756.2,10905266
+U_d12_s05_r1,Loading,5,12,0.5,11000000.0,10934945.125,10928800.375,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10669434.0,both strips,10976028.5,10920007
+U_d12_s05_r1,Loading,6,12,0.5,11000000.0,10931388.25,10925243.5,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10673182.0,both strips,10967417.9,10917538
+U_d12_s05_r1,Loading,7,12,0.5,11000000.0,10924457.0,10918312.25,6144.75,13191.05,open,"lane profile: valley above, valley below",False,10660184.0,both strips,10947792.0,10907765
+U_d12_s05_r1,Loading,8,12,0.5,11000000.0,10931146.375,10925001.625,6144.75,13191.05,open,"lane profile: foot above, valley below",False,10632225.0,both strips,10952156.6,10889898
+U_d12_s10_r1,Target,1,12,1.0,2200000.0,1871072.75,1868101.438,2971.312,7350.875,open,"lane profile: valley above, foot below",False,2006223.0,one strip (the other side is not free),5846189.6,2190682
+U_d12_s10_r1,Target,2,12,1.0,1650000.0,1378348.5,1375377.188,2971.312,7350.875,open,"lane profile: valley above, foot below",False,1494533.0,one strip (the other side is not free),5675479.5,1661808
+U_d12_s10_r1,Target,3,12,1.0,1100000.0,864304.0,861332.688,2971.312,7350.875,open,"lane profile: valley above, foot below",False,954257.0,one strip (the other side is not free),6483698.1,1123771
+U_d12_s10_r1,Target,4,12,1.0,770000.0,591651.375,588680.063,2971.312,7350.875,open,"lane profile: valley above, foot below",False,704381.0,one strip (the other side is not free),5637160.7,806255
+U_d12_s10_r1,Target,5,12,1.0,550000.0,410092.5,407121.188,2971.312,7350.875,open,"lane profile: valley above, foot below",False,508533.0,one strip (the other side is not free),4741595.5,590211
+U_d12_s10_r1,Target,6,12,1.0,330000.0,236005.5,233034.188,2971.312,7350.875,open,"lane profile: valley above, foot below",False,312683.0,one strip (the other side is not free),3881441.9,370820
+U_d12_s10_r1,Target,7,12,1.0,220000.0,150869.75,147898.438,2971.312,7350.875,open,"lane profile: valley above, foot below",False,212946.0,one strip (the other side is not free),5527263.6,272364
+U_d12_s10_r1,Target,8,12,1.0,110000.0,66490.0,63518.688,2971.312,7350.875,open,"lane profile: valley above, valley below",False,111391.0,one strip (the other side is not free),4230369.9,160072
+U_d12_s10_r1,Loading,1,12,1.0,11000000.0,10926549.25,10920471.75,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10631013.0,both strips,10948364.1,10884973
+U_d12_s10_r1,Loading,2,12,1.0,11000000.0,10918920.125,10912842.625,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10661771.0,both strips,10986356.0,10911156
+U_d12_s10_r1,Loading,3,12,1.0,11000000.0,10927741.25,10921663.75,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10668719.0,both strips,10987237.8,10918042
+U_d12_s10_r1,Loading,4,12,1.0,11000000.0,10919639.75,10913562.25,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10666732.0,both strips,10942554.9,10913390
+U_d12_s10_r1,Loading,5,12,1.0,11000000.0,10921081.25,10915003.75,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10656629.0,both strips,10979062.0,10914340
+U_d12_s10_r1,Loading,6,12,1.0,11000000.0,10926661.875,10920584.375,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10641341.0,both strips,10981901.5,10905239
+U_d12_s10_r1,Loading,7,12,1.0,11000000.0,10921218.5,10915141.0,6077.5,13029.262,open,"lane profile: valley above, valley below",False,10638895.0,both strips,10954540.5,10898005
+U_d12_s10_r1,Loading,8,12,1.0,11000000.0,10959362.125,10953284.625,6077.5,13029.262,open,"lane profile: valley above, foot below",False,10672917.0,both strips,10980218.7,10928024
+U_d15_s05_r1,Target,1,15,0.5,2200000.0,2141756.0,2138991.875,2764.125,6950.087,open,"lane profile: valley above, foot below",False,1953923.0,one strip (the other side is not free),1226542.5,2172214
+U_d15_s05_r1,Target,2,15,0.5,1650000.0,1606579.0,1603814.875,2764.125,6950.087,open,"lane profile: valley above, foot below",False,1522673.0,one strip (the other side is not free),902051.5,1653559
+U_d15_s05_r1,Target,3,15,0.5,1100000.0,1065157.0,1062392.875,2764.125,6950.087,open,"lane profile: valley above, foot below",False,959832.0,one strip (the other side is not free),263262.7,1105130
+U_d15_s05_r1,Target,4,15,0.5,770000.0,747916.25,745152.125,2764.125,6950.087,open,"lane profile: valley above, foot below",False,681921.0,one strip (the other side is not free),95979.3,789792
+U_d15_s05_r1,Target,5,15,0.5,550000.0,535703.75,532939.625,2764.125,6950.087,open,"lane profile: valley above, foot below",False,505095.0,one strip (the other side is not free),50321.5,583637
+U_d15_s05_r1,Target,6,15,0.5,330000.0,311613.875,308849.75,2764.125,6950.087,open,"lane profile: valley above, valley below",False,281037.0,one strip (the other side is not free),0.0,358974
+U_d15_s05_r1,Target,7,15,0.5,220000.0,208105.0,205340.875,2764.125,6950.087,open,"lane profile: valley above, foot below",False,188525.0,one strip (the other side is not free),0.0,258211
+U_d15_s05_r1,Target,8,15,0.5,110000.0,103421.5,100657.375,2764.125,6950.087,open,"lane profile: valley above, valley below",False,108890.0,one strip (the other side is not free),0.0,157790
+U_d15_s05_r1,Loading,1,15,0.5,11000000.0,10907683.0,10901318.75,6364.25,13426.625,open,"lane profile: valley above, valley below",False,10642004.0,both strips,10953066.0,10885901
+U_d15_s05_r1,Loading,2,15,0.5,11000000.0,10925618.0,10919253.75,6364.25,13426.625,open,"lane profile: valley above, valley below",False,10645380.0,both strips,10967194.3,10895661
+U_d15_s05_r1,Loading,3,15,0.5,11000000.0,10928225.5,10921861.25,6364.25,13426.625,open,"lane profile: foot above, valley below",False,10674829.0,both strips,10977967.0,10923746
+U_d15_s05_r1,Loading,4,15,0.5,11000000.0,10921987.5,10915623.25,6364.25,13426.625,open,"lane profile: valley above, valley below",False,10654869.0,both strips,10962828.0,10925113
+U_d15_s05_r1,Loading,5,15,0.5,11000000.0,10915949.625,10909585.375,6364.25,13426.625,open,"lane profile: valley above, valley below",False,10670675.0,both strips,10975936.0,10924805
+U_d15_s05_r1,Loading,6,15,0.5,11000000.0,10909079.0,10902714.75,6364.25,13426.625,open,"lane profile: valley above, valley below",False,10634564.0,both strips,10958635.3,10882822
+U_d15_s05_r1,Loading,7,15,0.5,11000000.0,10912686.0,10906321.75,6364.25,13426.625,open,"lane profile: valley above, foot below",False,10620660.0,both strips,10947089.0,10878326
+U_d15_s05_r1,Loading,8,15,0.5,11000000.0,10926020.0,10919655.75,6364.25,13426.625,open,"lane profile: valley above, foot below",False,10639693.0,both strips,10960771.5,10909586
+U_d15_s10_r1,Target,1,15,1.0,2200000.0,2130726.875,2127754.125,2972.75,7053.144,open,"lane profile: valley above, foot below",False,2047937.0,one strip (the other side is not free),922128.6,2193524
+U_d15_s10_r1,Target,2,15,1.0,1650000.0,1591671.0,1588698.25,2972.75,7053.144,open,"lane profile: valley above, foot below",False,1442823.0,one strip (the other side is not free),93491.5,1641815
+U_d15_s10_r1,Target,3,15,1.0,1100000.0,1065280.0,1062307.25,2972.75,7053.144,open,"lane profile: valley above, foot below",False,1007956.0,one strip (the other side is not free),97340.0,1120082
+U_d15_s10_r1,Target,4,15,1.0,770000.0,736947.75,733975.0,2972.75,7053.144,open,"lane profile: valley above, valley below",False,650572.0,one strip (the other side is not free),0.0,787210
+U_d15_s10_r1,Target,5,15,1.0,550000.0,518652.0,515679.25,2972.75,7053.144,open,"lane profile: valley above, foot below",False,494027.0,one strip (the other side is not free),0.0,578984
+U_d15_s10_r1,Target,6,15,1.0,330000.0,311038.625,308065.875,2972.75,7053.144,open,"lane profile: valley above, valley below",False,281765.0,one strip (the other side is not free),0.0,369625
+U_d15_s10_r1,Target,7,15,1.0,220000.0,202962.75,199990.0,2972.75,7053.144,open,"lane profile: valley above, valley below",False,204631.0,one strip (the other side is not free),0.0,262558
+U_d15_s10_r1,Target,8,15,1.0,110000.0,104299.25,101326.5,2972.75,7053.144,open,"lane profile: valley above, foot below",False,97623.0,one strip (the other side is not free),0.0,154384
+U_d15_s10_r1,Loading,1,15,1.0,11000000.0,10917817.0,10911450.812,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10636911.0,both strips,10944176.2,10901980
+U_d15_s10_r1,Loading,2,15,1.0,11000000.0,10918876.375,10912510.187,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10635973.0,both strips,10966344.0,10897764
+U_d15_s10_r1,Loading,3,15,1.0,11000000.0,10926758.5,10920392.312,6366.188,13161.919,open,"lane profile: valley above, foot below",False,10663879.0,both strips,10955782.9,10908808
+U_d15_s10_r1,Loading,4,15,1.0,11000000.0,10920022.5,10913656.312,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10662079.0,both strips,10985815.0,10918637
+U_d15_s10_r1,Loading,5,15,1.0,11000000.0,10919485.5,10913119.312,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10671882.0,both strips,10958760.0,10922041
+U_d15_s10_r1,Loading,6,15,1.0,11000000.0,10937041.5,10930675.312,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10666236.0,both strips,10983361.0,10917315
+U_d15_s10_r1,Loading,7,15,1.0,11000000.0,10913720.75,10907354.562,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10662651.0,both strips,10957911.0,10915528
+U_d15_s10_r1,Loading,8,15,1.0,11000000.0,10907570.0,10901203.812,6366.188,13161.919,open,"lane profile: valley above, valley below",False,10658678.0,both strips,10945946.6,10914442
+U_d10_s05_r2,Target,1,10,0.5,2200000.0,1579794.5,1576967.625,2826.875,7119.787,open,"lane profile: valley above, foot below",False,2118242.0,one strip (the other side is not free),6216274.4,2235065
+U_d10_s05_r2,Target,2,10,0.5,1650000.0,1130606.0,1127779.125,2826.875,7119.787,open,"lane profile: valley above, foot below",False,1578398.0,one strip (the other side is not free),6597269.9,1788843
+U_d10_s05_r2,Target,3,10,0.5,1100000.0,682654.0,679827.125,2826.875,7119.787,open,"lane profile: valley above, foot below",False,1099095.0,one strip (the other side is not free),6028169.2,1256049
+U_d10_s05_r2,Target,4,10,0.5,770000.0,454233.875,451407.0,2826.875,7119.787,open,"lane profile: valley above, foot below",False,776573.0,one strip (the other side is not free),5086817.4,862176
+U_d10_s05_r2,Target,5,10,0.5,550000.0,296805.25,293978.375,2826.875,7119.787,open,"lane profile: valley above, foot below",False,582412.0,one strip (the other side is not free),5082591.7,661568
+U_d10_s05_r2,Target,6,10,0.5,330000.0,461544.5,458451.25,3093.25,8334.6,edge,"lane profile: box edge above, valley below",True,425197.0,one strip (the other side is not free),5271755.3,505698
+U_d10_s05_r2,Target,7,10,0.5,220000.0,354985.0,351891.75,3093.25,8334.6,edge,"lane profile: box edge above, valley below",True,311609.0,one strip (the other side is not free),5085771.8,391441
+U_d10_s05_r2,Target,8,10,0.5,110000.0,185144.0,182050.75,3093.25,8334.6,edge,"lane profile: box edge above, valley below",True,171762.0,one strip (the other side is not free),4770834.6,231568
+U_d10_s05_r2,Loading,1,10,0.5,11000000.0,10914483.25,10908040.375,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10645932.0,both strips,10964818.0,10903234
+U_d10_s05_r2,Loading,2,10,0.5,11000000.0,10919408.0,10912965.125,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10651536.0,both strips,10950095.1,10906472
+U_d10_s05_r2,Loading,3,10,0.5,11000000.0,10923153.375,10916710.5,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10660361.0,both strips,10958531.0,10905993
+U_d10_s05_r2,Loading,4,10,0.5,11000000.0,10937590.375,10931147.5,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10645410.0,both strips,10984023.0,10894508
+U_d10_s05_r2,Loading,5,10,0.5,11000000.0,10924740.25,10918297.375,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10644542.0,both strips,10954215.9,10905883
+U_d10_s05_r2,Loading,6,10,0.5,11000000.0,10927125.5,10920682.625,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10649849.0,both strips,10946940.1,10893540
+U_d10_s05_r2,Loading,7,10,0.5,11000000.0,10938945.25,10932502.375,6442.875,13213.65,open,"lane profile: foot above, valley below",False,10659898.0,both strips,10946748.5,10917343
+U_d10_s05_r2,Loading,8,10,0.5,11000000.0,10906207.0,10899764.125,6442.875,13213.65,open,"lane profile: valley above, valley below",False,10656222.0,both strips,10946209.0,10905270
+U_d10_s10_r2,Target,1,10,1.0,2200000.0,1405359.875,1402653.687,2706.188,6854.25,open,"lane profile: valley above, foot below",False,2196541.0,one strip (the other side is not free),11181355.9,2356594
+U_d10_s10_r2,Target,2,10,1.0,1650000.0,920544.0,917837.812,2706.188,6854.25,open,"lane profile: valley above, valley below",False,1664607.0,one strip (the other side is not free),10463112.8,1790947
+U_d10_s10_r2,Target,3,10,1.0,1100000.0,1333045.0,1330148.0,2897.0,7219.188,edge,"lane profile: box edge above, foot below",True,1216621.0,one strip (the other side is not free),10809599.8,1362055
+U_d10_s10_r2,Target,4,10,1.0,770000.0,1034721.0,1031824.0,2897.0,7219.188,edge,"lane profile: box edge above, valley below",True,946306.0,one strip (the other side is not free),10586816.2,1067157
+U_d10_s10_r2,Target,5,10,1.0,550000.0,814898.75,812001.75,2897.0,7219.188,edge,"lane profile: box edge above, foot below",True,747264.0,one strip (the other side is not free),10373568.9,850130
+U_d10_s10_r2,Target,6,10,1.0,330000.0,544695.5,541798.5,2897.0,7219.188,edge,"lane profile: box edge above, valley below",True,518775.0,one strip (the other side is not free),9929031.0,586222
+U_d10_s10_r2,Target,7,10,1.0,220000.0,487973.75,485076.75,2897.0,7219.188,edge,"lane profile: box edge above, foot below",False,459712.0,one strip (the other side is not free),10038191.7,520153
+U_d10_s10_r2,Target,8,10,1.0,110000.0,295920.0,293023.0,2897.0,7219.188,edge,"lane profile: box edge above, foot below",False,270003.0,one strip (the other side is not free),9622154.1,326892
+U_d10_s10_r2,Loading,1,10,1.0,11000000.0,10907197.0,10900866.5,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10654986.0,both strips,10958343.5,10900445
+U_d10_s10_r2,Loading,2,10,1.0,11000000.0,10929852.0,10923521.5,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10651194.0,both strips,10964845.0,10908727
+U_d10_s10_r2,Loading,3,10,1.0,11000000.0,10924993.5,10918663.0,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10661814.0,both strips,10979054.0,10923904
+U_d10_s10_r2,Loading,4,10,1.0,11000000.0,10928732.25,10922401.75,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10663446.0,both strips,10971172.0,10919584
+U_d10_s10_r2,Loading,5,10,1.0,11000000.0,10906049.5,10899719.0,6330.5,13803.0,open,"lane profile: foot above, valley below",False,10654902.0,both strips,10955165.0,10894965
+U_d10_s10_r2,Loading,6,10,1.0,11000000.0,10942697.875,10936367.375,6330.5,13803.0,open,"lane profile: valley above, foot below",False,10629684.0,both strips,10974255.4,10899935
+U_d10_s10_r2,Loading,7,10,1.0,11000000.0,10907297.875,10900967.375,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10635782.0,both strips,10937529.4,10873513
+U_d10_s10_r2,Loading,8,10,1.0,11000000.0,10915678.5,10909348.0,6330.5,13803.0,open,"lane profile: valley above, valley below",False,10658296.0,both strips,10947861.0,10909992
+U_d12_s05_r2,Target,1,12,0.5,2200000.0,1935370.75,1932638.125,2732.625,7476.125,open,"lane profile: valley above, foot below",False,2045032.0,one strip (the other side is not free),3175839.0,2193101
+U_d12_s05_r2,Target,2,12,0.5,1650000.0,1429430.0,1426697.375,2732.625,7476.125,open,"lane profile: valley above, foot below",False,1491096.0,one strip (the other side is not free),3239496.8,1651514
+U_d12_s05_r2,Target,3,12,0.5,1100000.0,929986.25,927253.625,2732.625,7476.125,open,"lane profile: valley above, valley below",False,969110.0,one strip (the other side is not free),3490443.0,1118576
+U_d12_s05_r2,Target,4,12,0.5,770000.0,624263.375,621530.75,2732.625,7476.125,open,"lane profile: valley above, foot below",False,670887.0,one strip (the other side is not free),3383965.2,794676
+U_d12_s05_r2,Target,5,12,0.5,550000.0,433151.0,430418.375,2732.625,7476.125,open,"lane profile: valley above, valley below",False,500326.0,one strip (the other side is not free),2897869.2,583432
+U_d12_s05_r2,Target,6,12,0.5,330000.0,253235.75,250503.125,2732.625,7476.125,open,"lane profile: valley above, valley below",False,310620.0,one strip (the other side is not free),1897479.1,370557
+U_d12_s05_r2,Target,7,12,0.5,220000.0,161700.0,158967.375,2732.625,7476.125,open,"lane profile: valley above, foot below",False,210259.0,one strip (the other side is not free),1974957.1,264281
+U_d12_s05_r2,Target,8,12,0.5,110000.0,71838.0,69105.375,2732.625,7476.125,open,"lane profile: valley above, foot below",False,99028.0,one strip (the other side is not free),1803092.6,154890
+U_d12_s05_r2,Loading,1,12,0.5,11000000.0,10894992.0,10888915.688,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10632832.0,both strips,10937766.4,10877865
+U_d12_s05_r2,Loading,2,12,0.5,11000000.0,10899377.375,10893301.063,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10644761.0,both strips,10961032.0,10888323
+U_d12_s05_r2,Loading,3,12,0.5,11000000.0,10919782.5,10913706.188,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10663353.0,both strips,10961426.1,10916086
+U_d12_s05_r2,Loading,4,12,0.5,11000000.0,10923050.25,10916973.938,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10648585.0,both strips,10980819.5,10911914
+U_d12_s05_r2,Loading,5,12,0.5,11000000.0,10943541.25,10937464.938,6076.312,12859.644,open,"lane profile: foot above, valley below",False,10661787.0,both strips,10981770.0,10918854
+U_d12_s05_r2,Loading,6,12,0.5,11000000.0,10926635.75,10920559.438,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10658996.0,both strips,10981105.0,10922903
+U_d12_s05_r2,Loading,7,12,0.5,11000000.0,10927214.0,10921137.688,6076.312,12859.644,open,"lane profile: foot above, foot below",False,10640868.0,both strips,10987744.0,10900345
+U_d12_s05_r2,Loading,8,12,0.5,11000000.0,10928343.0,10922266.688,6076.312,12859.644,open,"lane profile: valley above, valley below",False,10659162.0,both strips,10970843.5,10910888
+U_d12_s10_r2,Target,1,12,1.0,2200000.0,1868339.75,1865451.25,2888.5,7061.5,open,"lane profile: valley above, foot below",False,2002090.0,one strip (the other side is not free),5614506.2,2184614
+U_d12_s10_r2,Target,2,12,1.0,1650000.0,1359423.0,1356534.5,2888.5,7061.5,open,"lane profile: valley above, foot below",False,1443084.0,one strip (the other side is not free),6607766.3,1655837
+U_d12_s10_r2,Target,3,12,1.0,1100000.0,890092.75,887204.25,2888.5,7061.5,open,"lane profile: valley above, foot below",False,1007758.0,one strip (the other side is not free),4985830.0,1122555
+U_d12_s10_r2,Target,4,12,1.0,770000.0,587791.5,584903.0,2888.5,7061.5,open,"lane profile: valley above, foot below",False,705672.0,one strip (the other side is not free),5970708.7,809891
+U_d12_s10_r2,Target,5,12,1.0,550000.0,414589.5,411701.0,2888.5,7061.5,open,"lane profile: valley above, foot below",False,517403.0,one strip (the other side is not free),4201001.7,591095
+U_d12_s10_r2,Target,6,12,1.0,330000.0,236849.5,233961.0,2888.5,7061.5,open,"lane profile: valley above, foot below",False,306558.0,one strip (the other side is not free),6108709.8,387304
+U_d12_s10_r2,Target,7,12,1.0,220000.0,147576.0,144687.5,2888.5,7061.5,open,"lane profile: valley above, foot below",False,207208.0,one strip (the other side is not free),5971261.8,279322
+U_d12_s10_r2,Target,8,12,1.0,110000.0,64837.5,61949.0,2888.5,7061.5,open,"lane profile: valley above, valley below",False,121847.0,one strip (the other side is not free),4363779.2,161265
+U_d12_s10_r2,Loading,1,12,1.0,11000000.0,10919352.0,10913050.75,6301.25,12799.125,open,"lane profile: foot above, valley below",False,10646558.0,both strips,10961838.2,10902925
+U_d12_s10_r2,Loading,2,12,1.0,11000000.0,10895147.75,10888846.5,6301.25,12799.125,open,"lane profile: valley above, valley below",False,10650717.0,both strips,10983611.0,10912270
+U_d12_s10_r2,Loading,3,12,1.0,11000000.0,10922986.0,10916684.75,6301.25,12799.125,open,"lane profile: valley above, foot below",False,10642330.0,both strips,10952593.4,10909636
+U_d12_s10_r2,Loading,4,12,1.0,11000000.0,10932882.5,10926581.25,6301.25,12799.125,open,"lane profile: valley above, foot below",False,10665396.0,both strips,10980367.0,10925101
+U_d12_s10_r2,Loading,5,12,1.0,11000000.0,10901571.0,10895269.75,6301.25,12799.125,open,"lane profile: valley above, valley below",False,10631031.0,both strips,10963375.0,10887560
+U_d12_s10_r2,Loading,6,12,1.0,11000000.0,10920766.0,10914464.75,6301.25,12799.125,open,"lane profile: valley above, valley below",False,10641560.0,both strips,10950827.0,10902558
+U_d12_s10_r2,Loading,7,12,1.0,11000000.0,10922450.625,10916149.375,6301.25,12799.125,open,"lane profile: valley above, valley below",False,10661192.0,both strips,10982652.5,10920347
+U_d12_s10_r2,Loading,8,12,1.0,11000000.0,10914446.375,10908145.125,6301.25,12799.125,open,"lane profile: valley above, valley below",False,10636561.0,both strips,10950532.7,10882823
+U_d15_s05_r2,Target,1,15,0.5,2200000.0,2144388.625,2141598.937,2789.688,6934.719,open,"lane profile: valley above, foot below",False,1995668.0,one strip (the other side is not free),1297515.0,2186336
+U_d15_s05_r2,Target,2,15,0.5,1650000.0,1608017.375,1605227.687,2789.688,6934.719,open,"lane profile: valley above, foot below",False,1497117.0,one strip (the other side is not free),840441.1,1648971
+U_d15_s05_r2,Target,3,15,0.5,1100000.0,1059789.875,1057000.187,2789.688,6934.719,open,"lane profile: valley above, foot below",False,976739.0,one strip (the other side is not free),345221.6,1105006
+U_d15_s05_r2,Target,4,15,0.5,770000.0,752280.0,749490.312,2789.688,6934.719,open,"lane profile: valley above, foot below",False,715115.0,one strip (the other side is not free),281527.0,801878
+U_d15_s05_r2,Target,5,15,0.5,550000.0,529951.0,527161.312,2789.688,6934.719,open,"lane profile: valley above, foot below",False,470260.0,one strip (the other side is not free),0.0,580277
+U_d15_s05_r2,Target,6,15,0.5,330000.0,314611.625,311821.937,2789.688,6934.719,open,"lane profile: valley above, foot below",False,309141.0,one strip (the other side is not free),0.0,366451
+U_d15_s05_r2,Target,7,15,0.5,220000.0,208593.0,205803.312,2789.688,6934.719,open,"lane profile: valley above, valley below",False,194902.0,one strip (the other side is not free),0.0,264918
+U_d15_s05_r2,Target,8,15,0.5,110000.0,104174.0,101384.312,2789.688,6934.719,open,"lane profile: valley above, foot below",False,97787.0,one strip (the other side is not free),0.0,152137
+U_d15_s05_r2,Loading,1,15,0.5,11000000.0,10916935.625,10910920.5,6015.125,13534.3,open,"lane profile: valley above, valley below",False,10666523.0,both strips,10986094.0,10912841
+U_d15_s05_r2,Loading,2,15,0.5,11000000.0,10922807.0,10916791.875,6015.125,13534.3,open,"lane profile: valley above, foot below",False,10646104.0,both strips,10972020.5,10904423
+U_d15_s05_r2,Loading,3,15,0.5,11000000.0,10920746.75,10914731.625,6015.125,13534.3,open,"lane profile: valley above, valley below",False,10657458.0,both strips,10970917.8,10908608
+U_d15_s05_r2,Loading,4,15,0.5,11000000.0,10926599.5,10920584.375,6015.125,13534.3,open,"lane profile: valley above, valley below",False,10657994.0,both strips,10970143.0,10906293
+U_d15_s05_r2,Loading,5,15,0.5,11000000.0,10907736.25,10901721.125,6015.125,13534.3,open,"lane profile: valley above, valley below",False,10660805.0,both strips,10968975.0,10906838
+U_d15_s05_r2,Loading,6,15,0.5,11000000.0,10928787.75,10922772.625,6015.125,13534.3,open,"lane profile: valley above, foot below",False,10659067.0,both strips,10973213.0,10909016
+U_d15_s05_r2,Loading,7,15,0.5,11000000.0,10919122.75,10913107.625,6015.125,13534.3,open,"lane profile: valley above, valley below",False,10656850.0,both strips,10955009.8,10903226
+U_d15_s05_r2,Loading,8,15,0.5,11000000.0,10900299.625,10894284.5,6015.125,13534.3,open,"lane profile: valley above, foot below",False,10618767.0,both strips,10952266.5,10894377
+U_d15_s10_r2,Target,1,15,1.0,2200000.0,2132050.375,2129078.937,2971.438,7537.575,open,"lane profile: valley above, foot below",False,2036735.0,one strip (the other side is not free),920659.0,2188422
+U_d15_s10_r2,Target,2,15,1.0,1650000.0,1592771.0,1589799.562,2971.438,7537.575,open,"lane profile: valley above, foot below",False,1456647.0,one strip (the other side is not free),170416.4,1644344
+U_d15_s10_r2,Target,3,15,1.0,1100000.0,1049438.0,1046466.562,2971.438,7537.575,open,"lane profile: valley above, valley below",False,996119.0,one strip (the other side is not free),35408.0,1117016
+U_d15_s10_r2,Target,4,15,1.0,770000.0,738419.75,735448.312,2971.438,7537.575,open,"lane profile: valley above, foot below",False,712460.0,one strip (the other side is not free),13034.8,797242
+U_d15_s10_r2,Target,5,15,1.0,550000.0,527196.0,524224.562,2971.438,7537.575,open,"lane profile: valley above, valley below",False,511214.0,one strip (the other side is not free),0.0,581737
+U_d15_s10_r2,Target,6,15,1.0,330000.0,315421.5,312450.062,2971.438,7537.575,open,"lane profile: valley above, valley below",False,292304.0,one strip (the other side is not free),0.0,369009
+U_d15_s10_r2,Target,7,15,1.0,220000.0,204734.875,201763.437,2971.438,7537.575,open,"lane profile: valley above, valley below",False,196269.0,one strip (the other side is not free),0.0,257929
+U_d15_s10_r2,Target,8,15,1.0,110000.0,103464.75,100493.312,2971.438,7537.575,open,"lane profile: valley above, valley below",False,96085.0,one strip (the other side is not free),0.0,152220
+U_d15_s10_r2,Loading,1,15,1.0,11000000.0,10916452.0,10910035.125,6416.875,13424.906,open,"lane profile: valley above, valley below",False,10638950.0,both strips,10948020.4,10884356
+U_d15_s10_r2,Loading,2,15,1.0,11000000.0,10914492.25,10908075.375,6416.875,13424.906,open,"lane profile: valley above, foot below",False,10646815.0,both strips,10969551.0,10895859
+U_d15_s10_r2,Loading,3,15,1.0,11000000.0,10916053.5,10909636.625,6416.875,13424.906,open,"lane profile: valley above, valley below",False,10657264.0,both strips,10977719.0,10921621
+U_d15_s10_r2,Loading,4,15,1.0,11000000.0,10913359.5,10906942.625,6416.875,13424.906,open,"lane profile: valley above, foot below",False,10621009.0,both strips,10940372.0,10909137
+U_d15_s10_r2,Loading,5,15,1.0,11000000.0,10919862.5,10913445.625,6416.875,13424.906,open,"lane profile: foot above, valley below",False,10655344.0,both strips,10954003.0,10908214
+U_d15_s10_r2,Loading,6,15,1.0,11000000.0,10920238.0,10913821.125,6416.875,13424.906,open,"lane profile: valley above, valley below",False,10641179.0,both strips,10950054.2,10894929
+U_d15_s10_r2,Loading,7,15,1.0,11000000.0,10923832.125,10917415.25,6416.875,13424.906,open,"lane profile: valley above, valley below",False,10653266.0,both strips,10989427.0,10913151
+U_d15_s10_r2,Loading,8,15,1.0,11000000.0,10920485.0,10914068.125,6416.875,13424.906,open,"lane profile: valley above, valley below",False,10644073.0,both strips,10953408.0,10904817
+U_d10_s05_r3,Target,1,10,0.5,2200000.0,1567570.5,1564686.75,2883.75,7152.487,open,"lane profile: valley above, foot below",False,2093784.0,one strip (the other side is not free),6987778.2,2295285
+U_d10_s05_r3,Target,2,10,0.5,1650000.0,1121787.625,1118903.875,2883.75,7152.487,open,"lane profile: valley above, foot below",False,1579497.0,one strip (the other side is not free),6302198.2,1745420
+U_d10_s05_r3,Target,3,10,0.5,1100000.0,688120.875,685237.125,2883.75,7152.487,open,"lane profile: valley above, foot below",False,1081453.0,one strip (the other side is not free),5926379.5,1236749
+U_d10_s05_r3,Target,4,10,0.5,770000.0,453477.875,450594.125,2883.75,7152.487,open,"lane profile: valley above, foot below",False,764456.0,one strip (the other side is not free),5105838.3,856120
+U_d10_s05_r3,Target,5,10,0.5,550000.0,716193.0,713086.5,3106.5,7140.1,edge,"lane profile: box edge above, foot below",True,639305.0,one strip (the other side is not free),5569278.0,736637
+U_d10_s05_r3,Target,6,10,0.5,330000.0,443488.25,440381.75,3106.5,7140.1,edge,"lane profile: box edge above, foot below",True,394380.0,one strip (the other side is not free),5086865.5,478840
+U_d10_s05_r3,Target,7,10,0.5,220000.0,267344.75,264238.25,3106.5,7140.1,edge,"lane profile: box edge above, foot below",True,258319.0,one strip (the other side is not free),4569098.0,316566
+U_d10_s05_r3,Target,8,10,0.5,110000.0,204021.25,200914.75,3106.5,7140.1,edge,"lane profile: box edge above, foot below",True,176037.0,one strip (the other side is not free),4873644.2,243425
+U_d10_s05_r3,Loading,1,10,0.5,11000000.0,10923423.875,10917253.937,6169.938,13332.706,open,"lane profile: valley above, foot below",False,10645583.0,both strips,10955221.2,10912037
+U_d10_s05_r3,Loading,2,10,0.5,11000000.0,10931288.5,10925118.562,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10657845.0,both strips,10954355.0,10910925
+U_d10_s05_r3,Loading,3,10,0.5,11000000.0,10928362.0,10922192.062,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10662134.0,both strips,10953153.8,10909925
+U_d10_s05_r3,Loading,4,10,0.5,11000000.0,10911238.5,10905068.562,6169.938,13332.706,open,"lane profile: foot above, valley below",False,10646201.0,both strips,10958510.3,10911482
+U_d10_s05_r3,Loading,5,10,0.5,11000000.0,10933221.5,10927051.562,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10658676.0,both strips,10968597.1,10922932
+U_d10_s05_r3,Loading,6,10,0.5,11000000.0,10921028.0,10914858.062,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10641036.0,both strips,10975705.1,10908339
+U_d10_s05_r3,Loading,7,10,0.5,11000000.0,10895982.125,10889812.187,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10661564.0,both strips,10933813.0,10907313
+U_d10_s05_r3,Loading,8,10,0.5,11000000.0,10910621.75,10904451.812,6169.938,13332.706,open,"lane profile: valley above, valley below",False,10654020.0,both strips,10951560.2,10911039
+U_d10_s10_r3,Target,1,10,1.0,2200000.0,1406420.375,1403612.187,2808.188,7351.487,open,"lane profile: valley above, foot below",False,2195352.0,one strip (the other side is not free),11370024.8,2363566
+U_d10_s10_r3,Target,2,10,1.0,1650000.0,993880.125,991071.937,2808.188,7351.487,open,"lane profile: valley above, foot below",False,1677511.0,one strip (the other side is not free),10836707.4,1831526
+U_d10_s10_r3,Target,3,10,1.0,1100000.0,611486.5,608678.312,2808.188,7351.487,open,"lane profile: valley above, foot below",False,1145946.0,one strip (the other side is not free),9610083.0,1234073
+U_d10_s10_r3,Target,4,10,1.0,770000.0,900861.75,897849.125,3012.625,7900.887,edge,"lane profile: box edge above, foot below",True,846674.0,one strip (the other side is not free),9693604.3,938343
+U_d10_s10_r3,Target,5,10,1.0,550000.0,834504.0,831491.375,3012.625,7900.887,edge,"lane profile: box edge above, valley below",True,735947.0,one strip (the other side is not free),10409931.5,859856
+U_d10_s10_r3,Target,6,10,1.0,330000.0,523417.25,520404.625,3012.625,7900.887,edge,"lane profile: box edge above, valley below",True,500292.0,one strip (the other side is not free),9799843.1,567354
+U_d10_s10_r3,Target,7,10,1.0,220000.0,486713.25,483700.625,3012.625,7900.887,edge,"lane profile: box edge above, foot below",False,453105.0,one strip (the other side is not free),10067945.7,522154
+U_d10_s10_r3,Target,8,10,1.0,110000.0,214122.0,211109.375,3012.625,7900.887,edge,"lane profile: box edge above, valley below",False,207193.0,one strip (the other side is not free),9047859.4,259777
+U_d10_s10_r3,Loading,1,10,1.0,11000000.0,10918893.25,10912806.75,6086.5,13691.562,open,"lane profile: valley above, foot below",False,10646211.0,both strips,10956647.0,10914751
+U_d10_s10_r3,Loading,2,10,1.0,11000000.0,10918715.25,10912628.75,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10662929.0,both strips,10966404.4,10917391
+U_d10_s10_r3,Loading,3,10,1.0,11000000.0,10906861.5,10900775.0,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10643316.0,both strips,10947245.0,10895574
+U_d10_s10_r3,Loading,4,10,1.0,11000000.0,10933508.0,10927421.5,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10658266.0,both strips,10955120.5,10919536
+U_d10_s10_r3,Loading,5,10,1.0,11000000.0,10921098.0,10915011.5,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10663421.0,both strips,10970973.0,10909718
+U_d10_s10_r3,Loading,6,10,1.0,11000000.0,10935536.75,10929450.25,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10656729.0,both strips,10992085.5,10918919
+U_d10_s10_r3,Loading,7,10,1.0,11000000.0,10926723.0,10920636.5,6086.5,13691.562,open,"lane profile: valley above, valley below",False,10624373.0,both strips,10949760.4,10887126
+U_d10_s10_r3,Loading,8,10,1.0,11000000.0,10921387.0,10915300.5,6086.5,13691.562,open,"lane profile: valley above, foot below",False,10643808.0,both strips,10968450.0,10895688
+U_d12_s05_r3,Target,1,12,0.5,2200000.0,1919063.75,1916305.75,2758.0,6977.488,open,"lane profile: valley above, foot below",False,2003090.0,one strip (the other side is not free),3468644.6,2183727
+U_d12_s05_r3,Target,2,12,0.5,1650000.0,1435876.5,1433118.5,2758.0,6977.488,open,"lane profile: valley above, foot below",False,1444416.0,one strip (the other side is not free),3836634.2,1639110
+U_d12_s05_r3,Target,3,12,0.5,1100000.0,937785.375,935027.375,2758.0,6977.488,open,"lane profile: valley above, foot below",False,992830.0,one strip (the other side is not free),2781286.5,1120336
+U_d12_s05_r3,Target,4,12,0.5,770000.0,620540.375,617782.375,2758.0,6977.488,open,"lane profile: valley above, valley below",False,716980.0,one strip (the other side is not free),1868573.2,803570
+U_d12_s05_r3,Target,5,12,0.5,550000.0,436758.25,434000.25,2758.0,6977.488,open,"lane profile: valley above, valley below",False,487789.0,one strip (the other side is not free),2896439.0,586187
+U_d12_s05_r3,Target,6,12,0.5,330000.0,249413.25,246655.25,2758.0,6977.488,open,"lane profile: valley above, valley below",False,305860.0,one strip (the other side is not free),2163382.3,371400
+U_d12_s05_r3,Target,7,12,0.5,220000.0,163085.5,160327.5,2758.0,6977.488,open,"lane profile: valley above, valley below",False,207318.0,one strip (the other side is not free),2874181.3,265766
+U_d12_s05_r3,Target,8,12,0.5,110000.0,69919.0,67161.0,2758.0,6977.488,open,"lane profile: valley above, valley below",False,110938.0,one strip (the other side is not free),1978074.6,156199
+U_d12_s05_r3,Loading,1,12,0.5,11000000.0,10920393.5,10914356.562,6036.938,13648.581,open,"lane profile: valley above, valley below",False,10640354.0,both strips,10957904.0,10902553
+U_d12_s05_r3,Loading,2,12,0.5,11000000.0,10940037.0,10934000.062,6036.938,13648.581,open,"lane profile: foot above, foot below",False,10651991.0,both strips,10967253.2,10916941
+U_d12_s05_r3,Loading,3,12,0.5,11000000.0,10932506.0,10926469.062,6036.938,13648.581,open,"lane profile: valley above, foot below",False,10651399.0,both strips,10952281.4,10898461
+U_d12_s05_r3,Loading,4,12,0.5,11000000.0,10923132.25,10917095.312,6036.938,13648.581,open,"lane profile: valley above, valley below",False,10653352.0,both strips,10981100.0,10905038
+U_d12_s05_r3,Loading,5,12,0.5,11000000.0,10916022.625,10909985.687,6036.938,13648.581,open,"lane profile: valley above, valley below",False,10644078.0,both strips,10966245.0,10899883
+U_d12_s05_r3,Loading,6,12,0.5,11000000.0,10906906.5,10900869.562,6036.938,13648.581,open,"lane profile: valley above, foot below",False,10648410.0,both strips,10970161.0,10897737
+U_d12_s05_r3,Loading,7,12,0.5,11000000.0,10925201.125,10919164.187,6036.938,13648.581,open,"lane profile: valley above, valley below",False,10653414.0,both strips,10959732.5,10908157
+U_d12_s05_r3,Loading,8,12,0.5,11000000.0,10915981.5,10909944.562,6036.938,13648.581,open,"lane profile: valley above, valley below",False,10619819.0,both strips,10938929.5,10880589
+U_d12_s10_r3,Target,1,12,1.0,2200000.0,1817431.75,1814397.625,3034.125,7091.6,open,"lane profile: valley above, valley below",False,2063000.0,one strip (the other side is not free),4277498.8,2200522
+U_d12_s10_r3,Target,2,12,1.0,1650000.0,1359763.0,1356728.875,3034.125,7091.6,open,"lane profile: valley above, foot below",False,1454208.0,one strip (the other side is not free),6505377.8,1656662
+U_d12_s10_r3,Target,3,12,1.0,1100000.0,879431.25,876397.125,3034.125,7091.6,open,"lane profile: valley above, valley below",False,1014377.0,one strip (the other side is not free),4788070.1,1125717
+U_d12_s10_r3,Target,4,12,1.0,770000.0,599095.25,596061.125,3034.125,7091.6,open,"lane profile: valley above, foot below",False,705341.0,one strip (the other side is not free),5084098.3,801015
+U_d12_s10_r3,Target,5,12,1.0,550000.0,408464.5,405430.375,3034.125,7091.6,open,"lane profile: valley above, foot below",False,515538.0,one strip (the other side is not free),4949778.0,590244
+U_d12_s10_r3,Target,6,12,1.0,330000.0,233018.25,229984.125,3034.125,7091.6,open,"lane profile: valley above, valley below",False,314540.0,one strip (the other side is not free),3790084.4,370530
+U_d12_s10_r3,Target,7,12,1.0,220000.0,145152.0,142117.875,3034.125,7091.6,open,"lane profile: valley above, foot below",False,207133.0,one strip (the other side is not free),3834196.6,263931
+U_d12_s10_r3,Target,8,12,1.0,110000.0,61072.0,58037.875,3034.125,7091.6,open,"lane profile: valley above, valley below",False,106590.0,one strip (the other side is not free),4076309.0,157936
+U_d12_s10_r3,Loading,1,12,1.0,11000000.0,10936470.25,10930596.625,5873.625,13001.625,open,"lane profile: foot above, valley below",False,10654937.0,both strips,10949443.5,10906155
+U_d12_s10_r3,Loading,2,12,1.0,11000000.0,10913067.5,10907193.875,5873.625,13001.625,open,"lane profile: valley above, valley below",False,10650822.0,both strips,10952310.2,10919240
+U_d12_s10_r3,Loading,3,12,1.0,11000000.0,10944551.5,10938677.875,5873.625,13001.625,open,"lane profile: foot above, valley below",False,10662956.0,both strips,10959836.5,10919891
+U_d12_s10_r3,Loading,4,12,1.0,11000000.0,10909054.0,10903180.375,5873.625,13001.625,open,"lane profile: valley above, valley below",False,10653452.0,both strips,10950023.0,10897740
+U_d12_s10_r3,Loading,5,12,1.0,11000000.0,10932543.0,10926669.375,5873.625,13001.625,open,"lane profile: valley above, valley below",False,10652564.0,both strips,10971818.0,10897542
+U_d12_s10_r3,Loading,6,12,1.0,11000000.0,10920755.5,10914881.875,5873.625,13001.625,open,"lane profile: valley above, foot below",False,10650991.0,both strips,10956679.5,10902584
+U_d12_s10_r3,Loading,7,12,1.0,11000000.0,10920268.0,10914394.375,5873.625,13001.625,open,"lane profile: valley above, valley below",False,10643686.0,both strips,10957797.9,10905200
+U_d12_s10_r3,Loading,8,12,1.0,11000000.0,10915848.625,10909975.0,5873.625,13001.625,open,"lane profile: valley above, valley below",False,10629337.0,both strips,10971319.5,10888776
+U_d15_s05_r3,Target,1,15,0.5,2200000.0,2145216.25,2142274.5,2941.75,6833.375,open,"lane profile: valley above, foot below",False,1951013.0,one strip (the other side is not free),1167594.5,2177976
+U_d15_s05_r3,Target,2,15,0.5,1650000.0,1610102.625,1607160.875,2941.75,6833.375,open,"lane profile: valley above, foot below",False,1467383.0,one strip (the other side is not free),851482.0,1648308
+U_d15_s05_r3,Target,3,15,0.5,1100000.0,1067194.0,1064252.25,2941.75,6833.375,open,"lane profile: valley above, foot below",False,932531.0,one strip (the other side is not free),254274.9,1108213
+U_d15_s05_r3,Target,4,15,0.5,770000.0,747665.0,744723.25,2941.75,6833.375,open,"lane profile: valley above, valley below",False,718699.0,one strip (the other side is not free),250044.2,800349
+U_d15_s05_r3,Target,5,15,0.5,550000.0,530446.5,527504.75,2941.75,6833.375,open,"lane profile: valley above, foot below",False,482432.0,one strip (the other side is not free),9757.3,579739
+U_d15_s05_r3,Target,6,15,0.5,330000.0,321289.0,318347.25,2941.75,6833.375,open,"lane profile: valley above, foot below",False,269999.0,one strip (the other side is not free),0.0,365977
+U_d15_s05_r3,Target,7,15,0.5,220000.0,202549.25,199607.5,2941.75,6833.375,open,"lane profile: valley above, valley below",False,196401.0,one strip (the other side is not free),0.0,256876
+U_d15_s05_r3,Target,8,15,0.5,110000.0,107581.0,104639.25,2941.75,6833.375,open,"lane profile: valley above, foot below",False,92634.0,one strip (the other side is not free),0.0,155730
+U_d15_s05_r3,Loading,1,15,0.5,11000000.0,10914135.0,10907957.5,6177.5,12749.212,open,"lane profile: foot above, valley below",False,10641177.0,both strips,10969920.0,10899896
+U_d15_s05_r3,Loading,2,15,0.5,11000000.0,10916698.75,10910521.25,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10626781.0,both strips,10963823.4,10888136
+U_d15_s05_r3,Loading,3,15,0.5,11000000.0,10919056.5,10912879.0,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10645810.0,both strips,10967951.5,10895534
+U_d15_s05_r3,Loading,4,15,0.5,11000000.0,10921552.625,10915375.125,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10644915.0,both strips,10983123.0,10903385
+U_d15_s05_r3,Loading,5,15,0.5,11000000.0,10920139.625,10913962.125,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10661496.0,both strips,10962938.0,10914458
+U_d15_s05_r3,Loading,6,15,0.5,11000000.0,10914927.125,10908749.625,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10621215.0,both strips,10942732.7,10881711
+U_d15_s05_r3,Loading,7,15,0.5,11000000.0,10927676.0,10921498.5,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10656209.0,both strips,10953290.6,10911479
+U_d15_s05_r3,Loading,8,15,0.5,11000000.0,10905880.0,10899702.5,6177.5,12749.212,open,"lane profile: valley above, valley below",False,10627224.0,both strips,10945329.0,10885546
+U_d15_s10_r3,Target,1,15,1.0,2200000.0,2117436.0,2114561.438,2874.562,7078.188,open,"lane profile: valley above, foot below",False,1910864.0,one strip (the other side is not free),420069.6,2165642
+U_d15_s10_r3,Target,2,15,1.0,1650000.0,1594521.625,1591647.063,2874.562,7078.188,open,"lane profile: valley above, foot below",False,1518758.0,one strip (the other side is not free),418819.3,1647435
+U_d15_s10_r3,Target,3,15,1.0,1100000.0,1061903.0,1059028.438,2874.562,7078.188,open,"lane profile: valley above, foot below",False,1024315.0,one strip (the other side is not free),159983.5,1118732
+U_d15_s10_r3,Target,4,15,1.0,770000.0,740126.0,737251.438,2874.562,7078.188,open,"lane profile: valley above, foot below",False,654451.0,one strip (the other side is not free),0.0,787811
+U_d15_s10_r3,Target,5,15,1.0,550000.0,520173.875,517299.313,2874.562,7078.188,open,"lane profile: valley above, foot below",False,486807.0,one strip (the other side is not free),0.0,576313
+U_d15_s10_r3,Target,6,15,1.0,330000.0,315214.0,312339.438,2874.562,7078.188,open,"lane profile: valley above, foot below",False,275329.0,one strip (the other side is not free),0.0,363487
+U_d15_s10_r3,Target,7,15,1.0,220000.0,215052.0,212177.438,2874.562,7078.188,open,"lane profile: valley above, foot below",False,184234.0,one strip (the other side is not free),0.0,261920
+U_d15_s10_r3,Target,8,15,1.0,110000.0,100025.0,97150.438,2874.562,7078.188,open,"lane profile: valley above, valley below",False,103411.0,one strip (the other side is not free),0.0,153835
+U_d15_s10_r3,Loading,1,15,1.0,11000000.0,10937601.5,10931645.25,5956.25,13498.875,open,"lane profile: valley above, valley below",False,10663045.0,both strips,10966564.3,10925739
+U_d15_s10_r3,Loading,2,15,1.0,11000000.0,10923112.0,10917155.75,5956.25,13498.875,open,"lane profile: foot above, valley below",False,10646601.0,both strips,10963769.5,10907541
+U_d15_s10_r3,Loading,3,15,1.0,11000000.0,10920016.0,10914059.75,5956.25,13498.875,open,"lane profile: valley above, valley below",False,10655470.0,both strips,10962020.5,10910604
+U_d15_s10_r3,Loading,4,15,1.0,11000000.0,10932008.0,10926051.75,5956.25,13498.875,open,"lane profile: valley above, valley below",False,10633270.0,both strips,10963996.5,10906163
+U_d15_s10_r3,Loading,5,15,1.0,11000000.0,10908992.75,10903036.5,5956.25,13498.875,open,"lane profile: valley above, valley below",False,10626425.0,both strips,10971141.0,10890041
+U_d15_s10_r3,Loading,6,15,1.0,11000000.0,10953146.5,10947190.25,5956.25,13498.875,open,"lane profile: valley above, foot below",False,10639941.0,both strips,10963752.6,10899272
+U_d15_s10_r3,Loading,7,15,1.0,11000000.0,10926330.625,10920374.375,5956.25,13498.875,open,"lane profile: foot above, valley below",False,10645245.0,both strips,10950780.8,10895878
+U_d15_s10_r3,Loading,8,15,1.0,11000000.0,10926159.5,10920203.25,5956.25,13498.875,open,"lane profile: valley above, valley below",False,10626125.0,both strips,10969279.0,10898655
+U_d10_s05_r4,Target,1,10,0.5,2200000.0,1562614.5,1559739.375,2875.125,6568.5,open,"lane profile: valley above, foot below",False,2113422.0,one strip (the other side is not free),6528635.8,2258235
+U_d10_s05_r4,Target,2,10,0.5,1650000.0,1127739.5,1124864.375,2875.125,6568.5,open,"lane profile: valley above, foot below",False,1601394.0,one strip (the other side is not free),5746661.4,1715791
+U_d10_s05_r4,Target,3,10,0.5,1100000.0,670981.625,668106.5,2875.125,6568.5,open,"lane profile: valley above, valley below",False,1079301.0,one strip (the other side is not free),5752657.4,1210883
+U_d10_s05_r4,Target,4,10,0.5,770000.0,453622.5,450747.375,2875.125,6568.5,open,"lane profile: valley above, foot below",False,781519.0,one strip (the other side is not free),5032126.3,860802
+U_d10_s05_r4,Target,5,10,0.5,550000.0,681570.5,678316.75,3253.75,7853.262,edge,"lane profile: box edge above, foot below",True,620365.0,one strip (the other side is not free),5433850.2,715070
+U_d10_s05_r4,Target,6,10,0.5,330000.0,446460.5,443206.75,3253.75,7853.262,edge,"lane profile: box edge above, valley below",True,410436.0,one strip (the other side is not free),5234285.2,492511
+U_d10_s05_r4,Target,7,10,0.5,220000.0,341773.0,338519.25,3253.75,7853.262,edge,"lane profile: box edge above, foot below",True,310502.0,one strip (the other side is not free),5071337.3,382086
+U_d10_s05_r4,Target,8,10,0.5,110000.0,228729.0,225475.25,3253.75,7853.262,edge,"lane profile: box edge above, valley below",False,214030.0,one strip (the other side is not free),5000059.2,281291
+U_d10_s05_r4,Loading,1,10,0.5,11000000.0,10914935.0,10908587.812,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10659014.0,both strips,10953618.0,10902856
+U_d10_s05_r4,Loading,2,10,0.5,11000000.0,10924448.5,10918101.312,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10646138.0,both strips,10967527.0,10888761
+U_d10_s05_r4,Loading,3,10,0.5,11000000.0,10920659.875,10914312.687,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10653427.0,both strips,10953170.9,10907972
+U_d10_s05_r4,Loading,4,10,0.5,11000000.0,10933596.0,10927248.812,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10631291.0,both strips,10964216.8,10892703
+U_d10_s05_r4,Loading,5,10,0.5,11000000.0,10929644.125,10923296.937,6347.188,12698.944,open,"lane profile: foot above, valley below",False,10644373.0,both strips,10977184.0,10909565
+U_d10_s05_r4,Loading,6,10,0.5,11000000.0,10915861.25,10909514.062,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10640481.0,both strips,10971563.5,10911616
+U_d10_s05_r4,Loading,7,10,0.5,11000000.0,10907200.0,10900852.812,6347.188,12698.944,open,"lane profile: valley above, valley below",False,10643416.0,both strips,10973119.0,10899023
+U_d10_s05_r4,Loading,8,10,0.5,11000000.0,10906244.625,10899897.437,6347.188,12698.944,open,"lane profile: valley above, foot below",False,10635902.0,both strips,10947336.0,10897121
+U_d10_s10_r4,Target,1,10,1.0,2200000.0,1398772.625,1395792.125,2980.5,7105.1,open,"lane profile: valley above, foot below",False,2196034.0,one strip (the other side is not free),11703948.5,2409799
+U_d10_s10_r4,Target,2,10,1.0,1650000.0,923060.5,920080.0,2980.5,7105.1,open,"lane profile: valley above, valley below",False,1673255.0,one strip (the other side is not free),10769844.6,1824452
+U_d10_s10_r4,Target,3,10,1.0,1100000.0,1298163.75,1294732.25,3431.5,8459.825,edge,"lane profile: box edge above, foot below",True,1175564.0,one strip (the other side is not free),10518544.4,1331937
+U_d10_s10_r4,Target,4,10,1.0,770000.0,314875.625,311895.125,2980.5,7105.1,open,"lane profile: valley above, valley below",False,831271.0,one strip (the other side is not free),9366945.9,909077
+U_d10_s10_r4,Target,5,10,1.0,550000.0,733926.25,730494.75,3431.5,8459.825,edge,"lane profile: box edge above, foot below",True,685101.0,one strip (the other side is not free),9914410.9,766080
+U_d10_s10_r4,Target,6,10,1.0,330000.0,449517.0,446085.5,3431.5,8459.825,edge,"lane profile: box edge above, valley below",True,432967.0,one strip (the other side is not free),9243180.1,490225
+U_d10_s10_r4,Target,7,10,1.0,220000.0,386784.0,383352.5,3431.5,8459.825,edge,"lane profile: box edge above, valley below",True,371134.0,one strip (the other side is not free),9630420.2,431079
+U_d10_s10_r4,Target,8,10,1.0,110000.0,422262.0,418830.5,3431.5,8459.825,edge,"lane profile: box edge above, valley below",False,411248.0,one strip (the other side is not free),10181747.3,468670
+U_d10_s10_r4,Loading,1,10,1.0,11000000.0,10913443.0,10907343.25,6099.75,13848.387,open,"lane profile: valley above, foot below",False,10636275.0,both strips,10963015.4,10888127
+U_d10_s10_r4,Loading,2,10,1.0,11000000.0,10916611.5,10910511.75,6099.75,13848.387,open,"lane profile: valley above, valley below",False,10661312.0,both strips,10942490.4,10901950
+U_d10_s10_r4,Loading,3,10,1.0,11000000.0,10928225.375,10922125.625,6099.75,13848.387,open,"lane profile: valley above, valley below",False,10660077.0,both strips,10970341.8,10906886
+U_d10_s10_r4,Loading,4,10,1.0,11000000.0,10931106.5,10925006.75,6099.75,13848.387,open,"lane profile: valley above, foot below",False,10649331.0,both strips,11001228.0,10915884
+U_d10_s10_r4,Loading,5,10,1.0,11000000.0,10921585.875,10915486.125,6099.75,13848.387,open,"lane profile: valley above, valley below",False,10646909.0,both strips,10965220.2,10908173
+U_d10_s10_r4,Loading,6,10,1.0,11000000.0,10918791.25,10912691.5,6099.75,13848.387,open,"lane profile: valley above, valley below",False,10655417.0,both strips,10980994.0,10916554
+U_d10_s10_r4,Loading,7,10,1.0,11000000.0,10943838.0,10937738.25,6099.75,13848.387,open,"lane profile: foot above, foot below",False,10653767.0,both strips,10971920.3,10900136
+U_d10_s10_r4,Loading,8,10,1.0,11000000.0,10923361.5,10917261.75,6099.75,13848.387,open,"lane profile: valley above, valley below",False,10640569.0,both strips,10939207.4,10883756
+U_d12_s05_r4,Target,1,12,0.5,2200000.0,1916396.5,1913420.062,2976.438,7714.875,open,"lane profile: valley above, foot below",False,2018543.0,one strip (the other side is not free),3644180.6,2197959
+U_d12_s05_r4,Target,2,12,0.5,1650000.0,1435287.25,1432310.812,2976.438,7714.875,open,"lane profile: valley above, foot below",False,1485848.0,one strip (the other side is not free),3524440.5,1649634
+U_d12_s05_r4,Target,3,12,0.5,1100000.0,937756.0,934779.562,2976.438,7714.875,open,"lane profile: valley above, foot below",False,977380.0,one strip (the other side is not free),3174263.8,1118504
+U_d12_s05_r4,Target,4,12,0.5,770000.0,621102.75,618126.312,2976.438,7714.875,open,"lane profile: valley above, valley below",False,722631.0,one strip (the other side is not free),1910607.6,793356
+U_d12_s05_r4,Target,5,12,0.5,550000.0,442442.0,439465.562,2976.438,7714.875,open,"lane profile: valley above, foot below",False,487415.0,one strip (the other side is not free),2889519.5,588169
+U_d12_s05_r4,Target,6,12,0.5,330000.0,252510.0,249533.562,2976.438,7714.875,open,"lane profile: valley above, foot below",False,305867.0,one strip (the other side is not free),2096640.0,371955
+U_d12_s05_r4,Target,7,12,0.5,220000.0,152574.625,149598.187,2976.438,7714.875,open,"lane profile: valley above, valley below",False,200624.0,one strip (the other side is not free),2628055.3,260915
+U_d12_s05_r4,Target,8,12,0.5,110000.0,73482.75,70506.312,2976.438,7714.875,open,"lane profile: valley above, foot below",False,95029.0,one strip (the other side is not free),2978053.5,159406
+U_d12_s05_r4,Loading,1,12,0.5,11000000.0,10922358.5,10915879.438,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10667424.0,both strips,10955599.4,10910774
+U_d12_s05_r4,Loading,2,12,0.5,11000000.0,10910233.75,10903754.688,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10666849.0,both strips,10961713.0,10912737
+U_d12_s05_r4,Loading,3,12,0.5,11000000.0,10930158.875,10923679.813,6479.062,13516.3,open,"lane profile: valley above, foot below",False,10636055.0,both strips,10965351.5,10891295
+U_d12_s05_r4,Loading,4,12,0.5,11000000.0,10940305.375,10933826.313,6479.062,13516.3,open,"lane profile: foot above, valley below",False,10639129.0,both strips,10959988.4,10891626
+U_d12_s05_r4,Loading,5,12,0.5,11000000.0,10918744.5,10912265.438,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10653669.0,both strips,10951253.0,10912394
+U_d12_s05_r4,Loading,6,12,0.5,11000000.0,10929059.375,10922580.313,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10658136.0,both strips,10962614.1,10914491
+U_d12_s05_r4,Loading,7,12,0.5,11000000.0,10923422.25,10916943.188,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10652049.0,both strips,10952684.7,10909006
+U_d12_s05_r4,Loading,8,12,0.5,11000000.0,10920651.5,10914172.438,6479.062,13516.3,open,"lane profile: valley above, valley below",False,10649853.0,both strips,10966013.0,10896033
+U_d12_s10_r4,Target,1,12,1.0,2200000.0,1870992.375,1868082.875,2909.5,7357.825,open,"lane profile: valley above, foot below",False,2002612.0,one strip (the other side is not free),5781721.3,2192956
+U_d12_s10_r4,Target,2,12,1.0,1650000.0,1373636.625,1370727.125,2909.5,7357.825,open,"lane profile: valley above, foot below",False,1482196.0,one strip (the other side is not free),5937309.0,1658241
+U_d12_s10_r4,Target,3,12,1.0,1100000.0,879324.125,876414.625,2909.5,7357.825,open,"lane profile: valley above, foot below",False,1000556.0,one strip (the other side is not free),5921233.7,1127695
+U_d12_s10_r4,Target,4,12,1.0,770000.0,597752.625,594843.125,2909.5,7357.825,open,"lane profile: valley above, foot below",False,693793.0,one strip (the other side is not free),5070779.3,802605
+U_d12_s10_r4,Target,5,12,1.0,550000.0,406176.25,403266.75,2909.5,7357.825,open,"lane profile: valley above, foot below",False,493291.0,one strip (the other side is not free),5036969.1,587312
+U_d12_s10_r4,Target,6,12,1.0,330000.0,234095.0,231185.5,2909.5,7357.825,open,"lane profile: valley above, foot below",False,300919.0,one strip (the other side is not free),5674717.3,377852
+U_d12_s10_r4,Target,7,12,1.0,220000.0,145162.875,142253.375,2909.5,7357.825,open,"lane profile: valley above, foot below",False,212484.0,one strip (the other side is not free),3827213.9,265613
+U_d12_s10_r4,Target,8,12,1.0,110000.0,67656.5,64747.0,2909.5,7357.825,open,"lane profile: valley above, valley below",False,109290.0,one strip (the other side is not free),5206979.7,162959
+U_d12_s10_r4,Loading,1,12,1.0,11000000.0,10928024.875,10921783.875,6241.0,13333.5,open,"lane profile: valley above, foot below",False,10624443.0,both strips,10969291.0,10896977
+U_d12_s10_r4,Loading,2,12,1.0,11000000.0,10911667.0,10905426.0,6241.0,13333.5,open,"lane profile: valley above, valley below",False,10633489.0,both strips,10968584.9,10889168
+U_d12_s10_r4,Loading,3,12,1.0,11000000.0,10931228.5,10924987.5,6241.0,13333.5,open,"lane profile: valley above, foot below",False,10656996.0,both strips,10969622.7,10911966
+U_d12_s10_r4,Loading,4,12,1.0,11000000.0,10924732.75,10918491.75,6241.0,13333.5,open,"lane profile: foot above, valley below",False,10660049.0,both strips,10955008.0,10917602
+U_d12_s10_r4,Loading,5,12,1.0,11000000.0,10928097.25,10921856.25,6241.0,13333.5,open,"lane profile: valley above, valley below",False,10658992.0,both strips,10985784.5,10919849
+U_d12_s10_r4,Loading,6,12,1.0,11000000.0,10930026.875,10923785.875,6241.0,13333.5,open,"lane profile: valley above, valley below",False,10656799.0,both strips,10943093.3,10906320
+U_d12_s10_r4,Loading,7,12,1.0,11000000.0,10905253.75,10899012.75,6241.0,13333.5,open,"lane profile: valley above, valley below",False,10631479.0,both strips,10958545.0,10890792
+U_d12_s10_r4,Loading,8,12,1.0,11000000.0,10913745.5,10907504.5,6241.0,13333.5,open,"lane profile: valley above, valley below",False,10656656.0,both strips,10957547.5,10912012
+U_d15_s05_r4,Target,1,15,0.5,2200000.0,2134499.125,2131618.0,2881.125,7839.594,open,"lane profile: valley above, foot below",False,1959846.0,one strip (the other side is not free),1278801.0,2168031
+U_d15_s05_r4,Target,2,15,0.5,1650000.0,1595703.0,1592821.875,2881.125,7839.594,open,"lane profile: valley above, foot below",False,1434731.0,one strip (the other side is not free),542543.0,1632283
+U_d15_s05_r4,Target,3,15,0.5,1100000.0,1062914.0,1060032.875,2881.125,7839.594,open,"lane profile: valley above, foot below",False,939915.0,one strip (the other side is not free),140850.3,1098271
+U_d15_s05_r4,Target,4,15,0.5,770000.0,749873.5,746992.375,2881.125,7839.594,open,"lane profile: valley above, foot below",False,715093.0,one strip (the other side is not free),218138.6,799581
+U_d15_s05_r4,Target,5,15,0.5,550000.0,522590.0,519708.875,2881.125,7839.594,open,"lane profile: valley above, valley below",False,506666.0,one strip (the other side is not free),84452.7,582906
+U_d15_s05_r4,Target,6,15,0.5,330000.0,310658.5,307777.375,2881.125,7839.594,open,"lane profile: valley above, valley below",False,292451.0,one strip (the other side is not free),0.0,365176
+U_d15_s05_r4,Target,7,15,0.5,220000.0,217584.0,214702.875,2881.125,7839.594,open,"lane profile: valley above, foot below",False,193113.0,one strip (the other side is not free),0.0,262301
+U_d15_s05_r4,Target,8,15,0.5,110000.0,103882.5,101001.375,2881.125,7839.594,open,"lane profile: valley above, valley below",False,96420.0,one strip (the other side is not free),0.0,156538
+U_d15_s05_r4,Loading,1,15,0.5,11000000.0,10927387.0,10920657.875,6729.125,13873.15,open,"lane profile: foot above, foot below",False,10648910.0,both strips,10951221.4,10902018
+U_d15_s05_r4,Loading,2,15,0.5,11000000.0,10914239.625,10907510.5,6729.125,13873.15,open,"lane profile: valley above, valley below",False,10656259.0,both strips,10937030.1,10909882
+U_d15_s05_r4,Loading,3,15,0.5,11000000.0,10934227.75,10927498.625,6729.125,13873.15,open,"lane profile: foot above, valley below",False,10643703.0,both strips,10957521.8,10906312
+U_d15_s05_r4,Loading,4,15,0.5,11000000.0,10916159.625,10909430.5,6729.125,13873.15,open,"lane profile: valley above, foot below",False,10640257.0,both strips,10953139.0,10898719
+U_d15_s05_r4,Loading,5,15,0.5,11000000.0,10929214.75,10922485.625,6729.125,13873.15,open,"lane profile: foot above, valley below",False,10659321.0,both strips,10966807.2,10910895
+U_d15_s05_r4,Loading,6,15,0.5,11000000.0,10928682.375,10921953.25,6729.125,13873.15,open,"lane profile: valley above, foot below",False,10662476.0,both strips,10958131.8,10911694
+U_d15_s05_r4,Loading,7,15,0.5,11000000.0,10923916.0,10917186.875,6729.125,13873.15,open,"lane profile: valley above, foot below",False,10674021.0,both strips,10963053.5,10923133
+U_d15_s05_r4,Loading,8,15,0.5,11000000.0,10916554.0,10909824.875,6729.125,13873.15,open,"lane profile: valley above, valley below",False,10655361.0,both strips,10976733.0,10909572
+U_d15_s10_r4,Target,1,15,1.0,2200000.0,2131129.25,2128177.938,2951.312,6955.081,open,"lane profile: valley above, foot below",False,2021845.0,one strip (the other side is not free),791660.0,2188034
+U_d15_s10_r4,Target,2,15,1.0,1650000.0,1586948.125,1583996.813,2951.312,6955.081,open,"lane profile: valley above, foot below",False,1480501.0,one strip (the other side is not free),372805.2,1646178
+U_d15_s10_r4,Target,3,15,1.0,1100000.0,1057389.25,1054437.938,2951.312,6955.081,open,"lane profile: valley above, foot below",False,1018864.0,one strip (the other side is not free),157935.9,1114086
+U_d15_s10_r4,Target,4,15,1.0,770000.0,736988.0,734036.688,2951.312,6955.081,open,"lane profile: valley above, foot below",False,675913.0,one strip (the other side is not free),0.0,793382
+U_d15_s10_r4,Target,5,15,1.0,550000.0,525413.375,522462.063,2951.312,6955.081,open,"lane profile: valley above, valley below",False,498853.0,one strip (the other side is not free),0.0,585607
+U_d15_s10_r4,Target,6,15,1.0,330000.0,308723.75,305772.438,2951.312,6955.081,open,"lane profile: valley above, foot below",False,278279.0,one strip (the other side is not free),0.0,361050
+U_d15_s10_r4,Target,7,15,1.0,220000.0,214837.0,211885.688,2951.312,6955.081,open,"lane profile: valley above, foot below",False,205071.0,one strip (the other side is not free),0.0,260789
+U_d15_s10_r4,Target,8,15,1.0,110000.0,102486.5,99535.188,2951.312,6955.081,open,"lane profile: valley above, valley below",False,104299.0,one strip (the other side is not free),0.0,155702
+U_d15_s10_r4,Loading,1,15,1.0,11000000.0,10927999.25,10921542.062,6457.188,13671.437,open,"lane profile: foot above, valley below",False,10658286.0,both strips,10955553.9,10913106
+U_d15_s10_r4,Loading,2,15,1.0,11000000.0,10937088.0,10930630.812,6457.188,13671.437,open,"lane profile: valley above, valley below",False,10645242.0,both strips,10950195.8,10920874
+U_d15_s10_r4,Loading,3,15,1.0,11000000.0,10917668.0,10911210.812,6457.188,13671.437,open,"lane profile: valley above, foot below",False,10643090.0,both strips,10971883.0,10907875
+U_d15_s10_r4,Loading,4,15,1.0,11000000.0,10917260.5,10910803.312,6457.188,13671.437,open,"lane profile: valley above, valley below",False,10651569.0,both strips,10964078.0,10906815
+U_d15_s10_r4,Loading,5,15,1.0,11000000.0,10923791.75,10917334.562,6457.188,13671.437,open,"lane profile: valley above, valley below",False,10660019.0,both strips,10956116.8,10913950
+U_d15_s10_r4,Loading,6,15,1.0,11000000.0,10933058.5,10926601.312,6457.188,13671.437,open,"lane profile: valley above, valley below",False,10668336.0,both strips,10966713.3,10925652
+U_d15_s10_r4,Loading,7,15,1.0,11000000.0,10910981.125,10904523.937,6457.188,13671.437,open,"lane profile: valley above, foot below",False,10646235.0,both strips,10948708.0,10893247
+U_d15_s10_r4,Loading,8,15,1.0,11000000.0,10935607.75,10929150.562,6457.188,13671.437,open,"lane profile: valley above, foot below",False,10662252.0,both strips,10964619.7,10912615
