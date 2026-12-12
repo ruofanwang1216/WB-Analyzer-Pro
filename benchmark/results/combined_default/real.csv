@@ -1,0 +1,235 @@
+image,row,lane,profile,p_from,joined,strips,s_from,p_level,s_level,area,noise,cuts,R1_method,R1,R2_method,R2
+01,1,1,1892156.0,"lane profile: valley above, valley below",False,1761292.0,both strips,1255.463,1428.0,513,515.7914047832902,False,strips,1761292.0,strips,1761292.0
+01,1,2,2134058.0,"lane profile: valley above, valley below",False,1973140.0,both strips,1298.037,1504.0,513,515.7914047832902,False,strips,1973140.0,strips,1973140.0
+01,1,3,2489750.0,"lane profile: valley above, foot below",False,2122150.0,both strips,1206.444,1642.0,513,515.7914047832902,False,profile,2489750.0,strips,2122150.0
+01,1,4,2536254.0,"lane profile: valley above, foot below",False,2260868.0,both strips,1312.815,1636.0,513,515.7914047832902,False,profile,2536254.0,strips,2260868.0
+01,1,5,2578653.5,"lane profile: foot above, foot below",False,2248968.0,both strips,1205.093,1600.0,513,515.7914047832902,False,profile,2578653.5,strips,2248968.0
+01,1,6,3128714.5,"lane profile: valley above, valley below",False,2780850.0,both strips,1332.87,1766.0,513,515.7914047832902,False,strips,2780850.0,strips,2780850.0
+02,1,1,6535779.0,"lane profile: foot above, foot below",False,6301332.0,cleaner strip (the other touches signal),5884.017,4234.0,290,314.50695413615256,False,profile,6535779.0,strips,6301332.0
+02,1,2,6047698.0,"lane profile: foot above, foot below",False,5372240.0,cleaner strip (the other touches signal),5195.5,5532.0,290,314.50695413615256,False,profile,6047698.0,strips,5372240.0
+02,1,3,6848510.0,"lane profile: foot above, foot below",False,6336344.0,cleaner strip (the other touches signal),5626.19,5418.0,290,314.50695413615256,False,profile,6848510.0,strips,6336344.0
+02,1,4,7597186.0,"lane profile: foot above, foot below",False,7361900.0,cleaner strip (the other touches signal),7315.379,5708.0,290,314.50695413615256,False,profile,7597186.0,strips,7361900.0
+02,1,5,7016526.0,"lane profile: foot above, foot below",False,6580582.0,cleaner strip (the other touches signal),6168.724,5504.0,290,314.50695413615256,False,profile,7016526.0,strips,6580582.0
+02,1,6,9802926.0,"lane profile: foot above, foot below",False,8801980.0,cleaner strip (the other touches signal),7175.431,7382.0,290,314.50695413615256,False,profile,9802926.0,strips,8801980.0
+02,1,7,8183545.0,"lane profile: foot above, foot below",False,7488065.0,cleaner strip (the other touches signal),5108.828,5262.0,290,314.50695413615256,False,profile,8183545.0,strips,7488065.0
+02,1,8,5710730.0,"lane profile: foot above, foot below",False,5305024.0,cleaner strip (the other touches signal),3835.5,3530.0,290,314.50695413615256,False,profile,5710730.0,strips,5305024.0
+02,2,1,5378260.0,"lane profile: foot above, foot below",False,4882410.0,cleaner strip (the other touches signal),4367.448,3138.0,261,314.50695413615256,False,profile,5378260.0,strips,4882410.0
+02,2,2,4319103.5,"lane profile: foot above, foot below",False,4055018.0,cleaner strip (the other touches signal),5474.19,2994.0,261,314.50695413615256,False,profile,4319103.5,strips,4055018.0
+02,2,3,5659071.0,"lane profile: foot above, foot below",False,5228220.0,cleaner strip (the other touches signal),6356.31,4376.0,261,314.50695413615256,False,profile,5659071.0,strips,5228220.0
+02,2,4,7656001.0,"lane profile: foot above, foot below",False,7299814.0,cleaner strip (the other touches signal),9608.793,6294.0,261,314.50695413615256,False,profile,7656001.0,strips,7299814.0
+02,2,5,6427885.5,"lane profile: foot above, foot below",False,5739398.0,cleaner strip (the other touches signal),6553.741,4822.0,261,314.50695413615256,False,profile,6427885.5,strips,5739398.0
+02,2,6,7342689.5,"lane profile: foot above, foot below",False,6856797.0,cleaner strip (the other touches signal),8395.845,5468.0,261,314.50695413615256,False,profile,7342689.5,strips,6856797.0
+02,2,7,6922558.5,"lane profile: foot above, foot below",False,6407028.0,cleaner strip (the other touches signal),5620.121,4218.0,261,314.50695413615256,False,profile,6922558.5,strips,6407028.0
+02,2,8,4811360.0,"lane profile: foot above, foot below",False,4703696.0,cleaner strip (the other touches signal),5525.931,2856.0,261,314.50695413615256,False,profile,4811360.0,strips,4703696.0
+03,1,1,1358858.0,"lane profile: valley above, foot below",False,1365568.0,both strips,46.893,0.0,728,0.0,False,profile,1358858.0,strips,1365568.0
+03,1,2,1411030.0,"lane profile: valley above, valley below",False,1474664.0,both strips,95.179,0.0,728,0.0,False,strips,1474664.0,strips,1474664.0
+03,1,3,3438519.0,"lane profile: valley above, foot below",False,3295416.0,both strips,130.473,148.0,728,0.0,False,profile,3438519.0,strips,3295416.0
+03,2,1,14646341.5,"lane profile: foot above, valley below",False,14660275.0,both strips,212.976,146.0,1550,0.0,False,profile,14646341.5,strips,14660275.0
+03,2,2,5439752.0,"lane profile: valley above, valley below",False,5773412.0,both strips,216.403,0.0,1550,0.0,False,strips,5773412.0,strips,5773412.0
+03,2,3,4986126.5,"lane profile: valley above, valley below",False,5104108.0,both strips,101.927,0.0,1550,0.0,False,strips,5104108.0,strips,5104108.0
+04,1,1,1071162.0,"lane profile: valley above, valley below",False,975816.0,both strips,1967.534,2158.0,348,532.565109003885,False,strips,975816.0,strips,975816.0
+04,1,2,1375616.0,"lane profile: foot above, valley below",False,1295344.0,both strips,2061.0,2226.0,348,532.565109003885,False,profile,1375616.0,strips,1295344.0
+04,1,3,1549068.0,"lane profile: foot above, valley below",False,1436120.0,both strips,1969.379,2186.0,348,532.565109003885,False,profile,1549068.0,strips,1436120.0
+04,1,4,1897296.5,"lane profile: foot above, valley below",False,1715576.0,both strips,2168.569,2506.0,348,532.565109003885,False,profile,1897296.5,strips,1715576.0
+04,1,5,2197056.5,"lane profile: valley above, foot below",False,1962376.0,both strips,2418.776,2870.0,348,532.565109003885,False,profile,2197056.5,strips,1962376.0
+04,1,6,2617956.0,"lane profile: foot above, foot below",False,2324480.0,both strips,2365.586,2930.0,348,532.565109003885,False,profile,2617956.0,strips,2324480.0
+04,2,1,2728348.0,"lane profile: valley above, valley below",False,2518328.0,both strips,2388.571,2774.0,364,532.565109003885,False,strips,2518328.0,strips,2518328.0
+04,2,2,2895060.0,"lane profile: valley above, foot below",False,2713056.0,both strips,2677.143,3032.0,364,532.565109003885,False,profile,2895060.0,strips,2713056.0
+04,2,3,2527049.0,"lane profile: valley above, valley below",False,2370428.0,both strips,2581.893,2866.0,364,532.565109003885,False,strips,2370428.0,strips,2370428.0
+04,2,4,2710805.0,"lane profile: valley above, valley below",False,2516880.0,both strips,2689.607,3056.0,364,532.565109003885,False,strips,2516880.0,strips,2516880.0
+04,2,5,2700826.0,"lane profile: valley above, valley below",False,2573520.0,both strips,2569.964,2794.0,364,532.565109003885,False,strips,2573520.0,strips,2573520.0
+04,2,6,2133387.0,"lane profile: valley above, valley below",False,1973956.0,both strips,2196.821,2504.0,364,532.565109003885,False,strips,1973956.0,strips,1973956.0
+05,1,1,5998925.0,"lane profile: foot above, foot below",False,5405130.0,both strips,13989.207,13166.0,232,1220.286982048272,False,profile,5998925.0,strips,5405130.0
+05,1,2,7318456.0,"lane profile: foot above, foot below",False,5829829.0,both strips,11406.931,14570.0,261,1220.286982048272,False,profile,7318456.0,strips,5829829.0
+05,1,3,3745945.0,"lane profile: valley above, foot below",False,2963182.0,both strips,9385.224,11178.0,261,1220.286982048272,False,profile,3745945.0,strips,2963182.0
+05,1,4,2627036.5,"lane profile: foot above, foot below",False,2179812.0,both strips,8448.5,9256.0,261,1220.286982048272,False,profile,2627036.5,strips,2179812.0
+05,1,5,2257379.5,"lane profile: valley above, foot below",False,1820362.0,both strips,7812.293,8770.0,261,1220.286982048272,False,profile,2257379.5,strips,1820362.0
+05,1,6,2345443.0,"lane profile: valley above, foot below",False,1853768.0,both strips,8016.983,9144.0,261,1220.286982048272,False,profile,2345443.0,strips,1853768.0
+05,1,7,1679887.5,"lane profile: valley above, foot below",False,1422740.0,both strips,7704.431,8268.0,261,1220.286982048272,False,profile,1679887.5,strips,1422740.0
+05,2,1,6405412.0,"lane profile: foot above, foot below",False,5879840.0,cleaner strip (the other touches signal),12141.379,11848.0,261,1220.286982048272,False,profile,6405412.0,strips,5879840.0
+05,2,2,5543889.0,"lane profile: valley above, foot below",False,5660547.0,cleaner strip (the other touches signal),13437.862,10796.0,261,1220.286982048272,False,profile,5543889.0,strips,5660547.0
+05,2,3,3413267.0,"lane profile: valley above, foot below",False,3348376.0,cleaner strip (the other touches signal),10574.931,9388.0,261,1220.286982048272,False,profile,3413267.0,strips,3348376.0
+05,2,4,1816028.0,"lane profile: valley above, foot below",False,1591596.0,both strips,9527.69,9312.0,261,1220.286982048272,False,profile,1816028.0,strips,1591596.0
+05,2,5,1921800.0,"lane profile: valley above, foot below",False,1911056.0,cleaner strip (the other touches signal),8843.586,8028.0,261,1220.286982048272,False,profile,1921800.0,strips,1911056.0
+05,2,6,1756860.0,"lane profile: valley above, foot below",False,1772478.0,cleaner strip (the other touches signal),8817.897,7790.0,261,1220.286982048272,False,profile,1756860.0,strips,1772478.0
+05,2,7,1131946.0,"lane profile: valley above, valley below",False,1255330.0,both strips,8656.155,8362.0,261,1220.286982048272,False,strips,1255330.0,strips,1255330.0
+06,1,1,2099326.0,"lane profile: valley above, foot below",False,1988232.0,both strips,8026.35,8216.0,330,1211.9001299379745,False,profile,2099326.0,strips,1988232.0
+06,1,2,918700.5,"lane profile: valley above, valley below",False,876972.0,both strips,7725.017,7798.0,330,1211.9001299379745,False,strips,876972.0,strips,876972.0
+06,1,3,925879.5,"lane profile: valley above, valley below",False,854496.0,both strips,7661.517,7810.0,330,1211.9001299379745,False,strips,854496.0,strips,854496.0
+06,2,1,1607660.0,"lane profile: valley above, valley below",False,1592228.0,both strips,7869.833,7898.0,330,1211.9001299379745,False,strips,1592228.0,strips,1592228.0
+06,2,2,607992.0,"lane profile: valley above, valley below",False,622680.0,both strips,7715.55,7654.0,330,1211.9001299379745,False,strips,622680.0,strips,622680.0
+06,2,3,766335.5,"lane profile: valley above, valley below",False,768824.0,both strips,7589.283,7568.0,330,1211.9001299379745,False,strips,768824.0,strips,768824.0
+06,3,1,2809711.0,"lane profile: valley above, foot below",False,2681420.0,both strips,8602.448,8892.0,319,1211.9001299379745,False,profile,2809711.0,strips,2681420.0
+06,3,2,1905296.0,"lane profile: foot above, valley below",False,1815552.0,both strips,8414.621,8644.0,319,1211.9001299379745,False,profile,1905296.0,strips,1815552.0
+06,3,3,2265834.0,"lane profile: valley above, foot below",False,2215920.0,both strips,8196.172,8344.0,319,1211.9001299379745,False,profile,2265834.0,strips,2215920.0
+06,4,1,3140336.0,"lane profile: valley above, foot below",False,2994518.0,both strips,8286.724,8598.0,319,1211.9001299379745,False,profile,3140336.0,strips,2994518.0
+06,4,2,1482713.0,"lane profile: valley above, valley below",False,1417682.0,both strips,7849.224,7978.0,319,1211.9001299379745,False,strips,1417682.0,strips,1417682.0
+06,4,3,1717449.0,"lane profile: foot above, valley below",False,1622480.0,both strips,8067.259,8252.0,319,1211.9001299379745,False,profile,1717449.0,strips,1622480.0
+07,1,1,3346021.0,"lane profile: valley above, foot below",False,3141858.0,both strips,6023.121,6434.0,319,993.8419750702421,False,profile,3346021.0,strips,3141858.0
+07,1,2,755080.0,"lane profile: valley above, valley below",False,751862.0,both strips,5467.828,5458.0,319,993.8419750702421,False,strips,751862.0,strips,751862.0
+07,1,3,1212470.0,"lane profile: valley above, valley below",False,1118916.0,both strips,5279.138,5496.0,319,993.8419750702421,False,strips,1118916.0,strips,1118916.0
+07,2,1,7928460.5,"lane profile: foot above, foot below",False,7178122.0,both strips,7188.274,8348.0,403,993.8419750702421,False,profile,7928460.5,strips,7178122.0
+07,2,2,2214210.5,"lane profile: foot above, valley below",False,1968232.0,both strips,6060.597,6488.0,403,993.8419750702421,False,profile,2214210.5,strips,1968232.0
+07,2,3,4626173.5,"lane profile: foot above, foot below",False,4184847.0,both strips,5839.242,6520.0,403,993.8419750702421,False,profile,4626173.5,strips,4184847.0
+07,3,1,4303303.0,"lane profile: valley above, valley below",False,4236670.0,both strips,6643.259,6766.0,319,993.8419750702421,False,strips,4236670.0,strips,4236670.0
+07,3,2,1149296.0,"lane profile: valley above, valley below",False,1131530.0,both strips,5960.328,6010.0,319,993.8419750702421,False,strips,1131530.0,strips,1131530.0
+07,3,3,1130156.0,"lane profile: valley above, valley below",False,1015622.0,both strips,5663.586,5914.0,319,993.8419750702421,False,strips,1015622.0,strips,1015622.0
+07,4,1,10012529.0,"lane profile: foot above, foot below",False,8831035.0,both strips,8215.411,10024.0,392,993.8419750702421,False,profile,10012529.0,strips,8831035.0
+07,4,2,3887222.0,"lane profile: foot above, foot below",False,3262512.0,both strips,6576.804,7526.0,392,993.8419750702421,False,profile,3887222.0,strips,3262512.0
+07,4,3,6440979.0,"lane profile: foot above, foot below",False,5996495.0,both strips,6924.5,7618.0,392,993.8419750702421,False,profile,6440979.0,strips,5996495.0
+08,1,1,6652102.0,"lane profile: foot above, foot below",False,5316152.0,both strips,4262.672,6248.0,406,218.05815486773244,True,profile,6652102.0,strips,5316152.0
+08,1,2,4927972.0,"lane profile: foot above, foot below",False,3742068.0,both strips,4104.621,5832.0,406,218.05815486773244,True,profile,4927972.0,strips,3742068.0
+08,1,3,4954126.0,"lane profile: foot above, foot below",False,3903652.0,both strips,3928.569,5420.0,406,218.05815486773244,True,profile,4954126.0,strips,3903652.0
+08,2,1,441802.0,"lane profile: valley above, valley below",False,414300.0,both strips,700.661,760.0,364,218.05815486773244,False,strips,414300.0,strips,414300.0
+08,2,2,388772.0,"lane profile: foot above, foot below",False,319256.0,both strips,609.571,724.0,364,218.05815486773244,False,profile,388772.0,strips,319256.0
+08,2,3,324355.5,"lane profile: valley above, valley below",False,327296.0,both strips,601.018,596.0,364,218.05815486773244,False,strips,327296.0,strips,327296.0
+09,1,1,41186829.5,"lane profile: valley above, valley below",False,39838557.0,cleaner strip (the other touches signal),1718.87,2050.0,1269,528.3716829487363,False,profile,41186829.5,strips,39838557.0
+09,1,2,38239166.0,"lane profile: foot above, valley below",False,37171050.0,cleaner strip (the other touches signal),1803.5,1934.0,1269,528.3716829487363,False,profile,38239166.0,strips,37171050.0
+09,1,3,37356207.5,"lane profile: valley above, valley below",False,36207190.0,cleaner strip (the other touches signal),1813.537,2148.0,1269,528.3716829487363,False,profile,37356207.5,strips,36207190.0
+09,2,1,2802377.5,"lane profile: valley above, foot below",False,2408520.0,both strips,3644.804,4340.0,364,528.3716829487363,False,profile,2802377.5,strips,2408520.0
+09,2,2,2341775.5,"lane profile: foot above, foot below",False,1869936.0,both strips,3321.339,4114.0,364,528.3716829487363,False,profile,2341775.5,strips,1869936.0
+09,2,3,2139381.0,"lane profile: foot above, foot below",False,1866676.0,both strips,3007.893,3494.0,364,528.3716829487363,False,profile,2139381.0,strips,1866676.0
+10,1,1,986675.5,"lane profile: valley above, valley below",False,1023272.0,both strips,6362.217,6312.0,540,1077.7104961732161,False,strips,1023272.0,strips,1023272.0
+10,1,2,1133390.0,"lane profile: valley above, valley below",False,1173128.0,both strips,6286.583,6220.0,540,1077.7104961732161,False,strips,1173128.0,strips,1173128.0
+10,1,3,1196186.5,"lane profile: valley above, valley below",False,1091200.0,both strips,6204.717,6372.0,540,1077.7104961732161,False,strips,1091200.0,strips,1091200.0
+10,1,4,1267986.0,"lane profile: valley above, valley below",False,1254680.0,both strips,6518.15,6552.0,540,1077.7104961732161,False,strips,1254680.0,strips,1254680.0
+10,1,5,747722.5,"lane profile: valley above, valley below",False,703396.0,both strips,6201.183,6288.0,540,1077.7104961732161,False,strips,703396.0,strips,703396.0
+10,2,1,1635242.0,"lane profile: foot above, valley below",False,1518232.0,both strips,6626.293,6916.0,348,1077.7104961732161,False,profile,1635242.0,strips,1518232.0
+10,2,2,1435181.5,"lane profile: foot above, valley below",False,1238424.0,both strips,6459.776,6814.0,348,1077.7104961732161,False,profile,1435181.5,strips,1238424.0
+10,2,3,1630206.0,"lane profile: foot above, valley below",False,1455552.0,both strips,6743.621,7074.0,348,1077.7104961732161,False,profile,1630206.0,strips,1455552.0
+10,2,4,1691626.0,"lane profile: valley above, valley below",False,1651816.0,both strips,6983.19,7074.0,348,1077.7104961732161,False,strips,1651816.0,strips,1651816.0
+10,2,5,1523000.0,"lane profile: valley above, valley below",False,1418096.0,both strips,6778.0,6998.0,348,1077.7104961732161,False,strips,1418096.0,strips,1418096.0
+12,1,1,931784.0,"lane profile: valley above, valley below",False,867668.0,both strips,9099.25,9268.0,416,1295.7686510409485,False,strips,867668.0,strips,867668.0
+12,1,2,1719744.0,"lane profile: valley above, valley below",False,1627972.0,both strips,9867.125,10120.0,416,1295.7686510409485,False,strips,1627972.0,strips,1627972.0
+12,1,3,995302.0,"lane profile: valley above, valley below",False,881064.0,both strips,9076.422,9260.0,416,1295.7686510409485,False,strips,881064.0,strips,881064.0
+12,1,4,343094.0,"lane profile: valley above, valley below",True,242696.0,both strips,8400.734,8582.0,416,1295.7686510409485,False,profile,343094.0,strips,242696.0
+12,1,5,15527.5,"lane profile: valley above, valley below",False,-11940.0,both strips,8018.828,8090.0,416,1295.7686510409485,False,strips,-11940.0,strips,-11940.0
+12,2,1,388072.0,"lane profile: foot above, foot below",False,290996.0,both strips,8707.586,8956.0,203,1295.7686510409485,False,profile,388072.0,strips,290996.0
+12,2,2,1376307.0,"lane profile: foot above, foot below",False,1228328.0,cleaner strip (the other touches signal),9765.0,9244.0,203,1295.7686510409485,False,profile,1376307.0,strips,1228328.0
+12,2,3,1411137.0,"lane profile: foot above, foot below",False,1116114.0,cleaner strip (the other touches signal),9657.414,9770.0,203,1295.7686510409485,False,profile,1411137.0,strips,1116114.0
+12,2,4,1283577.5,"lane profile: foot above, foot below",False,778538.0,both strips,9353.569,10638.0,203,1295.7686510409485,False,profile,1283577.5,strips,778538.0
+12,2,5,455371.0,"lane profile: foot above, valley below",False,311414.0,both strips,8861.552,9098.0,203,1295.7686510409485,False,profile,455371.0,strips,311414.0
+13,1,1,1118920.0,"lane profile: valley above, valley below",False,1053504.0,both strips,15536.8,15920.0,140,1794.7863516036439,False,strips,1053504.0,strips,1053504.0
+13,1,2,561093.0,"lane profile: valley above, valley below",False,624884.0,both strips,15721.3,15322.0,140,1794.7863516036439,False,strips,624884.0,strips,624884.0
+13,2,1,2099467.5,"lane profile: valley above, valley below",False,2079359.0,both strips,15790.65,15916.0,130,1794.7863516036439,False,strips,2079359.0,strips,2079359.0
+13,2,2,1528180.0,"lane profile: valley above, valley below",False,1563212.0,both strips,15949.2,15736.0,130,1794.7863516036439,False,strips,1563212.0,strips,1563212.0
+13,3,1,1086864.0,"lane profile: valley above, valley below",False,999012.0,both strips,16229.129,16406.0,558,1794.7863516036439,False,strips,999012.0,strips,999012.0
+13,3,2,2262116.0,"lane profile: valley above, foot below",False,2060364.0,both strips,15781.161,16016.0,558,1794.7863516036439,False,profile,2262116.0,strips,2060364.0
+13,3,3,4019515.5,"lane profile: valley above, valley below",False,3943020.0,both strips,16364.242,16470.0,558,1794.7863516036439,False,strips,3943020.0,strips,3943020.0
+13,3,4,8789070.0,"lane profile: valley above, foot below",False,8280291.0,both strips,16974.226,17744.0,558,1794.7863516036439,False,profile,8789070.0,strips,8280291.0
+13,3,5,69881.0,"lane profile: valley above, valley below",True,-61388.0,both strips,15326.935,15574.0,558,1794.7863516036439,False,profile,69881.0,strips,-61388.0
+14,1,1,806658.5,"lane profile: foot above, valley below",False,737568.0,one strip (the other side is not free),10270.192,10680.0,156,1228.6738341585694,False,profile,806658.5,strips,737568.0
+14,1,2,921474.0,"lane profile: foot above, valley below",False,725568.0,one strip (the other side is not free),10768.077,12048.0,156,1228.6738341585694,False,profile,921474.0,strips,725568.0
+14,1,3,769703.0,"lane profile: valley above, valley below",False,803440.0,both strips,10681.0,10482.0,156,1228.6738341585694,False,strips,803440.0,strips,803440.0
+14,1,4,652773.0,"lane profile: foot above, valley below",False,591044.0,both strips,10450.269,10860.0,156,1228.6738341585694,False,profile,652773.0,strips,591044.0
+14,1,5,609363.0,"lane profile: foot above, valley below",False,476852.0,both strips,10712.692,11756.0,156,1228.6738341585694,False,profile,609363.0,strips,476852.0
+14,1,6,583083.5,"lane profile: foot above, valley below",False,473284.0,both strips,11303.423,12138.0,156,1228.6738341585694,False,profile,583083.5,strips,473284.0
+14,1,7,1064142.0,"lane profile: valley above, valley below",False,956224.0,one strip (the other side is not free),10996.538,11792.0,156,1228.6738341585694,False,profile,1064142.0,strips,956224.0
+14,1,8,1046829.0,"lane profile: valley above, valley below",False,1002376.0,one strip (the other side is not free),10742.269,10968.0,156,1228.6738341585694,False,profile,1046829.0,strips,1002376.0
+14,1,9,905411.0,"lane profile: valley above, valley below",False,915708.0,one strip (the other side is not free),10871.731,10824.0,156,1228.6738341585694,False,profile,905411.0,strips,915708.0
+14,1,10,833740.5,"lane profile: valley above, valley below",False,728808.0,one strip (the other side is not free),11283.269,11984.0,156,1228.6738341585694,False,profile,833740.5,strips,728808.0
+14,2,1,265960.0,"lane profile: valley above, valley below",False,245968.0,both strips,10063.267,10070.0,360,1228.6738341585694,False,strips,245968.0,strips,245968.0
+14,2,2,2811023.5,"lane profile: valley above, valley below",False,2607756.0,both strips,11600.483,12004.0,360,1228.6738341585694,False,strips,2607756.0,strips,2607756.0
+14,2,3,1206799.0,"lane profile: valley above, foot below",False,959824.0,both strips,10486.367,10862.0,360,1228.6738341585694,False,profile,1206799.0,strips,959824.0
+14,2,4,1715787.5,"lane profile: valley above, valley below",False,1510020.0,both strips,10082.483,10462.0,360,1228.6738341585694,False,strips,1510020.0,strips,1510020.0
+14,2,5,369140.0,"lane profile: valley above, foot below",False,185376.0,both strips,10187.05,10676.0,360,1228.6738341585694,False,profile,369140.0,strips,185376.0
+14,2,6,1799255.0,"lane profile: foot above, valley below",False,1526708.0,both strips,11183.717,11532.0,360,1228.6738341585694,False,profile,1799255.0,strips,1526708.0
+14,2,7,8920880.5,"lane profile: valley above, foot below",False,8200415.0,both strips,14190.45,15378.0,360,1228.6738341585694,False,profile,8920880.5,strips,8200415.0
+14,2,8,2267128.0,"lane profile: foot above, valley below",False,2050456.0,both strips,11485.867,11780.0,360,1228.6738341585694,False,profile,2267128.0,strips,2050456.0
+14,2,9,35598.0,"lane profile: valley above, valley below",True,29076.0,both strips,9083.883,9102.0,360,1228.6738341585694,False,profile,35598.0,strips,29076.0
+14,2,10,64044.0,"lane profile: valley above, valley below",True,25944.0,both strips,9576.167,9682.0,360,1228.6738341585694,False,profile,64044.0,strips,25944.0
+15,1,1,3664596.0,"lane profile: foot above, foot below",False,3230344.0,both strips,10074.824,10850.0,272,1165.772443331339,False,profile,3664596.0,strips,3230344.0
+15,1,2,3706304.0,"lane profile: foot above, foot below",False,3039888.0,both strips,10365.838,11636.0,272,1165.772443331339,False,profile,3706304.0,strips,3039888.0
+15,1,3,3269968.0,"lane profile: foot above, foot below",False,2717664.0,both strips,10461.838,11282.0,272,1165.772443331339,False,profile,3269968.0,strips,2717664.0
+15,1,4,242972.5,"lane profile: valley above, foot below",False,154660.0,both strips,8739.897,8938.0,272,1165.772443331339,False,profile,242972.5,strips,154660.0
+15,2,1,13292163.5,"lane profile: foot above, foot below",False,10533138.0,both strips,10641.868,13614.0,578,1165.772443331339,False,profile,13292163.5,strips,10533138.0
+15,2,2,15097259.5,"lane profile: foot above, foot below",False,11589747.0,both strips,12007.015,15776.0,578,1165.772443331339,True,profile,15097259.5,strips,11589747.0
+15,2,3,13400862.0,"lane profile: foot above, foot below",False,11156566.0,both strips,11139.765,13544.0,578,1165.772443331339,False,profile,13400862.0,strips,11156566.0
+15,3,1,4410095.5,"lane profile: valley above, valley below",False,6991820.0,cleaner strip (the other touches signal),24050.383,16158.0,300,1165.772443331339,False,profile,4410095.5,strips,6991820.0
+15,3,2,4642162.0,"lane profile: foot above, foot below",False,5986514.0,cleaner strip (the other touches signal),24682.567,16638.0,300,1165.772443331339,False,profile,4642162.0,strips,5986514.0
+15,3,3,5423592.5,"lane profile: foot above, foot below",False,6263611.0,cleaner strip (the other touches signal),24257.283,18010.0,300,1165.772443331339,False,profile,5423592.5,strips,6263611.0
+16,1,1,3552644.0,"lane profile: foot above, foot below",False,2479440.0,both strips,3687.391,4614.0,384,494.8242745075467,False,profile,3552644.0,strips,2479440.0
+16,1,2,3273641.0,"lane profile: foot above, foot below",False,2701540.0,both strips,3906.391,3702.0,384,494.8242745075467,False,profile,3273641.0,strips,2701540.0
+16,1,3,1431464.5,"lane profile: foot above, valley below",False,1523512.0,cleaner strip (the other touches signal),2228.828,1868.0,448,494.8242745075467,False,profile,1431464.5,strips,1523512.0
+16,2,1,456350.5,"lane profile: valley above, valley below",False,1525916.0,cleaner strip (the other touches signal),6083.431,3252.0,348,494.8242745075467,False,profile,456350.5,strips,1525916.0
+16,2,2,420768.0,"lane profile: valley above, valley below",False,994128.0,cleaner strip (the other touches signal),5613.793,3532.0,348,494.8242745075467,False,profile,420768.0,strips,994128.0
+16,2,3,119016.0,"lane profile: valley above, valley below",False,688732.0,cleaner strip (the other touches signal),3373.224,1960.0,348,494.8242745075467,False,profile,119016.0,strips,688732.0
+16,3,1,3042160.0,"lane profile: valley above, foot below",False,2613144.0,both strips,4547.844,5820.0,288,494.8242745075467,False,profile,3042160.0,strips,2613144.0
+16,3,2,3971663.5,"lane profile: valley above, foot below",False,3464240.0,both strips,5575.016,6950.0,288,494.8242745075467,False,profile,3971663.5,strips,3464240.0
+16,3,3,490550.5,"lane profile: valley above, foot below",False,1296.0,both strips,3597.016,4934.0,256,494.8242745075467,False,profile,490550.5,strips,1296.0
+16,4,1,3557676.0,"lane profile: foot above, foot below",False,3101448.0,both strips,4338.774,5164.0,248,494.8242745075467,False,profile,3557676.0,strips,3101448.0
+16,4,2,4879336.0,"lane profile: foot above, foot below",False,4283384.0,both strips,4972.097,5584.0,248,494.8242745075467,False,profile,4879336.0,strips,4283384.0
+16,4,3,636555.5,"lane profile: foot above, valley below",False,452124.0,both strips,2066.952,2522.0,248,494.8242745075467,False,profile,636555.5,strips,452124.0
+17,1,1,2620406.0,"lane profile: foot above, foot below",False,2127476.0,both strips,11185.62,11680.0,276,1010.615679290837,False,profile,2620406.0,strips,2127476.0
+17,1,2,1397901.0,"lane profile: foot above, foot below",False,606316.0,both strips,9521.848,11476.0,230,1010.615679290837,False,profile,1397901.0,strips,606316.0
+17,1,3,1935575.5,"lane profile: foot above, foot below",False,1119836.0,both strips,12725.946,14328.0,230,1010.615679290837,False,profile,1935575.5,strips,1119836.0
+17,1,4,362461.5,"lane profile: foot above, valley below",False,832948.0,both strips,9993.337,8586.0,230,1010.615679290837,False,profile,362461.5,strips,832948.0
+18,1,1,1144692.0,"lane profile: foot above, foot below",True,793864.0,both strips,1922.643,2828.0,252,452.8900139560597,True,profile,1144692.0,strips,793864.0
+18,1,2,1124518.0,"lane profile: foot above, foot below",True,787968.0,both strips,1977.893,2800.0,252,452.8900139560597,False,profile,1124518.0,strips,787968.0
+18,1,3,981382.0,"lane profile: foot above, foot below",True,647220.0,both strips,1910.536,2770.0,252,452.8900139560597,True,profile,981382.0,strips,647220.0
+18,1,4,961398.0,"lane profile: foot above, foot below",True,638416.0,both strips,1764.607,2596.0,252,452.8900139560597,False,profile,961398.0,strips,638416.0
+18,2,1,98575.0,"lane profile: valley above, valley below",False,98528.0,both strips,1604.346,1596.0,78,452.8900139560597,False,strips,98528.0,strips,98528.0
+18,2,2,91430.0,"lane profile: foot above, valley below",False,80328.0,both strips,1649.385,1756.0,78,452.8900139560597,False,profile,91430.0,strips,80328.0
+18,2,3,144286.0,"lane profile: foot above, foot below",False,126128.0,both strips,1823.808,1984.0,78,452.8900139560597,False,profile,144286.0,strips,126128.0
+18,2,4,136530.0,"lane profile: foot above, foot below",False,118308.0,both strips,2019.731,2166.0,78,452.8900139560597,False,profile,136530.0,strips,118308.0
+18,3,1,2423860.5,"lane profile: foot above, valley below",False,1951116.0,both strips,1772.086,2370.0,522,452.8900139560597,True,profile,2423860.5,strips,1951116.0
+18,3,2,3316997.0,"lane profile: foot above, valley below",False,2745668.0,both strips,2455.155,3206.0,522,452.8900139560597,False,profile,3316997.0,strips,2745668.0
+18,3,3,2974324.0,"lane profile: foot above, valley below",False,2538804.0,one strip (the other side is not free),2208.276,2784.0,522,452.8900139560597,False,profile,2974324.0,strips,2538804.0
+18,3,4,172522.0,"lane profile: valley above, valley below",False,395396.0,one strip (the other side is not free),1481.276,1168.0,522,452.8900139560597,False,profile,172522.0,strips,395396.0
+18,4,1,370885.0,"lane profile: foot above, foot below",False,,,1786.638,,203,452.8900139560597,False,profile,370885.0,profile,370885.0
+18,4,2,1064294.5,"lane profile: foot above, foot below",False,789008.0,both strips,2351.534,3144.0,203,452.8900139560597,False,profile,1064294.5,strips,789008.0
+18,4,3,1173243.5,"lane profile: foot above, foot below",False,930706.0,both strips,2799.845,3498.0,203,452.8900139560597,False,profile,1173243.5,strips,930706.0
+18,4,4,737485.5,"lane profile: foot above, foot below",False,635462.0,both strips,1864.466,2098.0,203,452.8900139560597,False,profile,737485.5,strips,635462.0
+18,5,1,1275752.0,"lane profile: valley above, valley below",False,1264952.0,both strips,3294.536,3364.0,154,452.8900139560597,False,strips,1264952.0,strips,1264952.0
+18,5,2,1274870.0,"lane profile: valley above, valley below",False,1276828.0,both strips,3572.5,3580.0,154,452.8900139560597,False,strips,1276828.0,strips,1276828.0
+18,5,3,1464124.0,"lane profile: valley above, valley below",False,1466844.0,both strips,3147.893,3122.0,154,452.8900139560597,False,strips,1466844.0,strips,1466844.0
+18,5,4,1263648.0,"lane profile: valley above, valley below",False,1250628.0,both strips,2712.071,2800.0,154,452.8900139560597,False,strips,1250628.0,strips,1250628.0
+18,6,1,369188.0,"lane profile: valley above, valley below",False,364344.0,both strips,1772.714,1810.0,154,452.8900139560597,False,strips,364344.0,strips,364344.0
+18,6,2,416553.0,"lane profile: foot above, valley below",False,397596.0,both strips,1920.071,2030.0,154,452.8900139560597,False,profile,416553.0,strips,397596.0
+18,6,3,617803.0,"lane profile: valley above, valley below",False,623012.0,both strips,2225.393,2190.0,154,452.8900139560597,False,strips,623012.0,strips,623012.0
+18,6,4,680956.5,"lane profile: valley above, valley below",False,692248.0,both strips,2128.036,2054.0,154,452.8900139560597,False,strips,692248.0,strips,692248.0
+18,7,1,2046852.0,"lane profile: valley above, valley below",False,1986240.0,both strips,2004.844,2132.0,416,452.8900139560597,False,strips,1986240.0,strips,1986240.0
+18,7,2,2447125.0,"lane profile: valley above, valley below",False,2336064.0,both strips,2017.703,2178.0,416,452.8900139560597,False,strips,2336064.0,strips,2336064.0
+18,7,3,2450073.5,"lane profile: valley above, valley below",False,2374812.0,both strips,2248.266,2360.0,416,452.8900139560597,False,strips,2374812.0,strips,2374812.0
+19,1,1,1813590.0,"lane profile: foot above, valley below",False,1761668.0,both strips,2665.742,2844.0,372,448.69658790091097,False,profile,1813590.0,strips,1761668.0
+19,1,2,1314985.0,"lane profile: foot above, valley below",False,1183664.0,both strips,3358.887,3832.0,372,448.69658790091097,False,profile,1314985.0,strips,1183664.0
+19,2,1,6131341.0,"lane profile: foot above, foot below",False,4754511.0,both strips,22864.864,27086.0,198,448.69658790091097,False,profile,6131341.0,strips,4754511.0
+19,2,2,6718930.0,"lane profile: foot above, foot below",False,5504504.0,both strips,15341.803,18940.0,198,448.69658790091097,False,profile,6718930.0,strips,5504504.0
+19,3,1,6119440.0,"lane profile: foot above, foot below",False,5474493.0,both strips,6242.324,6906.0,272,448.69658790091097,False,profile,6119440.0,strips,5474493.0
+19,3,2,6731734.0,"lane profile: foot above, foot below",False,5776282.0,both strips,9400.485,11322.0,272,448.69658790091097,False,profile,6731734.0,strips,5776282.0
+19,4,1,11664724.0,"lane profile: foot above, foot below",False,11960298.0,cleaner strip (the other touches signal),17252.217,13650.0,360,448.69658790091097,False,profile,11664724.0,strips,11960298.0
+19,4,2,11120321.0,"lane profile: foot above, foot below",False,11749719.0,cleaner strip (the other touches signal),12344.9,8452.0,360,448.69658790091097,False,profile,11120321.0,strips,11749719.0
+19,5,1,6685519.0,"lane profile: foot above, valley below",False,7193347.0,both strips,10997.914,6832.0,315,448.69658790091097,False,profile,6685519.0,strips,7193347.0
+19,5,2,7440857.0,"lane profile: foot above, valley below",False,7165061.0,both strips,9261.086,9410.0,315,448.69658790091097,False,profile,7440857.0,strips,7165061.0
+19,6,1,11220267.5,"lane profile: foot above, valley below",False,10384122.0,both strips,10272.118,12062.0,532,448.69658790091097,True,profile,11220267.5,strips,10384122.0
+19,6,2,11005684.0,"lane profile: foot above, valley below",False,10522897.0,both strips,6573.671,7618.0,532,448.69658790091097,False,profile,11005684.0,strips,10522897.0
+20,1,1,2233872.0,"lane profile: foot above, foot below",False,2029492.0,both strips,1666.25,2028.0,360,440.3097357906136,False,profile,2233872.0,strips,2029492.0
+20,1,2,2028312.0,"lane profile: foot above, foot below",False,1838620.0,both strips,1794.45,2126.0,360,440.3097357906136,False,profile,2028312.0,strips,1838620.0
+20,1,3,2160336.0,"lane profile: valley above, valley below",False,2085684.0,both strips,1915.2,2096.0,360,440.3097357906136,False,strips,2085684.0,strips,2085684.0
+20,2,1,1797446.5,"lane profile: foot above, foot below",False,1612248.0,both strips,1609.283,1976.0,330,440.3097357906136,False,profile,1797446.5,strips,1612248.0
+20,2,2,1090786.0,"lane profile: foot above, valley below",False,1041140.0,both strips,2032.3,2246.0,330,440.3097357906136,False,profile,1090786.0,strips,1041140.0
+20,2,3,921308.0,"lane profile: foot above, valley below",False,858484.0,both strips,1583.633,1726.0,330,440.3097357906136,False,profile,921308.0,strips,858484.0
+20,3,1,128304.0,"lane profile: box edge above, foot below",False,76068.0,cleaner strip (the other touches signal),1360.419,1540.0,248,440.3097357906136,False,profile,128304.0,strips,76068.0
+20,3,2,40723.5,"lane profile: valley above, foot below",False,98218.0,both strips,2596.919,2350.0,217,440.3097357906136,False,profile,40723.5,strips,98218.0
+20,3,3,5334564.0,"lane profile: box edge above, foot below",False,3764080.0,cleaner strip (the other touches signal),12941.161,20060.0,186,440.3097357906136,True,profile,5334564.0,strips,3764080.0
+20,4,1,16232.0,"lane profile: valley above, foot below",False,31408.0,both strips,1713.031,1744.0,288,440.3097357906136,False,profile,16232.0,strips,31408.0
+20,4,2,4730319.0,"lane profile: foot above, foot below",False,4276991.0,both strips,5507.5,6316.0,256,440.3097357906136,False,profile,4730319.0,strips,4276991.0
+20,4,3,4073943.0,"lane profile: foot above, foot below",False,4268220.0,cleaner strip (the other touches signal),7376.297,5400.0,256,440.3097357906136,False,profile,4073943.0,strips,4268220.0
+23,1,1,37369381.125,"lane profile: foot above, foot below",False,30252017.0,cleaner strip (the other touches signal),9607.135,8416.5,1344,225.39665046424267,False,profile,37369381.125,strips,30252017.0
+23,1,2,30277175.25,"lane profile: foot above, foot below",False,27593492.0,cleaner strip (the other touches signal),13854.465,9916.0,1344,225.39665046424267,False,profile,30277175.25,strips,27593492.0
+23,1,3,37145729.0,"lane profile: foot above, foot below",False,31438054.0,cleaner strip (the other touches signal),11344.836,9478.5,1344,225.39665046424267,False,profile,37145729.0,strips,31438054.0
+23,2,1,21315999.0,"lane profile: foot above, foot below",False,23651696.0,cleaner strip (the other touches signal),16866.018,8924.5,1178,225.39665046424267,False,profile,21315999.0,strips,23651696.0
+23,2,2,15600589.5,"lane profile: foot above, foot below",False,18636587.0,cleaner strip (the other touches signal),16981.363,9426.5,1178,225.39665046424267,True,profile,15600589.5,strips,18636587.0
+23,2,3,16786271.375,"lane profile: foot above, foot below",False,19022438.0,cleaner strip (the other touches signal),14596.554,7910.5,1178,225.39665046424267,True,profile,16786271.375,strips,19022438.0
+23,3,1,18614450.25,"lane profile: valley above, valley below",True,15071031.0,both strips,2442.859,3478.0,2583,225.39665046424267,False,profile,18614450.25,strips,15071031.0
+23,3,2,24463068.5,"lane profile: valley above, valley below",False,19836422.0,both strips,3156.45,4540.0,2583,225.39665046424267,False,strips,19836422.0,strips,19836422.0
+23,3,3,21490352.75,"lane profile: valley above, valley below",False,19086095.0,both strips,3038.948,3739.0,2583,225.39665046424267,False,strips,19086095.0,strips,19086095.0
+23,4,1,21264822.5,"lane profile: valley above, valley below",False,18273406.0,both strips,3314.437,4266.0,2479,225.39665046424267,False,strips,18273406.0,strips,18273406.0
+23,4,2,24272371.5,"lane profile: valley above, foot below",False,20221388.0,both strips,3322.183,4525.0,2479,225.39665046424267,False,profile,24272371.5,strips,20221388.0
+23,4,3,12219246.125,"lane profile: valley above, valley below",False,10417874.0,both strips,3056.106,3621.0,2479,225.39665046424267,False,strips,10417874.0,strips,10417874.0
+24,1,1,4691030.75,"lane profile: valley above, foot below",False,3853110.0,both strips,12288.745,13422.0,513,1147.9503825969568,False,profile,4691030.75,strips,3853110.0
+24,1,2,4841912.0,"lane profile: valley above, valley below",False,4225268.0,both strips,12030.185,12779.0,513,1147.9503825969568,False,strips,4225268.0,strips,4225268.0
+24,1,3,5455930.0,"lane profile: valley above, foot below",False,4356586.5,both strips,11585.398,12919.5,513,1147.9503825969568,False,profile,5455930.0,strips,4356586.5
+24,1,4,5521489.625,"lane profile: valley above, foot below",False,4754791.5,both strips,11832.032,12752.5,513,1147.9503825969568,False,profile,5521489.625,strips,4754791.5
+24,1,5,5070414.875,"lane profile: valley above, foot below",False,4641337.0,both strips,12251.727,13241.0,513,1147.9503825969568,False,profile,5070414.875,strips,4641337.0
+24,1,6,6584297.25,"lane profile: valley above, foot below",False,5848007.5,both strips,12923.551,13999.5,513,1147.9503825969568,False,profile,6584297.25,strips,5848007.5
