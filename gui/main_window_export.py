@@ -197,17 +197,17 @@ class ExportMixin:
             "no_ratio": no_ratio,
             "cut_bands": cut_bands,
             "notices": notice_lines(session.warnings(), LANG_EN),
-            # Boxes whose baseline on the lane profile does not end in a valley
-            # on both sides (the band leans on something beside it).
-            "no_valley": [
+            # Boxes whose band stands close to a stronger one, or leans on it
+            # without a dip between them (lane profile).
+            "near_stronger": [
                 {"image": row.image_name, "row": row.row_number, "lanes": lane_ranges(leaning)}
                 for row in rows
                 for leaning in [[
                     int(m.get("lane", index))
                     for index, m in enumerate(row.measurements, start=1)
-                    if m.get("band_seen") is not False and any(
-                        mark in str(m.get("Background from") or "")
-                        for mark in (measure.ANCHOR_TANGENT, measure.ANCHOR_SHOULDER)
+                    if m.get("band_seen") is not False and not m.get("Below blank") and (
+                        m.get("Near stronger")
+                        or measure.ANCHOR_SHOULDER in str(m.get("Background from") or "")
                     )
                 ]]
                 if leaning and session.background_method == measure.METHOD_PROFILE
@@ -285,6 +285,7 @@ class ExportMixin:
                             None if m.get("Net side low") is None
                             else [m.get("Net side low"), m.get("Net side high")]
                         ),
+                        "net_volume_other_method": m.get("Net other"),
                         "blank": m.get("Blank tier"),
                         "blank_limit": m.get("Blank limit"),
                         "blank_median": m.get("Blank median"),
@@ -356,6 +357,10 @@ class ExportMixin:
                 "blank_boxes_at_most": blank.MAX_BLANK_BOXES,
                 "blank_limit_percentile": blank.LIMIT_PERCENTILE,
                 "blank_caution_under_times_limit": blank.CAUTION_TIMES,
+                "net_volume_other_method_is": (
+                    measure.METHOD_STRIPS if session.background_method == measure.METHOD_PROFILE
+                    else measure.METHOD_PROFILE
+                ),
                 "blank_within_box_heights": blank.NEAR_BOX_HEIGHTS,
                 "blank_stands_out_at_sd": blank.STANDS_OUT,
                 "band_seen_contrast": band_clarity.SEEN_CONTRAST,

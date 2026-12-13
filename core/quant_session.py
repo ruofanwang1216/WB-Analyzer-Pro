@@ -137,6 +137,16 @@ def net_range_percent(
 # A box whose net volume moves by this much (± percent) when it is redrawn a
 # pixel or two away is named in the notices: its number depends on the box.
 WIDE_RANGE_PERCENT = 20.0
+# ... and when that range is more than this many times the range from moving
+# the sides of the box only, the value depends on where the box begins and
+# ends: the band stands on a slope, such as the tail of a stronger band.
+TOP_BOTTOM_TIMES = 3.0
+
+# The net volume by the other background method, in the export only.
+OTHER_METHOD_COLUMN = {
+    METHOD_PROFILE: "Net volume, strips method (for comparison)",
+    METHOD_STRIPS: "Net volume, lane profile (for comparison)",
+}
 
 
 @dataclass
@@ -249,12 +259,40 @@ class BandRow:
             if m.get("Blank tier") == TIER_CAUTION
         ]
 
+    def _depends_on_top_and_bottom(self, m: dict[str, Any]) -> tuple[float, float] | None:
+        """(full range, sides-only range) of a box whose value hangs on its top and bottom."""
+        if m.get("band_seen") is False:
+            return None
+        spread = net_range_percent(m)
+        sides = net_range_percent(m, "Net side low", "Net side high")
+        if spread is None or sides is None or spread < WIDE_RANGE_PERCENT:
+            return None
+        return (spread, sides) if spread > TOP_BOTTOM_TIMES * sides else None
+
+    @property
+    def sloped_bands(self) -> list[tuple[str, float, float]]:
+        """Boxes whose value depends on where the box begins and ends.
+
+        ``(name, full range, sides-only range)`` of every box whose range is
+        ``WIDE_RANGE_PERCENT`` or more and more than ``TOP_BOTTOM_TIMES`` its
+        sides-only range (lane profile only: the strips have no such range).
+        """
+        out: list[tuple[str, float, float]] = []
+        for index, m in enumerate(self.measurements, start=1):
+            found = self._depends_on_top_and_bottom(m)
+            if found is not None:
+                out.append((str(m.get("band") or f"#{index}"), found[0], found[1]))
+        return out
+
     @property
     def unsteady_bands(self) -> list[str]:
-        """The boxes ("#7") whose net volume depends much on where the box sits."""
+        """The boxes ("#7") whose net volume depends much on where the box sits.
+
+        A box named in ``sloped_bands`` is not named here again.
+        """
         out: list[str] = []
         for index, m in enumerate(self.measurements, start=1):
-            if m.get("band_seen") is False:
+            if m.get("band_seen") is False or self._depends_on_top_and_bottom(m) is not None:
                 continue
             spread = net_range_percent(m)
             if spread is not None and spread >= WIDE_RANGE_PERCENT:
@@ -828,7 +866,10 @@ class QuantSession:
         beside them; ``"joined_bands"`` (image, row, bands): boxes that hold
         two tops close together, measured as one band; ``"wide_range"`` (image, row, bands): boxes whose net
         volume changes by ``WIDE_RANGE_PERCENT`` or more when redrawn a pixel
-        or two away; ``"unboxed_band"`` (image, row, side):
+        or two away; ``"on_slope"`` (image, row, bands, full, sides): boxes
+        whose value depends on where the box begins and ends (their range is
+        wide and more than ``TOP_BOTTOM_TIMES`` the sides-only range; the
+        largest of each range is given); ``"unboxed_band"`` (image, row, side):
         something that looks like a band beside a row, without a box.
         """
         notes: list[tuple[str, dict[str, Any]]] = []
@@ -890,6 +931,15 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "bands": ", ".join(joined),
+                }))
+            sloped = row.sloped_bands
+            if sloped:
+                notes.append(("on_slope", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(name for name, _full, _sides in sloped),
+                    "full": max(full for _name, full, _sides in sloped),
+                    "sides": max(sides for _name, _full, sides in sloped),
                 }))
             unsteady = row.unsteady_bands
             if unsteady:
@@ -986,6 +1036,7 @@ class QuantSession:
                     "Net volume range, sides only (±%)": net_range_percent(
                         m, "Net side low", "Net side high"
                     ),
+                    OTHER_METHOD_COLUMN[self.background_method]: m.get("Net other"),
                     "Blank": m.get("Blank tier") or m.get("Blank note") or "",
                     "Blank limit (95th percentile)": m.get("Blank limit"),
                     "Blank median": m.get("Blank median"),

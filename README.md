@@ -126,6 +126,12 @@ ordinary bands the two ways agree: on the 24 sample blots the ratios between
 the lanes of a row differ by a median of 3%, and the lane profile reads about
 8% higher, because it includes the faint edges of a band outside its box.
 
+Numbers from version 1.1 on are therefore not the same as those of version
+1.0 unless the strips are chosen. Every export says which was used: the
+**Method** sheet of the workbook, `methods.txt` and `analysis_record.json`
+name the version of the app and the background method, and the record names
+for every box how its background was found.
+
 The app warns, in the notices under the **Band rows** list and in the export, when
 
 - a band contains **saturated pixels**: pixels clipped at the signal end of
@@ -164,7 +170,9 @@ not an amount; no ratio is calculated from a loading-control box that is not
 above blank. A box above the limit but under 4 times the limit is **detected,
 quantify with caution**: the band is there, its amount is uncertain. With
 fewer than 50 blank boxes on an image there is no limit, and the **Blank**
-column of the workbook says so. The workbook also gives **Blank limit (95th
+column of the workbook says so. That is common on tightly cropped blots: on
+the 24 sample blots 64 of 234 boxes (in 8 images) have no limit with the lane
+profile, 54 with the strips. The workbook also gives **Blank limit (95th
 percentile)**, **Blank median** and **Blank boxes** for every box.
 
 For every box the workbook also gives a **robustness range**: the columns
@@ -177,8 +185,19 @@ saturated band changes far more, and its number depends on where exactly the
 box was drawn. The net volume itself is not changed by this.
 With the lane profile a second range is given, **Net volume low / high (sides
 only)**: only the left and right edge of the box are moved, over the baseline
-of the drawn box. Where the full range is much wider than this one, the value
-depends on where the top and bottom of the box sit.
+of the drawn box. Where the full range is 20% or more and more than 3 times
+this one, the value depends on where the box begins and ends: the band stands
+on a slope, such as the tail of a stronger band. The Notices then name the row
+and its lanes (**Value depends on box top and bottom**): compare the lanes
+within the row only, with all boxes at the same height, and do not report
+amounts. Setting the top and bottom by hand does not make such a value
+steadier.
+
+One background method is used for a whole analysis. For every box the
+workbook, `batch_bands.csv` and `analysis_record.json` also give the net
+volume by the other method (**Net volume, strips method (for comparison)**, or
+**..., lane profile (for comparison)** when the strips are chosen), so that the
+two can be compared on the same boxes. Nothing else is worked out from it.
 
 **Known limits.** Measured on test blots with known amounts (`benchmark/`):
 
@@ -194,8 +213,9 @@ depends on where the top and bottom of the box sit.
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.
 
-`methods.txt` of an export repeats the first and the third where they apply
-to the analysis.
+`methods.txt` of an export repeats the first where a stronger band lies
+within 15 pixels of a band (or the band leans on its neighbour without a dip
+between them), and the third where a band has saturated pixels.
 
 An 8-bit or colour picture is an export made for display, not the detector's
 data: the methods text of the export says so when one was measured.

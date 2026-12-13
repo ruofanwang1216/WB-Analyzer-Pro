@@ -164,6 +164,23 @@ def notice_lines(
             "or drag a box round the whole row.",
             where="; ".join(missed),
         ))
+    sloped = [
+        (
+            tr("{image} row {row} ({bands})", language,
+               **{**d, "bands": band_ranges(str(d["bands"])) if short else d["bands"]}),
+            d,
+        )
+        for code, d in warnings if code == "on_slope"
+    ]
+    for where, d in sloped:
+        lines.append(say(
+            "Value depends on box top and bottom: {where}",
+            "In {where} the value depends on where the box begins and ends (up to ±{full}%; "
+            "moving the sides only, ±{sides}%): these bands stand on a slope, such as the tail "
+            "of a stronger band. Compare the lanes within the row only, with all boxes at the "
+            "same height, and do not report amounts.",
+            where=where, full=f"{float(d['full']):.0f}", sides=f"{float(d['sides']):.0f}",
+        ))
     if unsteady:
         lines.append(say(
             "Value changes with the box position: {where}",

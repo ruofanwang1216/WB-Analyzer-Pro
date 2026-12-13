@@ -774,7 +774,7 @@ class QuantifyMixin:
         to_canvas = None
         transform = canvas.get_geometry_transform()
         raw_size = canvas.raw_image_size()
-        if profiled and raw_size is not None and not transform.is_identity():
+        if raw_size is not None and not transform.is_identity():
             matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
             to_canvas = [[float(value) for value in line] for line in matrix[:2]]
 
@@ -796,9 +796,11 @@ class QuantifyMixin:
                 rois.append({
                     # The baseline under the band on the lane profile (the
                     # default way to find the background).
-                    **({"profile": {
+                    # With the strips, the lane profile is measured too, for the
+                    # comparison column of the export only.
+                    ("profile" if profiled else "compare_profile"): {
                         "rect": box, "to_canvas": to_canvas, "limited": limited[position],
-                    }} if profiled else {}),
+                    },
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
                     "band": row_number,
@@ -841,6 +843,19 @@ class QuantifyMixin:
         except Exception:  # a check must never stop the measurement
             log.exception("Checking the boxes for bands failed")
             return [True] * len(band_rois)
+
+    def _quant_pixel_noise(self, slot_index: int) -> float:
+        """The pixel noise of one image as shown (worked out once per image)."""
+        from core import band_clarity
+
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return 0.0
+        cached = self._quant_noise_cache.get(slot_index)
+        if cached is None or cached[0] is not pixels:
+            cached = (pixels, band_clarity.pixel_noise(pixels))
+            self._quant_noise_cache[slot_index] = cached
+        return float(cached[1])
 
     def _quant_box_notes(
         self, slot_index: int, band_rois: list[dict],
@@ -1004,7 +1019,7 @@ class QuantifyMixin:
 
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
-        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array
+        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array, stronger_band_nearby
 
         slot = self._slot_states[slot_index]
         path = slot.get("path")
@@ -1039,6 +1054,16 @@ class QuantifyMixin:
                 # box, or on the surface of the lanes of its row.
                 measured["Joined bands"] = bool(measured.get("Joined bands") or parted)
                 measured["band_divides"] = list(parted)
+                if "profile" in roi:
+                    # A stronger band close above or below: the band stands on its tail.
+                    try:
+                        measured["Near stronger"] = bool(band_seen) and stronger_band_nearby(
+                            raw, roi["profile"], noise=self._quant_pixel_noise(slot_index),
+                            light_on_dark=bool(roi.get("light_on_dark", True)),
+                        )
+                    except Exception:
+                        log.exception("Looking for a stronger band beside a box failed")
+                        measured["Near stronger"] = False
                 measured.update(
                     box_x=roi["x"], box_y=roi["y"],
                     box_width=roi["width"], box_height=roi["height"],
@@ -1082,7 +1107,7 @@ class QuantifyMixin:
         from core import provenance
         from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
         from core.measure import METHOD_PROFILE
-        from core.quant_session import METRIC_NET, background_method_text
+        from core.quant_session import METRIC_NET, OTHER_METHOD_COLUMN, background_method_text
 
         from core.normalization import error_label
 
@@ -1148,6 +1173,11 @@ class QuantifyMixin:
                  "the full range is much wider than this one, the value depends on where the "
                  "top and bottom of the box sit"),
             ] if profiled else []),
+            (OTHER_METHOD_COLUMN[session.background_method],
+             "The net volume of the same box by the other background method ("
+             + ("the strips above and below the box, as in version 1.0; empty where no strip is free"
+                if profiled else "a baseline under the band on the lane profile")
+             + "). For comparison only: nothing else in this export is worked out from it"),
             ("Blank", "not above blank: the box measures no more than the blank limit, it "
                       "cannot be told from empty membrane (its value is kept, but nothing is divided "
                       "by it); detected, "

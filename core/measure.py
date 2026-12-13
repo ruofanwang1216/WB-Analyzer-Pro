@@ -558,6 +558,52 @@ def _smoothed(profile: np.ndarray) -> np.ndarray:
     return (padded[:-2] + 2.0 * padded[1:-1] + padded[2:]) / 4.0
 
 
+# A band "stands near a stronger one" when the lane profile rises above the
+# band's own top within this many rows of that top, outside the box ...
+NEAR_STRONGER_PX = 15
+# ... by more than this many times the noise of a row of the profile.
+NEAR_STRONGER_NOISE = 3.0
+
+
+def stronger_band_nearby(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+) -> bool:
+    """True when a stronger band lies close above or below the band of a box.
+
+    ``spec`` is the box as for ``profile_background``; ``noise`` the pixel
+    noise of the image.  The band's top is the strongest row of the smoothed
+    lane profile inside the box.  A row outside the box, within
+    ``NEAR_STRONGER_PX`` rows of that top, that stands higher than the top by
+    more than ``NEAR_STRONGER_NOISE`` times the noise of a row mean, is a
+    stronger band (or its flank): the band of the box then stands on its
+    tail, and is read too low (see the known limits in the README).
+    """
+    x, y, width, height = (float(value) for value in spec["rect"])
+    if width < 1 or height < 1:
+        return False
+    sums, counts, first = lane_profile(
+        raw_image, spec["rect"], spec.get("to_canvas"),
+        reach=NEAR_STRONGER_PX + int(np.ceil(height)),
+    )
+    profile = _smoothed(sums / np.maximum(counts, 1.0)) * (1.0 if light_on_dark else -1.0)
+    rows = np.arange(first, first + len(profile))
+    filled = counts > 0
+    inside = (rows >= y) & (rows < y + height) & filled
+    if not inside.any():
+        return False
+    top = int(rows[inside][np.argmax(profile[inside])])
+    peak = float(profile[rows == top][0])
+    outside = filled & ~((rows >= y) & (rows < y + height)) & (np.abs(rows - top) <= NEAR_STRONGER_PX)
+    if not outside.any():
+        return False
+    needed = NEAR_STRONGER_NOISE * float(noise) / np.sqrt(max(1.0, width))
+    return bool(float(profile[outside].max()) > peak + needed)
+
+
 def profile_background(
     raw_image: np.ndarray,
     spec: dict[str, Any],
@@ -937,6 +983,18 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 row["Net IntDen"] = round(
                     sign * (float(row["IntDen"]) - level * float(row["Area"])), 3
                 )
+            # The same box by the other method, for comparison only: nothing
+            # else is worked out from it.
+            if profiled is not None and ("background_profile" in geometry or "background_rois" in geometry):
+                sign = 1.0 if light_on_dark else -1.0
+                row["Net other"] = None if level is None else round(
+                    sign * (float(row["IntDen"]) - level * float(row["Area"])), 3
+                )
+            elif profiled is None and "compare_profile" in geometry:
+                other = profile_background(
+                    raw_image, geometry["compare_profile"], light_on_dark=light_on_dark
+                )
+                row["Net other"] = None if other["net"] is None else round(other["net"], 3)
             if "robustness" in geometry:
                 low, high = _net_volume_range(
                     raw_image, row["Net IntDen"], geometry["robustness"], light_on_dark

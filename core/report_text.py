@@ -383,16 +383,17 @@ def known_limits(info: dict[str, Any]) -> list[str]:
     notes: list[str] = []
     leaning = [
         f"{entry['image']} (row {entry['row']}, {_lanes_word(entry['lanes'])} {entry['lanes']})"
-        for entry in info.get("no_valley", [])
+        for entry in info.get("near_stronger", [])
     ]
     if leaning:
         notes.append(
-            "A weak band close to a stronger one is read too low, because its baseline cannot "
-            "end in a valley on both sides. On test blots with known amounts, a weak band "
+            "A weak band close to a stronger one is read too low, because it stands on the "
+            "tail of its neighbour. On test blots with known amounts, a weak band "
             "between two neighbours read 33%, 25% and 5% low with 10, 12 and 15 pixels between "
             "the bands, and the ratios between its lanes were off by 29%, 12% and 2%. For such "
-            "bands report the ratios between lanes only, not amounts. Here the baseline did "
-            "not end in a valley on both sides in " + "; ".join(leaning) + "."
+            "bands report the ratios between lanes only, not amounts. Here a stronger band lies "
+            "within 15 pixels of the band, or the band leans on its neighbour without a dip "
+            "between them, in " + "; ".join(leaning) + "."
         )
     if info.get("saturated"):
         notes.append(

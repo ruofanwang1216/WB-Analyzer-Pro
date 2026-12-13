@@ -199,7 +199,7 @@ def test_known_limits_are_stated_only_where_they_apply():
     from core.report_text import known_limits, methods_document
 
     assert known_limits({}) == []
-    leaning = {"no_valley": [{"image": "a.scn", "row": 2, "lanes": "1–3"}]}
+    leaning = {"near_stronger": [{"image": "a.scn", "row": 2, "lanes": "1–3"}]}
     notes = known_limits(leaning)
     assert len(notes) == 1
     for number in ("33%, 25% and 5% low", "10, 12 and 15 pixels", "29%, 12% and 2%"):
