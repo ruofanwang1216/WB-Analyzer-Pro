@@ -185,9 +185,10 @@ saturated band changes far more, and its number depends on where exactly the
 box was drawn. The net volume itself is not changed by this.
 With the lane profile a second range is given, **Net volume low / high (sides
 only)**: only the left and right edge of the box are moved, over the baseline
-of the drawn box. Where the full range is 20% or more and more than 3 times
-this one, the value depends on where the box begins and ends: the band stands
-on a slope, such as the tail of a stronger band. The Notices then name the row
+of the drawn box. Where a stronger band lies within 15 pixels of a band and
+the full range is 20% or more and more than 3 times this one, the value
+depends on where the box begins and ends: the band stands on the tail of its
+neighbour. The Notices then name the row
 and its lanes (**Value depends on box top and bottom**): compare the lanes
 within the row only, with all boxes at the same height, and do not report
 amounts. Setting the top and bottom by hand does not make such a value

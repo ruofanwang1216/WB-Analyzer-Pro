@@ -16,9 +16,9 @@ from test_quantify_flow import FlowCase
 from utils.i18n import LANG_EN
 
 
-def box(net, low, high, side_low=None, side_high=None, lane=1):
+def box(net, low, high, side_low=None, side_high=None, lane=1, near=True, source="lane profile: valley above, foot below"):
     m = {"lane": lane, "band": f"#{lane}", "Net IntDen": net, "Net low": low, "Net high": high,
-         "IntDen": net, "Area": 100.0, "band_seen": True}
+         "IntDen": net, "Area": 100.0, "band_seen": True, "Near stronger": near, "Background from": source}
     if side_low is not None:
         m["Net side low"], m["Net side high"] = side_low, side_high
     return m
@@ -60,6 +60,16 @@ def test_a_wide_range_with_narrow_sides_is_named_once_as_a_band_on_a_slope():
 def test_the_rule_at_its_edges(low, high, side_low, side_high, code):
     codes = [found for found, _d in codes_of([box(1000.0, low, high, side_low, side_high)])]
     assert [found for found in codes if found in ("wide_range", "on_slope")] == ([code] if code else [])
+
+
+def test_a_low_box_on_a_band_of_its_own_is_not_called_a_band_on_a_slope():
+    # The same ranges without a stronger band nearby (sample 02: tight boxes on clean bands).
+    codes = [found for found, _d in codes_of([box(1000.0, 500.0, 1500.0, 950.0, 1050.0, near=False)])]
+    assert "on_slope" not in codes and "wide_range" in codes
+    # A baseline cut at the box edge counts as leaning on a stronger band.
+    leaning = box(1000.0, 500.0, 1500.0, 950.0, 1050.0, near=False,
+                  source="lane profile: box edge above, valley below")
+    assert "on_slope" in [found for found, _d in codes_of([leaning])]
 
 
 def test_without_a_sideways_range_the_old_notice_stays():

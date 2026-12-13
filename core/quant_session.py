@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from core.measure import BACKGROUND_METHODS, METHOD_PROFILE, METHOD_STRIPS
+from core.measure import ANCHOR_SHOULDER, BACKGROUND_METHODS, METHOD_PROFILE, METHOD_STRIPS
 
 ROLE_TARGET = "target"
 ROLE_LOADING = "loading"
@@ -267,15 +267,20 @@ class BandRow:
         sides = net_range_percent(m, "Net side low", "Net side high")
         if spread is None or sides is None or spread < WIDE_RANGE_PERCENT:
             return None
-        return (spread, sides) if spread > TOP_BOTTOM_TIMES * sides else None
+        # Only a band that stands near a stronger one, or leans on it: a low
+        # box on a band of its own has a wide range too, for another reason.
+        near = m.get("Near stronger") or ANCHOR_SHOULDER in str(m.get("Background from") or "")
+        return (spread, sides) if near and spread > TOP_BOTTOM_TIMES * sides else None
 
     @property
     def sloped_bands(self) -> list[tuple[str, float, float]]:
         """Boxes whose value depends on where the box begins and ends.
 
-        ``(name, full range, sides-only range)`` of every box whose range is
-        ``WIDE_RANGE_PERCENT`` or more and more than ``TOP_BOTTOM_TIMES`` its
-        sides-only range (lane profile only: the strips have no such range).
+        ``(name, full range, sides-only range)`` of every box near a stronger
+        band (``measure.stronger_band_nearby``, or a baseline cut at the box
+        edge) whose range is ``WIDE_RANGE_PERCENT`` or more and more than
+        ``TOP_BOTTOM_TIMES`` its sides-only range (lane profile only: the
+        strips have no such range).
         """
         out: list[tuple[str, float, float]] = []
         for index, m in enumerate(self.measurements, start=1):
