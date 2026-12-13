@@ -146,6 +146,10 @@ NO_SPREAD_TOOLTIP = (
     "all need at least two replicates of the protein."
 )
 DATA_POINTS_TOOLTIP = "Show every replicate as a point on its bar."
+BLANK_MARK_TOOLTIP = (
+    "Mark lanes that are not above blank with a dagger in the table and the chart. "
+    "Untick to use the table and chart without the mark; the workbook still says which they are."
+)
 
 
 @dataclass
@@ -207,6 +211,8 @@ class FigureStyleConfig:
     error_kind: str = ERROR_SD  # sd, sem or ci95 (core.normalization.ERROR_KINDS)
     error_thickness: float = 1.5
     show_scatter: bool = False
+    # The dagger on a lane that is not above blank (table, chart and legend).
+    show_blank_mark: bool = True
     scatter_size: float = 6.0
     colors: dict[str, QColor] = field(
         default_factory=lambda: {
@@ -2080,6 +2086,8 @@ class ColumnTableWindow(QMainWindow):
         self._auto_y_title = DEFAULT_Y_TITLE
         self._error_combo: QComboBox | None = None
         self._points_check: QCheckBox | None = None
+        # Per replicate, per lane: target values that are not above blank.
+        self._below_blank: list = []
         self._export_sheets_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
@@ -2476,6 +2484,15 @@ class ColumnTableWindow(QMainWindow):
         points_check.toggled.connect(self.set_data_points_shown)
         note_row.addSpacing(10)
         note_row.addWidget(points_check)
+        if any(any(line or ()) for line in self._below_blank):
+            # Only when a lane is not above blank: its dagger can be left out.
+            mark_check = QCheckBox("Blank mark")
+            mark_check.setObjectName("chartBlankMarkCheck")
+            mark_check.setChecked(bool(self._figure_style_config.show_blank_mark))
+            mark_check.setToolTip(BLANK_MARK_TOOLTIP)
+            mark_check.toggled.connect(self.set_blank_mark_shown)
+            note_row.addSpacing(10)
+            note_row.addWidget(mark_check)
         note_row.addStretch(1)
         self._points_check = points_check
         root.addLayout(note_row)
@@ -2598,6 +2615,38 @@ class ColumnTableWindow(QMainWindow):
     def data_points_shown(self) -> bool:
         """Whether every replicate is drawn as a point on its bar."""
         return bool(self._figure_style_config.show_scatter)
+
+    def blank_mark_shown(self) -> bool:
+        """Whether a lane that is not above blank carries its dagger."""
+        return bool(self._figure_style_config.show_blank_mark)
+
+    def set_blank_mark_shown(self, shown: bool) -> None:
+        if bool(shown) == bool(self._figure_style_config.show_blank_mark):
+            return
+        self._figure_style_config.show_blank_mark = bool(shown)
+        self._write_blank_marks()
+        self._on_style_config_changed()
+        self.auto_generate_figure()
+
+    def _write_blank_marks(self) -> None:
+        """Set or take away the dagger after the marked target values of the table."""
+        if self._table is None:
+            return
+        shown = self.blank_mark_shown()
+        self._suppress_item_changed = True
+        try:
+            for rep_index in range(self._replicates):
+                marked = self._below_blank[rep_index] if rep_index < len(self._below_blank) else None
+                for group in range(self._samples):
+                    item = self._table.item(rep_index * self._ROWS_PER_REPLICATE, 2 + group)
+                    if item is None:
+                        continue
+                    text = item.text().replace(BLANK_MARK, "").strip()
+                    below = bool(text) and bool(marked) and group < len(marked) and bool(marked[group])
+                    item.setText(text + (f" {BLANK_MARK}" if below and shown else ""))
+                    item.setToolTip(tr(BLANK_MARK_NOTE, self._language) if below else "")
+        finally:
+            self._suppress_item_changed = False
 
     def set_data_points_shown(self, shown: bool) -> None:
         if bool(shown) == bool(self._figure_style_config.show_scatter):
@@ -3630,20 +3679,15 @@ class ColumnTableWindow(QMainWindow):
                     lines = measured.get(key) or []
                     line = lines[rep_index] if rep_index < len(lines) else None
                     row = rep_index * self._ROWS_PER_REPLICATE + kind
-                    marks = (measured.get("below_blank") or []) if kind == 0 else []
-                    marked = marks[rep_index] if rep_index < len(marks) and marks[rep_index] else []
                     for group in range(self._samples):
                         value = line[group] if line is not None and group < len(line) else None
                         item = self._table.item(row, 2 + group)
                         if item is not None:
-                            below = value is not None and group < len(marked) and bool(marked[group])
-                            item.setText(
-                                "" if value is None
-                                else _format_value(value) + (f" {BLANK_MARK}" if below else "")
-                            )
-                            item.setToolTip(tr(BLANK_MARK_NOTE, self._language) if below else "")
+                            item.setText("" if value is None else _format_value(value))
         finally:
             self._suppress_item_changed = False
+        self._below_blank = [list(line or ()) for line in (measured.get("below_blank") or [])]
+        self._write_blank_marks()
         self._refresh_table_language()
         if not self.auto_generate_figure():
             self._clear_chart()

@@ -177,6 +177,9 @@ def blank_places(
     taken: np.ndarray,
     rows_of_boxes: Sequence[Sequence[Box]],
     size: tuple[int, int],
+    *,
+    reach: int | None = None,
+    reach_of: Callable[[Box], int] | None = None,
 ) -> list[Box]:
     """Where blank boxes of ``size`` (width, height) can lie on the membrane.
 
@@ -187,7 +190,9 @@ def blank_places(
     crosses the lane (see ``_open_ground``).  A place is usable when the box
     and the rows its baseline may reach (``profile_reach``) lie on that
     ground, clear of every box of the image and the rows their baselines may
-    reach, and clear of everything ``taken``.
+    reach, and clear of everything ``taken``.  ``reach`` is how far the
+    baseline of a blank box may reach (that of the row it stands for; half the
+    box height when None) and ``reach_of`` gives it for a box of the image.
 
     Places are tried a quarter of a box apart; at most ``MAX_BLANK_BOXES`` are
     returned, evenly taken from all usable ones, in reading order.
@@ -197,7 +202,7 @@ def blank_places(
     if not rows_of_boxes or width < 1 or height < 1:
         return []
     image_h, image_w = taken.shape
-    reach = profile_reach(height)
+    reach = profile_reach(height) if reach is None else max(int(reach), profile_reach(height))
     # Crossed: more than half of the pixels a box wide around are taken.
     along = np.pad(taken.astype(np.int64).cumsum(axis=1), ((0, 0), (1, 0)))
     half = width // 2
@@ -219,7 +224,7 @@ def blank_places(
     blocked = taken | ~ground
     for boxes in rows_of_boxes:
         for x, y, w, h in boxes:
-            own = profile_reach(h)
+            own = profile_reach(h) if reach_of is None else int(reach_of((x, y, w, h)))
             top, bottom = int(np.floor(y)) - own, int(np.ceil(y + h)) + own
             blocked[max(0, top):max(0, bottom), max(0, int(np.floor(x))):max(0, int(np.ceil(x + w)))] = True
     sums = np.pad(blocked.astype(np.int64).cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
@@ -259,6 +264,8 @@ def blank_of_row(
     limited: bool = False,
     light_on_dark: bool = True,
     measure: Callable[[Box], tuple[float | None, str | None]] | None = None,
+    reach: int | None = None,
+    reach_of: Callable[[Box], int] | None = None,
 ) -> dict[str, Any]:
     """The blank for one row of boxes: ``{"places", KIND_OPEN: {...}, KIND_EDGE: {...}}``.
 
@@ -269,6 +276,11 @@ def blank_of_row(
     boxes were set by hand), or by ``measure`` when it is given: it takes a
     place and returns its net volume and its "Background from" (the strips
     of version 1.0; a place without a free strip has no value and is left out).
+    ``reach`` is how far the baselines of the row may reach (the longer reach
+    set by the width of its bands, ``measure.set_baseline_reach``): the blank
+    boxes are given the same, so that an empty box is measured as a band of
+    the row is.  ``reach_of`` gives the reach of every box of the image, for
+    the room they need.
     They are kept apart by ``box_kind``, and each kind has its ``"count"``,
     ``"median"`` and ``"limit"`` (the ``LIMIT_PERCENTILE``); the last two are
     None with fewer than ``MIN_BLANK_BOXES`` of that kind.
@@ -282,7 +294,12 @@ def blank_of_row(
         return out
     width = int(round(float(np.median([box[2] for box in row_boxes]))))
     height = int(round(float(np.median([box[3] for box in row_boxes]))))
-    places = blank_places(taken, rows_of_boxes, (width, height))
+    # The places keep the room of the usual reach (with that of the longer one
+    # hardly a place is left near the rows), and stay clear of every box and
+    # of the rows its baseline may reach: a longer baseline of a blank box
+    # then ends before it comes to a box.
+    places = blank_places(taken, rows_of_boxes, (width, height), reach_of=reach_of)
+    wide = reach is not None and int(reach) > profile_reach(height)
     out["places"] = places
     values: dict[str, list[float]] = {KIND_OPEN: [], KIND_EDGE: []}
     for place in places:
@@ -290,7 +307,9 @@ def blank_of_row(
             net, source = measure(place)
         else:
             measured = profile_background(
-                raw_image, {"rect": place, "to_canvas": to_canvas, "limited": limited},
+                raw_image,
+                {"rect": place, "to_canvas": to_canvas, "limited": limited,
+                 **({"reach": int(reach)} if wide and not limited else {})},
                 light_on_dark=light_on_dark,
             )
             net, source = measured["net"], measured["source"]

@@ -201,6 +201,29 @@ class MarkTests(unittest.TestCase):
         plot._blank_marks = []
         self.assertLess(plot.preferred_size(for_export=True).height(), size.height())
 
+    def test_the_mark_can_be_hidden_and_shown_again(self) -> None:
+        from PySide6.QtWidgets import QCheckBox
+        table = self._table()
+        table.set_measured_rows({
+            "lanes": 3, "replicates": 1, "target": [[10.0, 2.0, 30.0]], "loading": [[5.0, 5.0, 5.0]],
+            "below_blank": [[False, True, False]],
+        })
+        self.assertTrue(table.blank_mark_shown())                      # shown unless switched off
+        check = table._figure_preview_host.findChild(QCheckBox, "chartBlankMarkCheck")
+        self.assertIsNotNone(check)
+        self.assertTrue(check.isChecked())
+        table.set_blank_mark_shown(False)
+        self.assertEqual(table._table.item(0, 3).text(), "2")
+        self.assertEqual(table._preview_plot._blank_marks, ["", "", ""])
+        self.assertEqual(table._table_lines()[0][0], [10.0, 2.0, 30.0])
+        # The box stays, so the mark can be brought back.
+        check = table._figure_preview_host.findChild(QCheckBox, "chartBlankMarkCheck")
+        self.assertIsNotNone(check)
+        self.assertFalse(check.isChecked())
+        table.set_blank_mark_shown(True)
+        self.assertEqual(table._table.item(0, 3).text(), f"2 {BLANK_MARK}")
+        self.assertEqual(table._preview_plot._blank_marks, ["", "all", ""])
+
     def test_no_mark_without_such_a_lane(self) -> None:
         table = self._table()
         table.set_measured_rows({
@@ -209,6 +232,8 @@ class MarkTests(unittest.TestCase):
         })
         self.assertEqual(table._collect_blank_marks(), ["", "", ""])
         self.assertNotIn(BLANK_MARK, table._table.item(0, 3).text())
+        from PySide6.QtWidgets import QCheckBox
+        self.assertIsNone(table._figure_preview_host.findChild(QCheckBox, "chartBlankMarkCheck"))
 
 
 class MarkFlowTests(FlowCase):
@@ -221,3 +246,28 @@ class MarkFlowTests(FlowCase):
         table = window._quant_session.table()
         if table["below_blank"] and table["below_blank"][0]:
             self.assertEqual(table["below_blank"][0], [False, False, False, True, False, False])
+
+
+# ── Blank boxes are measured like the bands of their row (SR-008) ────────────
+
+
+def test_blank_boxes_take_the_reach_of_their_row_and_keep_their_places():
+    from unittest.mock import patch
+    from core import blank
+
+    image, _truth = blot_with_an_empty_lane()
+    taken = blank.occupied(image)
+    boxes = [(46.0 + 44.0 * lane, 95.0, 28.0, 10.0) for lane in range(6)]
+    usual = blank.blank_of_row(image, taken, boxes, [boxes])
+    seen: list = []
+    real = blank.profile_background
+    with patch.object(blank, "profile_background", side_effect=lambda raw, spec, **more: (seen.append(spec.get("reach")), real(raw, spec, **more))[1]):
+        wide = blank.blank_of_row(image, taken, boxes, [boxes], reach=13)
+    assert wide["places"] == usual["places"] and len(usual["places"]) >= 50
+    assert set(seen) == {13}                                   # every blank box, the reach of the row
+    assert wide[blank.KIND_OPEN]["limit"] is not None
+    # A reach no longer than half the box is the usual measurement.
+    assert blank.blank_of_row(image, taken, boxes, [boxes], reach=5) == usual
+    # The room the boxes of the image need grows with their own reach.
+    fewer = blank.blank_places(taken, [boxes], (28, 10), reach_of=lambda box: 20)
+    assert len(fewer) < len(usual["places"])

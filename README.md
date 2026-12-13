@@ -172,14 +172,19 @@ on nine empty boxes of ten. The app therefore measures what an empty box
 gives on each image: boxes of the size of a row's boxes are placed on bare
 membrane in the lanes above and below the bands (up to 1000, clear of every
 box and of everything that stands out of the ground) and measured with the
-background method in use. Their 95th percentile is the **blank limit** of the
+background method in use, their baselines reaching as far as those of the
+row's bands. Their 95th percentile is the **blank limit** of the
 row. Nothing is subtracted from any net volume. A box that measures no more
 than the limit is **not above blank**: it cannot be told from empty membrane
 (a lane without the protein, for example). It keeps the value it measured, so
 that such a lane still has its bar in the chart, but that value is noise and
 not an amount. In the data table the value carries a dagger (†); in the chart
 a dagger stands above its bar, the bar is hatched when none of its replicates
-is above blank, and a line under the chart says what the dagger means; no ratio is calculated from a loading-control box that is not
+is above blank, and a line under the chart says what the dagger means. The
+**Blank mark** box beside the chart (ticked at first, shown only when there is
+such a lane) takes the dagger out of the table, the chart and the legend text,
+for those who want to use them as they are; the workbook's **Blank** column
+and the Notices still name the lane; no ratio is calculated from a loading-control box that is not
 above blank. A box above the limit but under 4 times the limit is **detected,
 quantify with caution**: the band is there, its amount is uncertain. With
 fewer than 50 blank boxes on an image there is no limit, and the **Blank**
@@ -228,6 +233,15 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   lane, so ratios hold (an 8-fold step is read within 3%). A box of 8 pixels
   or less keeps a wide robustness range (about ±22%) however far the baseline
   reaches; the notice **Box low for its band** names such rows.
+- Numbers of the lane profile from before the baseline reached by band width
+  are not comparable with later ones: on the 24 sample blots one box in nine
+  rises by a third or more. Measure an analysis with one build throughout.
+- On real blots a box drawn 8 pixels taller still moves one value in ten by
+  about a quarter, by what the taller box takes in (halo, neighbours); on the
+  bands of known amount the method itself accounts for under 9%.
+- One reach is used for a whole band row. Where the strong bands of a row are
+  wider than the weak ones, a step between lanes can be read a few percent
+  too large (up to 5% for an 8-fold step in the tests).
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.

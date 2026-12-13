@@ -934,7 +934,10 @@ class QuantifyMixin:
         background method in use (``core.blank``).  Nothing is subtracted.
         """
         from core import blank
-        from core.measure import METHOD_PROFILE, background_profile, local_background, quantify_roi
+        from core.measure import (
+            METHOD_PROFILE, background_profile, local_background, profile_reach, quantify_roi,
+            wide_reach,
+        )
 
         if len(results) != len(band_rois) or not band_rois:
             return
@@ -988,12 +991,25 @@ class QuantifyMixin:
                 net = sign * (float(box["IntDen"]) - background["level"] * float(box["Area"]))
                 return net, background["source"]
 
+            # How far the baseline of each box reaches (set by the width of its
+            # row's bands): blank boxes keep clear of it, and those of a row
+            # are measured with the reach of that row.
+            reaches = {
+                (float(roi["x"]), float(roi["y"]), float(roi["width"]), float(roi["height"])):
+                    int(roi["profile"].get("reach") or profile_reach(roi["height"]))
+                for roi in band_rois if profiled
+            }
             for number in numbers:
                 members = [
                     (roi, measured) for roi, measured in zip(band_rois, results)
                     if int(roi["band"]) == number
                 ]
                 first = members[0][0]
+                row_reach = None
+                if profiled and any(roi["profile"].get("reach") for roi, _m in members):
+                    width = next((roi.get("band_width") for roi, _m in members if roi.get("band_width")), None)
+                    tall = float(np.median([box[3] for box in boxes[number]]))
+                    row_reach = wide_reach(int(round(tall)), width) if width else None
                 light_on_dark = bool(first.get("light_on_dark", True))
                 found = blank.blank_of_row(
                     raw, taken, boxes[number], [boxes[other] for other in numbers],
@@ -1003,6 +1019,9 @@ class QuantifyMixin:
                     measure=None if profiled else (
                         lambda place, light=light_on_dark: by_strips(place, light)
                     ),
+                    reach=row_reach,
+                    reach_of=(lambda box: reaches.get(tuple(float(v) for v in box), profile_reach(box[3])))
+                    if profiled else None,
                 )
                 blank.apply_blank([measured for _roi, measured in members], found)
         except Exception:  # the measured values stay as they are

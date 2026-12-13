@@ -188,6 +188,7 @@ class ExportMixin:
             "proteins": proteins,
             "error_bars": table.error_kind() if table is not None else ERROR_SD,
             "data_points": bool(table is not None and table.data_points_shown()),
+            "blank_mark_shown": bool(table is None or table.blank_mark_shown()),
             "has_loading": any(row.role == ROLE_LOADING for row in rows),
             "replicates": max((entry["replicates"] for entry in proteins), default=0),
             "lane_names": self.lane_names(),
@@ -249,7 +250,9 @@ class ExportMixin:
                 # A target lane that is not above blank is marked in the chart.
                 "marked_in_chart": any(
                     row.role == ROLE_TARGET and row.blank_lanes for row in rows
-                ) and session.metric == METRIC_NET,
+                ) and session.metric == METRIC_NET and bool(
+                    table is None or table.blank_mark_shown()
+                ),
             },
             "images": images,
         }
