@@ -41,7 +41,7 @@ class BlankFlowTests(FlowCase):
         self.assertEqual(len(rows), 1)
         return rows[0].measurements
 
-    def test_an_empty_lane_gets_no_number_and_a_notice(self) -> None:
+    def test_an_empty_lane_keeps_its_value_and_gets_a_notice(self) -> None:
         image, truth = blot_with_an_empty_lane()
         window = self._open(image, detect=False)
         measurements = self._detect(window)
@@ -49,20 +49,24 @@ class BlankFlowTests(FlowCase):
         empty = measurements[3]
         self.assertTrue(empty["Below blank"])
         self.assertEqual(empty["Blank tier"], blank.TIER_NOT_ABOVE)
-        self.assertIsNone(empty["Net IntDen"])
-        self.assertIsNotNone(empty["Net measured"])
+        # The value is kept (a lane without the protein belongs in the chart): it is noise.
+        self.assertIsNotNone(empty["Net IntDen"])
+        self.assertLessEqual(empty["Net IntDen"], empty["Blank limit"])
+        self.assertLess(abs(empty["Net IntDen"]) / truth[0], 0.02)
         for index in (0, 1, 2, 4, 5):
             m = measurements[index]
             self.assertFalse(m["Below blank"])
             self.assertEqual(m["Blank tier"], blank.TIER_ABOVE)
-            # Nothing is subtracted: the net volume is what the box measured.
-            self.assertEqual(m["Net IntDen"], m["Net measured"])
             self.assertAlmostEqual(m["Net IntDen"] / truth[index], 1.0, delta=0.05)
         # One notice for the empty lane (it is not named twice), in a few words on screen.
         codes = [code for code, _details in window._quant_session.warnings()]
         self.assertEqual(codes.count("no_band") + codes.count("below_blank"), 1)
         self.assertNotIn("blank_caution", codes)
-        self.assertEqual(window._quant_session.rows()[0].unusable_lanes(), [4])
+        # Nothing is divided by it when the row is a loading control ...
+        row = window._quant_session.rows()[0]
+        self.assertEqual(row.unusable_lanes(), [4])
+        # ... and as a target it has its value in the table like every other lane.
+        self.assertEqual(row.values()[4], empty["Net IntDen"])
 
     def test_a_faint_band_is_detected_with_caution(self) -> None:
         # The fourth lane holds a band a little above what empty membrane measures.
@@ -81,7 +85,6 @@ class BlankFlowTests(FlowCase):
         window, measurements = found
         faint = measurements[3]
         self.assertFalse(faint["Below blank"])
-        self.assertEqual(faint["Net IntDen"], faint["Net measured"])
         self.assertGreater(faint["Net IntDen"], faint["Blank limit"])
         self.assertLess(faint["Net IntDen"], blank.CAUTION_TIMES * faint["Blank limit"])
         warnings = window._quant_session.warnings()
@@ -98,7 +101,7 @@ class BlankFlowTests(FlowCase):
         self.assertFalse(pd.isna(sheet["Net volume (Net IntDen)"][3]))
         self.assertIn("Detected, quantify with caution: blot1.tif (row 1, lane 4)", methods)
 
-    def test_the_export_keeps_the_measured_value_and_says_what_was_done(self) -> None:
+    def test_the_export_keeps_every_value_and_says_what_was_done(self) -> None:
         image, _truth = blot_with_an_empty_lane()
         window = self._open(image, detect=False)
         self._detect(window)
@@ -109,36 +112,36 @@ class BlankFlowTests(FlowCase):
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         for column in (
-            "Net volume as measured", "Blank", "Blank limit (95th percentile)", "Blank median",
+            "Blank", "Blank limit (95th percentile)", "Blank median",
             "Blank boxes",
             "Net volume low (sides only)", "Net volume high (sides only)",
             "Net volume range, sides only (±%)",
         ):
             self.assertIn(column, sheet.columns)
-        for gone in ("Net volume uncorrected", "Blank correction"):
+        for gone in ("Net volume uncorrected", "Net volume as measured", "Blank correction"):
             self.assertNotIn(gone, sheet.columns)
         above, below = blank.TIER_ABOVE, blank.TIER_NOT_ABOVE
         self.assertEqual(list(sheet["Blank"]), [above, above, above, below, above, above])
-        self.assertTrue(pd.isna(sheet["Net volume (Net IntDen)"][3]))
-        self.assertFalse(pd.isna(sheet["Net volume as measured"][3]))
-        kept = sheet[sheet["Blank"] == above]
-        np.testing.assert_allclose(
-            kept["Net volume (Net IntDen)"], kept["Net volume as measured"], atol=0.001,
+        self.assertFalse(sheet["Net volume (Net IntDen)"].isna().any())
+        self.assertLessEqual(
+            sheet["Net volume (Net IntDen)"][3], sheet["Blank limit (95th percentile)"][3]
         )
+        self.assertFalse(pd.isna(sheet["Net volume low"][3]))
         self.assertTrue((sheet["Blank boxes"] >= blank.MIN_BLANK_BOXES).all())
-        for item in ("Blank", "Blank median", "Blank limit (95th percentile)", "Net volume as measured"):
+        for item in ("Blank", "Blank median", "Blank limit (95th percentile)"):
             self.assertIn(item, set(method["Item"]))
         boxes = record["images"][0]["band_rows"][0]["boxes"]
-        self.assertIsNone(boxes[3]["net_volume"])
+        self.assertIsNotNone(boxes[3]["net_volume"])
         self.assertFalse(boxes[3]["above_blank"])
         self.assertEqual(boxes[3]["blank"], below)
         self.assertEqual(boxes[0]["blank"], above)
-        self.assertEqual(boxes[0]["net_volume"], boxes[0]["net_volume_as_measured"])
+        self.assertNotIn("net_volume_as_measured", boxes[0])
         self.assertIsNotNone(boxes[0]["net_volume_range_sides_only"])
         self.assertEqual(record["settings"]["blank_boxes_needed"], blank.MIN_BLANK_BOXES)
         self.assertEqual(record["settings"]["blank_caution_under_times_limit"], blank.CAUTION_TIMES)
         self.assertIn("Their 95th percentile was taken as the blank limit", methods)
         self.assertIn("Nothing was subtracted", methods)
+        self.assertIn("its measured value was kept", methods)
         self.assertIn("Not above the blank: blot1.tif (row 1, lane 4)", methods)
 
     def test_too_little_membrane_means_no_limit_and_the_export_says_so(self) -> None:
@@ -150,7 +153,7 @@ class BlankFlowTests(FlowCase):
         for m in measurements:
             self.assertLess(m["Blank boxes"], blank.MIN_BLANK_BOXES)
             self.assertIsNone(m["Blank limit"])
-            self.assertEqual(m["Net IntDen"], m["Net measured"])
+            self.assertIsNotNone(m["Net IntDen"])
             self.assertTrue(m["Blank note"].startswith("no blank limit"))
         # Not a notice on screen (nothing can be done about it there): the export says it.
         codes = [code for code, _details in window._quant_session.warnings()]
@@ -178,7 +181,6 @@ class BlankFlowTests(FlowCase):
             self.assertGreater(m["Blank limit"], 0)
             if index != 3:
                 self.assertEqual(m["Blank tier"], blank.TIER_ABOVE)
-                self.assertEqual(m["Net IntDen"], m["Net measured"])
                 self.assertAlmostEqual(m["Net IntDen"] / truth[index], 1.0, delta=0.06)
         self.assertIn(measurements[3]["Blank tier"], (blank.TIER_NOT_ABOVE, blank.TIER_CAUTION))
         with tempfile.TemporaryDirectory() as parent:

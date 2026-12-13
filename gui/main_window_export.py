@@ -285,7 +285,6 @@ class ExportMixin:
                             None if m.get("Net side low") is None
                             else [m.get("Net side low"), m.get("Net side high")]
                         ),
-                        "net_volume_as_measured": m.get("Net measured", m.get("Net IntDen")),
                         "blank": m.get("Blank tier"),
                         "blank_limit": m.get("Blank limit"),
                         "blank_median": m.get("Blank median"),

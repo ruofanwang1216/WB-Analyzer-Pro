@@ -128,7 +128,7 @@ def test_empty_membrane_measures_above_zero():
     assert found[blank.KIND_OPEN]["limit"] > found[blank.KIND_OPEN]["median"]
 
 
-def test_a_truly_empty_lane_gets_no_number():
+def test_a_truly_empty_lane_is_not_above_the_blank_and_keeps_its_value():
     amounts = [8000.0, 6000.0, 0.0, 4000.0, 8000.0, 6000.0, 4000.0, 8000.0]
     hits = 0
     for seed in range(20):
@@ -137,13 +137,13 @@ def test_a_truly_empty_lane_gets_no_number():
         empty = measured[2]
         assert empty["Blank note"] is None
         # What was measured is kept, with the blank beside it.
-        assert empty["Net measured"] is not None
+        assert empty["Net IntDen"] is not None and empty["Net Mean"] is not None
+        assert empty["Net low"] is not None and empty["Net high"] is not None
         assert empty["Blank limit"] == found[blank.box_kind(empty["Background from"])]["limit"]
         if empty["Below blank"]:
             hits += 1
             assert empty["Blank tier"] == blank.TIER_NOT_ABOVE
-            assert empty["Net IntDen"] is None and empty["Net Mean"] is None
-            assert empty["Net low"] is None and empty["Net high"] is None
+            assert empty["Net IntDen"] <= empty["Blank limit"]
         for index, m in enumerate(measured):
             if index != 2:
                 assert m["Blank tier"] == blank.TIER_ABOVE and not m["Below blank"]
@@ -160,7 +160,8 @@ def test_nothing_is_subtracted():
                                                 "width": box[2], "height": box[3]} for box in boxes])
     measured, _found = measure_row(image, boxes)
     for m, before in zip(measured, plain):
-        assert m["Net IntDen"] == before["Net IntDen"] == m["Net measured"]
+        assert m["Net IntDen"] == before["Net IntDen"]
+        assert m["Net low"] == before.get("Net low", m["Net low"])
         assert m["Net Mean"] == before["Net Mean"]
         assert m["Blank median"] > 0
 
@@ -183,9 +184,10 @@ def test_the_three_tiers_at_known_values():
         blank.TIER_NOT_ABOVE, blank.TIER_NOT_ABOVE, blank.TIER_CAUTION, blank.TIER_CAUTION,
         blank.TIER_ABOVE, blank.TIER_ABOVE, None,
     ]
-    assert [m["Net IntDen"] for m in measured] == [None, None, 100.5, 399.9, 400.0, 5000.0, None]
-    assert [m["Net measured"] for m in measured] == values
-    assert [m["Net low"] for m in measured][:3] == [None, None, 100.5]
+    # No value is changed or taken away, also not the ones not above blank.
+    assert [m["Net IntDen"] for m in measured] == values
+    assert [m["Net low"] for m in measured] == values
+    assert [m["Below blank"] for m in measured] == [True, True, False, False, False, False, None]
     # A box that ended at its edge has no blank boxes of its kind here: no limit, value kept.
     edge = [{"Net IntDen": 50.0, "Background from": "lane profile: box edge above, valley below"}]
     blank.apply_blank(edge, blank_row)
@@ -200,7 +202,7 @@ def test_a_dilution_series_down_to_the_noise():
     for seed in range(40):
         image, boxes, truth = blot(amounts, seed=seed, noise=150.0)
         measured, _found = measure_row(image, boxes)
-        values.append([m["Net measured"] / true for m, true in zip(measured, truth)])
+        values.append([m["Net IntDen"] / true for m, true in zip(measured, truth)])
         tiers.append([m["Blank tier"] for m in measured])
     values = np.median(np.array(values), axis=0)
     tiers = np.array(tiers)
@@ -254,7 +256,7 @@ def test_with_fewer_than_fifty_blank_boxes_there_is_no_limit():
         assert found[kind]["count"] < blank.MIN_BLANK_BOXES
         assert found[kind]["median"] is None and found[kind]["limit"] is None
     for m in measured:
-        assert m["Net IntDen"] == m["Net measured"]
+        assert m["Net IntDen"] is not None
         assert m["Blank median"] is None and m["Blank limit"] is None
         assert m["Below blank"] is None and m["Blank tier"] is None
         assert m["Blank note"].startswith("no blank limit")
@@ -289,7 +291,6 @@ def test_an_empty_box_on_a_slope_is_not_taken_for_the_blank_of_a_band():
         assert blank.box_kind(m["Background from"]) == blank.KIND_OPEN
         # Too few blank boxes of the band's own kind: left as measured, and right.
         assert m["Blank note"].startswith("no blank limit")
-        assert m["Net IntDen"] == m["Net measured"]
         assert m["Net IntDen"] / true == pytest.approx(1.0, abs=0.06)
 
 
@@ -303,5 +304,5 @@ def test_an_empty_lane_on_a_slope_is_still_not_above_the_blank():
     assert blank.box_kind(empty["Background from"]) == blank.KIND_EDGE
     assert found[blank.KIND_EDGE]["count"] >= blank.MIN_BLANK_BOXES
     # It measures the slope, like the blank boxes around it: within their spread.
-    assert empty["Net measured"] > 0
-    assert empty["Blank median"] == pytest.approx(empty["Net measured"], rel=0.25)
+    assert empty["Net IntDen"] > 0
+    assert empty["Blank median"] == pytest.approx(empty["Net IntDen"], rel=0.25)

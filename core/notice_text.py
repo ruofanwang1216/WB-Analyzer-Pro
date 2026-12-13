@@ -116,8 +116,8 @@ def notice_lines(
         lines.append(say(
             "Not above blank: {where}",
             "Not above the blank in {where}: the box measures no more than empty membrane "
-            "does (the 95th percentile of blank boxes on this image), so it has no net "
-            "volume. If a lane is empty that is as it should be.",
+            "does (the 95th percentile of blank boxes on this image). Its value is kept, "
+            "but it is noise, not an amount. If a lane is empty that is as it should be.",
             where="; ".join(below),
         ))
     faint = bands("blank_caution")

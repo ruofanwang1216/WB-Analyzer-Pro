@@ -1148,11 +1148,9 @@ class QuantifyMixin:
                  "the full range is much wider than this one, the value depends on where the "
                  "top and bottom of the box sit"),
             ] if profiled else []),
-            ("Net volume as measured", "What the box measured. The same as the net volume, "
-                                       "except in a box that is not above blank, whose net "
-                                       "volume is left empty. Nothing is subtracted for the blank"),
             ("Blank", "not above blank: the box measures no more than the blank limit, it "
-                      "cannot be told from empty membrane and has no net volume; detected, "
+                      "cannot be told from empty membrane (its value is kept, but nothing is divided "
+                      "by it); detected, "
                       "quantify with caution: above the blank limit but under 4 times the "
                       "limit; above blank: 4 times the limit or more; or why there is no "
                       "blank limit (fewer than 50 blank boxes)"),

@@ -11,8 +11,9 @@ how far a small value can be trusted:
   the bands (``blank_places``) and measured exactly like the row's boxes,
   with the background method the row uses (the lane profile, or the strips);
 - their 95th percentile is the blank limit.  A box that measures no more
-  than that cannot be told from empty membrane: it is "not above blank" and
-  gets no net volume (``apply_blank``);
+  than that cannot be told from empty membrane: it is "not above blank"
+  (``apply_blank``).  It keeps the value it measured (a lane without the
+  protein is a result and belongs in the chart), but nothing is divided by it;
 - a box above the limit but under ``CAUTION_TIMES`` times the limit is
   "detected, quantify with caution": it keeps its value;
 - on the lane profile, a box whose baseline ends at the edge of the box (it
@@ -320,37 +321,23 @@ def tier_of(net: float | None, limit: float | None) -> str | None:
 def apply_blank(measurements: list[dict[str, Any]], blank: dict[str, Any]) -> None:
     """Say of the measured boxes of one row how they stand to its blank, in place.
 
-    Nothing is subtracted.  Every box keeps what it measured as
-    ``"Net measured"`` and gets ``"Blank median"``, ``"Blank limit"``,
-    ``"Blank boxes"`` and ``"Blank note"`` (why there is no limit, else
-    None), from the blank boxes of its own kind (``box_kind``).  With a limit:
-
-    - ``"Blank tier"`` is one of the ``TIER_`` texts (``tier_of``);
-    - a box that measured no more than the blank limit is ``"Below blank"``:
-      it has no net volume (None) and no ranges, since it cannot be told from
-      empty membrane.  What it measured stays in ``"Net measured"``.
+    No value is changed.  Every box gets ``"Blank median"``,
+    ``"Blank limit"``, ``"Blank boxes"`` and ``"Blank note"`` (why there is
+    no limit, else None), from the blank boxes of its own kind
+    (``box_kind``).  With a limit, ``"Blank tier"`` is one of the ``TIER_``
+    texts (``tier_of``) and ``"Below blank"`` says whether the box measured
+    no more than the limit: it cannot be told from empty membrane.
     """
     for m in measurements:
         own = blank.get(box_kind(m.get("Background from"))) or {}
         median, limit = own.get("median"), own.get("limit")
         count = int(own.get("count") or 0)
         net = m.get("Net IntDen")
-        m["Net measured"] = net
         m["Blank boxes"] = count
         m["Blank median"] = median
         m["Blank limit"] = limit
         m["Blank tier"] = tier_of(net, limit)
-        if limit is None:
-            m["Blank note"] = NO_LIMIT.format(count=count, needed=MIN_BLANK_BOXES)
-            m["Below blank"] = None
-            continue
-        m["Blank note"] = None
-        if net is None:
-            m["Below blank"] = None
-            continue
-        below = m["Blank tier"] == TIER_NOT_ABOVE
-        m["Below blank"] = below
-        if below:
-            for key in ("Net low", "Net high", "Net side low", "Net side high", "Net IntDen", "Net Mean"):
-                if key in m:
-                    m[key] = None
+        m["Blank note"] = (
+            None if limit is not None else NO_LIMIT.format(count=count, needed=MIN_BLANK_BOXES)
+        )
+        m["Below blank"] = None if m["Blank tier"] is None else m["Blank tier"] == TIER_NOT_ABOVE

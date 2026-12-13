@@ -158,8 +158,10 @@ box and of everything that stands out of the ground) and measured with the
 background method in use. Their 95th percentile is the **blank limit** of the
 row. Nothing is subtracted from any net volume. A box that measures no more
 than the limit is **not above blank**: it cannot be told from empty membrane
-and its net volume is left empty (the measured value stays in **Net volume as
-measured**). A box above the limit but under 4 times the limit is **detected,
+(a lane without the protein, for example). It keeps the value it measured, so
+that such a lane still has its bar in the chart, but that value is noise and
+not an amount; no ratio is calculated from a loading-control box that is not
+above blank. A box above the limit but under 4 times the limit is **detected,
 quantify with caution**: the band is there, its amount is uncertain. With
 fewer than 50 blank boxes on an image there is no limit, and the **Blank**
 column of the workbook says so. The workbook also gives **Blank limit (95th

@@ -811,7 +811,7 @@ class QuantSession:
         Codes: ``"saturated"`` (image, row, lanes); ``"no_band"`` (image, row,
         bands): boxes in which no band stands out of the background;
         ``"below_blank"`` (image, row, bands): boxes that measure no more than
-        empty membrane (they have no net volume; a row without a blank
+        empty membrane (they keep their value; a row without a blank
         limit is not a notice, the export says it); ``"blank_caution"`` (image,
         row, bands): boxes above the blank limit but under four times the limit;
         ``"lane_mismatch"``
@@ -986,7 +986,6 @@ class QuantSession:
                     "Net volume range, sides only (±%)": net_range_percent(
                         m, "Net side low", "Net side high"
                     ),
-                    "Net volume as measured": m.get("Net measured", m.get("Net IntDen")),
                     "Blank": m.get("Blank tier") or m.get("Blank note") or "",
                     "Blank limit (95th percentile)": m.get("Blank limit"),
                     "Blank median": m.get("Blank median"),

@@ -154,7 +154,8 @@ def _blank_sentences(info: dict[str, Any]) -> list[str]:
             "image, clear of every band, and measured in the same way as the bands of the "
             "row. Their 95th percentile was taken as the blank limit. Nothing was subtracted "
             "from the net volumes. A band whose net volume did not exceed the blank limit was "
-            "reported as not above the blank, without a value; a band above the limit but "
+            "reported as not above the blank (its measured value was kept; nothing was divided "
+            "by such a band); a band above the limit but "
             "under four times the limit was reported as detected, to be quantified with "
             "caution."
             + (
