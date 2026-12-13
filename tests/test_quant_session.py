@@ -37,6 +37,7 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(session.table(), {
             "lanes": 3, "replicates": 1,
             "target": [[10.0, 20.0, 30.0]], "loading": [[5.0, 5.0, 5.0]],
+            "below_blank": [[False, False, False]],
         })
 
     def test_target_image_followed_by_loading_image_pairs_up(self) -> None:
@@ -90,6 +91,7 @@ class QuantSessionTests(unittest.TestCase):
             "lanes": 3, "replicates": 2,
             "target": [[10.0, 20.0, 30.0], [11.0, 21.0, 31.0]],
             "loading": [[5.0, 5.0, 5.0], [6.0, 6.0, 6.0]],
+            "below_blank": [[False, False, False], [False, False, False]],
         })
 
         # The second group can still be given another job: a loading control.
@@ -322,10 +324,12 @@ class ProteinTests(unittest.TestCase):
         self.assertEqual(session.table(protein_id(ROLE_TARGET, "pERK")), {
             "lanes": 3, "replicates": 1,
             "target": [[10.0, 20.0, 30.0]], "loading": [[4.0, 4.0, 4.0]],
+            "below_blank": [[False, False, False]],
         })
         self.assertEqual(session.table(protein_id(ROLE_TARGET, "ERK")), {
             "lanes": 3, "replicates": 1,
             "target": [[8.0, 8.0, 8.0]], "loading": [[4.0, 4.0, 4.0]],
+            "below_blank": [[False, False, False]],
         })
         self.assertEqual(session.warnings(), [])
 

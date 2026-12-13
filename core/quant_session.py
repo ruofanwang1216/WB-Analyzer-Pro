@@ -30,7 +30,9 @@ _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
 BACKGROUND_METHOD_TEXT = {
     METHOD_PROFILE: (
         "Lane profile: the mean pixel value of every row across the box, for the rows of the "
-        "box and up to half its height above and below it; a straight baseline is drawn under "
+        "box and the rows above and below it (up to 3.5 widths of the bands of the row from the "
+        "middle of the box; half the box height beyond the box where a stronger band is "
+        "close); a straight baseline is drawn under "
         "the band from the valley above it to the valley below it (where the profile keeps "
         "falling instead, to the point at which the line touches the profile from below; "
         "where the band leans on a stronger band with no dip between them, a level line from "
@@ -240,6 +242,15 @@ class BandRow:
         ]
 
     @property
+    def blank_lanes(self) -> set[int]:
+        """The lanes whose box measures no more than empty membrane does."""
+        return {
+            int(m.get("lane", index))
+            for index, m in enumerate(self.measurements, start=1)
+            if m.get("Below blank")
+        }
+
+    @property
     def blank_bands(self) -> list[str]:
         """The boxes ("#7") that measure no more than empty membrane does."""
         return [
@@ -259,22 +270,40 @@ class BandRow:
             if m.get("Blank tier") == TIER_CAUTION
         ]
 
-    def _depends_on_top_and_bottom(self, m: dict[str, Any]) -> tuple[float, float] | None:
-        """(full range, sides-only range) of a box whose value hangs on its top and bottom."""
+    def _top_and_bottom_rule(self, m: dict[str, Any]) -> tuple[float, float, bool] | None:
+        """(full range, sides-only range, near a stronger band) where the rule holds.
+
+        The rule: the range is ``WIDE_RANGE_PERCENT`` or more and more than
+        ``TOP_BOTTOM_TIMES`` the sides-only range, so the value hangs on the
+        top and bottom of the box.
+        """
         if m.get("band_seen") is False:
             return None
         spread = net_range_percent(m)
         sides = net_range_percent(m, "Net side low", "Net side high")
         if spread is None or sides is None or spread < WIDE_RANGE_PERCENT:
             return None
-        # Only a band that stands near a stronger one, or leans on it: a low
-        # box on a band of its own has a wide range too, for another reason.
-        near = m.get("Near stronger") or ANCHOR_SHOULDER in str(m.get("Background from") or "")
-        return (spread, sides) if near and spread > TOP_BOTTOM_TIMES * sides else None
+        if not spread > TOP_BOTTOM_TIMES * sides:
+            return None
+        near = bool(m.get("Near stronger")) or ANCHOR_SHOULDER in str(m.get("Background from") or "")
+        return spread, sides, near
+
+    def _depends_on_top_and_bottom(self, m: dict[str, Any]) -> tuple[float, float] | None:
+        """(full range, sides-only range) of a box near a stronger band whose value hangs on its top and bottom."""
+        found = self._top_and_bottom_rule(m)
+        return (found[0], found[1]) if found is not None and found[2] else None
+
+    def _ranges_where(self, near: bool) -> list[tuple[str, float, float]]:
+        out: list[tuple[str, float, float]] = []
+        for index, m in enumerate(self.measurements, start=1):
+            found = self._top_and_bottom_rule(m)
+            if found is not None and found[2] == near:
+                out.append((str(m.get("band") or f"#{index}"), found[0], found[1]))
+        return out
 
     @property
     def sloped_bands(self) -> list[tuple[str, float, float]]:
-        """Boxes whose value depends on where the box begins and ends.
+        """Boxes near a stronger band whose value depends on where the box begins and ends.
 
         ``(name, full range, sides-only range)`` of every box near a stronger
         band (``measure.stronger_band_nearby``, or a baseline cut at the box
@@ -282,12 +311,17 @@ class BandRow:
         ``TOP_BOTTOM_TIMES`` its sides-only range (lane profile only: the
         strips have no such range).
         """
-        out: list[tuple[str, float, float]] = []
-        for index, m in enumerate(self.measurements, start=1):
-            found = self._depends_on_top_and_bottom(m)
-            if found is not None:
-                out.append((str(m.get("band") or f"#{index}"), found[0], found[1]))
-        return out
+        return self._ranges_where(True)
+
+    @property
+    def low_boxes(self) -> list[tuple[str, float, float]]:
+        """Boxes that are low for their band, or do not sit in the middle of it.
+
+        The same rule as ``sloped_bands`` with no stronger band near: the
+        value changes when the top or bottom of the box is moved because the
+        box holds too little of its own band.
+        """
+        return self._ranges_where(False)
 
     @property
     def unsteady_bands(self) -> list[str]:
@@ -297,7 +331,7 @@ class BandRow:
         """
         out: list[str] = []
         for index, m in enumerate(self.measurements, start=1):
-            if m.get("band_seen") is False or self._depends_on_top_and_bottom(m) is not None:
+            if m.get("band_seen") is False or self._top_and_bottom_rule(m) is not None:
                 continue
             spread = net_range_percent(m)
             if spread is not None and spread >= WIDE_RANGE_PERCENT:
@@ -776,7 +810,8 @@ class QuantSession:
     def table(self, protein: str | None = None) -> dict[str, Any]:
         """Values for the data table of one target protein (the first by default).
 
-        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...]}``
+        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...],
+        "below_blank": [...]}``
         where each list has ``r`` entries, each a list of ``n`` values (None
         for a lane without a usable value) or None when that row is missing.
         "loading" holds the rows the target is divided by, whatever they are.
@@ -821,6 +856,13 @@ class QuantSession:
             "target": [line(row) for row, _partner in pairs],
             "loading": [
                 line(partner, reference=row is not None) for row, partner in pairs
+            ],
+            # Target lanes that are not above blank: they keep their value and
+            # their bar, and the table and the chart mark them.
+            "below_blank": [
+                [lane in row.blank_lanes for lane in range(1, lanes + 1)]
+                if row is not None and self.metric == METRIC_NET else None
+                for row, _partner in pairs
             ],
         }
 
@@ -871,7 +913,8 @@ class QuantSession:
         beside them; ``"joined_bands"`` (image, row, bands): boxes that hold
         two tops close together, measured as one band; ``"wide_range"`` (image, row, bands): boxes whose net
         volume changes by ``WIDE_RANGE_PERCENT`` or more when redrawn a pixel
-        or two away; ``"on_slope"`` (image, row, bands, full, sides): boxes
+        or two away; ``"low_box"`` (image, row, bands, full, sides): boxes that
+        are low for their band; ``"on_slope"`` (image, row, bands, full, sides): boxes
         whose value depends on where the box begins and ends (their range is
         wide and more than ``TOP_BOTTOM_TIMES`` the sides-only range; the
         largest of each range is given); ``"unboxed_band"`` (image, row, side):
@@ -945,6 +988,15 @@ class QuantSession:
                     "bands": ", ".join(name for name, _full, _sides in sloped),
                     "full": max(full for _name, full, _sides in sloped),
                     "sides": max(sides for _name, _full, sides in sloped),
+                }))
+            low = row.low_boxes
+            if low:
+                notes.append(("low_box", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(name for name, _full, _sides in low),
+                    "full": max(full for _name, full, _sides in low),
+                    "sides": max(sides for _name, _full, sides in low),
                 }))
             unsteady = row.unsteady_bands
             if unsteady:

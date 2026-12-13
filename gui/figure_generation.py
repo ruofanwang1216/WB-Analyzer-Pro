@@ -967,11 +967,16 @@ class _PrismBarPlotWidget(QWidget):
         grouped_values: list[list[float]],
         means: list[float],
         errors: list[float],
+        blank_marks: list[str] | None = None,
+        blank_note: str = "",
         style_config: FigureStyleConfig | None = None,
         title_hints: dict[str, str] | None = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
+        # Per group "all" / "some" / "": target values that are not above blank.
+        self._blank_marks = list(blank_marks or [])
+        self._blank_note = blank_note
         # Faint on-screen stand-ins for an empty axis title, so there is
         # something to double-click.  They are never exported.
         self._title_hints = dict(title_hints or {})
@@ -1533,6 +1538,9 @@ class _PrismBarPlotWidget(QWidget):
             x_title_h = QFontMetrics(self._font(config.x_title_font_size, config.x_title_bold)).height() + 10.0
 
         bottom = self._EDGE + x_axis_w / 2.0 + self._TICK_LEN + self._TICK_GAP + x_tick_h + x_title_h
+        if any(self._blank_marks):
+            # One line under the chart says what the dagger means.
+            bottom += fm.height() + 4.0
         return {
             "left": math.ceil(left),
             "top": math.ceil(top),
@@ -1728,6 +1736,30 @@ class _PrismBarPlotWidget(QWidget):
                 for off, val in zip(offsets, points):
                     painter.drawEllipse(QPointF(cx + off, y_to_px(val)), point_d / 2.0, point_d / 2.0)
 
+            mark = self._blank_marks[idx] if idx < len(self._blank_marks) else ""
+            if mark:
+                # A lane that is not above blank keeps its bar: the bar is
+                # hatched when none of its values is above blank, and a dagger
+                # stands above it.
+                if mark == "all":
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(QBrush(QColor("#FFFFFF")))
+                    painter.drawRect(rect.adjusted(border_w / 2.0, border_w / 2.0, -border_w / 2.0, 0.0))
+                    painter.setBrush(QBrush(ink, Qt.BrushStyle.BDiagPattern))
+                    painter.setPen(flat_pen(border_color, border_w) if border_w > 0 else Qt.PenStyle.NoPen)
+                    painter.drawRect(rect)
+                tops = [mean, mean + (err if cfg.show_error else 0.0)]
+                if cfg.show_scatter:
+                    tops += list(points)
+                mark_y = y_to_px(max(tops)) - 3.0
+                painter.setPen(QPen(ink, 1.0))
+                painter.setFont(self._font(cfg.tick_label_font_size, cfg.tick_label_bold))
+                painter.drawText(
+                    QRectF(cx - bar_w, mark_y - 40.0, 2.0 * bar_w, 40.0),
+                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
+                    BLANK_MARK,
+                )
+
         # Axes are drawn over the bars so the bar bases merge into the x axis.
         painter.setBrush(Qt.BrushStyle.NoBrush)
         frame_style = cfg.frame_style
@@ -1873,6 +1905,18 @@ class _PrismBarPlotWidget(QWidget):
         else:
             self._title_hit_rect = QRect()
 
+        if any(self._blank_marks) and self._blank_note:
+            note_font = self._font(cfg.tick_label_font_size, cfg.tick_label_bold)
+            note_h = float(QFontMetrics(note_font).height())
+            painter.setFont(note_font)
+            painter.setPen(QPen(ink, 1.0))
+            painter.drawText(
+                QRectF(self._EDGE / 2.0, float(size.height()) - self._EDGE / 2.0 - note_h,
+                       float(size.width()) - self._EDGE, note_h),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                self._blank_note,
+            )
+
         self._y_axis_hit_rect = layout["y_axis_hit_rect"]
         self._x_axis_hit_rect = layout["x_axis_hit_rect"]
         self._plot_rect_cache = QRect(plot)
@@ -1962,6 +2006,12 @@ _VALUES_COMBO_STYLE = (
     "image: url(theme:chevron-down); width: 10px; height: 10px; margin-right: 8px;"
     "}"
 )
+
+
+# Set after the value of a target lane that is not above blank (it cannot be
+# told from empty membrane), and above its bar in the chart.
+BLANK_MARK = "†"
+BLANK_MARK_NOTE = "† not above blank (cannot be told from empty membrane)"
 
 
 def _format_value(value: float) -> str:
@@ -2450,6 +2500,8 @@ class ColumnTableWindow(QMainWindow):
             grouped_values=grouped_values,
             means=means,
             errors=errors,
+            blank_marks=getattr(self, "_blank_marks", None),
+            blank_note=tr(BLANK_MARK_NOTE, self._language),
             style_config=self._figure_style_config,
             title_hints={
                 "x_title": tr("X axis title", self._language),
@@ -3280,7 +3332,7 @@ class ColumnTableWindow(QMainWindow):
     def _parse_float_from_item(item: QTableWidgetItem | None) -> float | None:
         if item is None:
             return None
-        text = item.text().strip()
+        text = item.text().replace(BLANK_MARK, "").strip()
         if not text:
             return None
         try:
@@ -3305,6 +3357,21 @@ class ColumnTableWindow(QMainWindow):
                 for group in range(self._samples)
             ])
         return target, reference
+
+    def _collect_blank_marks(self) -> list[str]:
+        """Per group: "all" when every target value is marked not above blank, "some", or ""."""
+        out: list[str] = []
+        if self._table is None:
+            return out
+        for group in range(self._samples):
+            texts = [
+                item.text() for rep_index in range(self._replicates)
+                if (item := self._table.item(rep_index * self._ROWS_PER_REPLICATE, 2 + group)) is not None
+                and item.text().strip()
+            ]
+            marked = [BLANK_MARK in text for text in texts]
+            out.append("all" if marked and all(marked) else "some" if any(marked) else "")
+        return out
 
     def _collect_target_loading_ratios(self) -> list[list[float]]:
         """Per group, target ÷ reference of every replicate that has both values."""
@@ -3563,11 +3630,18 @@ class ColumnTableWindow(QMainWindow):
                     lines = measured.get(key) or []
                     line = lines[rep_index] if rep_index < len(lines) else None
                     row = rep_index * self._ROWS_PER_REPLICATE + kind
+                    marks = (measured.get("below_blank") or []) if kind == 0 else []
+                    marked = marks[rep_index] if rep_index < len(marks) and marks[rep_index] else []
                     for group in range(self._samples):
                         value = line[group] if line is not None and group < len(line) else None
                         item = self._table.item(row, 2 + group)
                         if item is not None:
-                            item.setText("" if value is None else _format_value(value))
+                            below = value is not None and group < len(marked) and bool(marked[group])
+                            item.setText(
+                                "" if value is None
+                                else _format_value(value) + (f" {BLANK_MARK}" if below else "")
+                            )
+                            item.setToolTip(tr(BLANK_MARK_NOTE, self._language) if below else "")
         finally:
             self._suppress_item_changed = False
         self._refresh_table_language()
@@ -3730,6 +3804,7 @@ class ColumnTableWindow(QMainWindow):
                 normalization.error_bar(values, self._figure_style_config.error_kind) or 0.0
             )
 
+        self._blank_marks = self._collect_blank_marks()
         preview = self._build_figure_preview_widget(
             grouped_values=normalized_by_group,
             means=means,

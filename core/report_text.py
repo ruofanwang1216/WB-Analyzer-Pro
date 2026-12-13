@@ -204,8 +204,11 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     if net and info.get("background_method", "profile") == "profile":
         parts.append(
             "The background of each band was taken from its lane profile, the mean pixel "
-            "value of every row across the width of the box, over the rows of the box and up "
-            "to half its height above and below it. A straight baseline was drawn under the "
+            "value of every row across the width of the box, over the rows of the box and the "
+            "rows above and below it, up to 3.5 times the width of the bands of its row (the "
+            "median width at half height) from the middle of the box and at least half the "
+            "box height beyond it, but only half the box height beyond it where a stronger "
+            "band lay within 15 pixels, and never into another box. A straight baseline was drawn under the "
             "band between the valleys on either side of it; where the profile kept falling "
             "instead of forming a valley, the baseline ended where it touched the profile from "
             "below, and where a band leaned on a stronger band without a dip between them it "
@@ -300,6 +303,11 @@ def figure_legend(info: dict[str, Any]) -> str:
         elif replicates == 1:
             chart += " (n = 1)"
         parts.append(chart + ".")
+        if (info.get("blank") or {}).get("marked_in_chart"):
+            parts.append(
+                "A dagger (†) marks a lane that was not above blank: its value cannot be told "
+                "from empty membrane (its bar is hatched where none of its replicates was above blank)."
+            )
     parts.append(
         "Blots were cropped for presentation; the original uncropped blots, with the "
         f"cropped regions outlined, are shown in Supplementary Fig. S1 ({UNCROPPED_FILE})."

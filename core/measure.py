@@ -484,6 +484,20 @@ def profile_reach(height: float) -> int:
     return max(PROFILE_REACH_MIN_PX, int(np.floor(float(height) / 2.0 + 0.5)))
 
 
+# Where no stronger band is near, the baseline of a band may end this many
+# widths of the band (at half its height; the median of its band row) from the
+# middle of its box, so that a low box does not cut the flanks of its own band.
+REACH_BAND_WIDTHS = 3.5
+
+
+def wide_reach(height: float, width: float) -> int:
+    """Rows beyond a box of this height for a band this wide at half its height."""
+    return max(
+        profile_reach(height),
+        int(np.ceil(REACH_BAND_WIDTHS * float(width) - float(height) / 2.0)),
+    )
+
+
 def lane_profile(
     raw_image: np.ndarray,
     rect: tuple[float, float, float, float],
@@ -604,6 +618,33 @@ def stronger_band_nearby(
     return bool(float(profile[outside].max()) > peak + needed)
 
 
+def _line_under(smooth: np.ndarray, above: int, below: int, peak: int) -> tuple[int, int]:
+    """Ends of the lowest line under ``peak`` that touches the profile from below.
+
+    The rows from ``above`` to ``below`` are wrapped from underneath (their
+    lower convex hull); the piece of that wrap that passes under ``peak`` is
+    returned.  It is ``(above, below)`` itself when the profile nowhere sags
+    under the straight line between the two.
+    """
+    hull: list[int] = []
+    for index in range(above, below + 1):
+        while len(hull) >= 2:
+            first, second = hull[-2], hull[-1]
+            # Drop ``second`` when it lies on or above the line first -> index.
+            cross = (second - first) * (smooth[index] - smooth[first]) - (index - first) * (
+                smooth[second] - smooth[first]
+            )
+            if cross <= 0:
+                hull.pop()
+            else:
+                break
+        hull.append(index)
+    for first, second in zip(hull, hull[1:]):
+        if first <= peak <= second:
+            return first, second
+    return above, below
+
+
 def profile_background(
     raw_image: np.ndarray,
     spec: dict[str, Any],
@@ -647,7 +688,9 @@ def profile_background(
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
-    sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"))
+    sums, counts, first = lane_profile(
+        raw_image, rect, spec.get("to_canvas"), reach=spec.get("reach"),
+    )
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
         "kinds": None,
@@ -746,6 +789,27 @@ def profile_background(
             above = touching(below, -1)
         if kinds[1] == ANCHOR_TANGENT and kinds[-1] != ANCHOR_SHOULDER:
             below = touching(above, 1)
+    if (
+        given is None and spec.get("reach") is not None and not limited
+        and ANCHOR_SHOULDER not in (kinds[-1], kinds[1]) and below > above
+    ):
+        # With the longer reach the two ends can lie far apart, and the
+        # profile may sag under the straight line between them (a slow fall
+        # beside the band, or a dip the box cuts off).  The baseline is then
+        # the lowest line under the band that touches the profile on both
+        # sides of its top.
+        usual = profile_background(
+            raw_image, {key: value for key, value in spec.items() if key != "reach"},
+            light_on_dark=light_on_dark,
+        )
+        if usual["rows"] == (first + low + above, first + low + below):
+            # The longer reach found the same two ends: nothing changes.
+            return usual
+        hull_above, hull_below = _line_under(smooth, above, below, peak)
+        if hull_above != above:
+            above, kinds[-1] = hull_above, ANCHOR_TANGENT
+        if hull_below != below:
+            below, kinds[1] = hull_below, ANCHOR_TANGENT
     span = np.arange(above, below + 1)
     if limited:
         baseline = (
@@ -781,6 +845,123 @@ def profile_background(
         kinds=(kinds[-1], kinds[1]),
     )
     return result
+
+
+def band_width(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    *,
+    light_on_dark: bool = True,
+) -> float | None:
+    """Width of the band of a box at half its height, in rows of the image as shown.
+
+    Taken on the smoothed lane profile over the baseline that half the box
+    height allows (``profile_reach``), between the two places where the band
+    falls to half of its top, to a fraction of a row.  None when the box holds
+    nothing above its baseline, or its band leans on a stronger one.
+    """
+    spec = {key: value for key, value in spec.items() if key not in ("reach", "ends")}
+    found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
+    if not found["net"] or found["net"] <= 0 or found["rows"] is None:
+        return None
+    if ANCHOR_SHOULDER in (found["kinds"] or ()):
+        return None
+    sums, counts, first = lane_profile(raw_image, tuple(spec["rect"]), spec.get("to_canvas"))
+    above, below = found["rows"][0] - first, found["rows"][1] - first
+    if below - above < 2 or np.any(counts[above:below + 1] <= 0):
+        return None
+    sign = 1.0 if light_on_dark else -1.0
+    smooth = _smoothed(sign * sums[above:below + 1] / counts[above:below + 1])
+    over = smooth - np.interp(np.arange(len(smooth)), (0, len(smooth) - 1), (smooth[0], smooth[-1]))
+    top = int(np.argmax(over))
+    half = float(over[top]) / 2.0
+    if half <= 0:
+        return None
+
+    def side(step: int) -> float:
+        index = top
+        while 0 <= index + step < len(over) and over[index + step] >= half:
+            index += step
+        beyond = index + step
+        if not 0 <= beyond < len(over):
+            return abs(index - top) + 0.5
+        return abs(index - top) + float((over[index] - half) / (over[index] - over[beyond]))
+
+    return side(-1) + side(1)
+
+
+def _rows_to_another_box(rect: tuple, others: list[tuple]) -> float:
+    """Rows between a box and the nearest other box above or below it."""
+    x, y, width, height = rect
+    free = float("inf")
+    for other_x, other_y, other_w, other_h in others:
+        if other_x < x + width and x < other_x + other_w:
+            if other_y + other_h <= y:
+                free = min(free, y - (other_y + other_h))
+            elif other_y >= y + height:
+                free = min(free, other_y - (y + height))
+            else:
+                free = 0.0
+    return free
+
+
+def set_baseline_reach(
+    raw_image: np.ndarray,
+    band_rois: list[dict],
+    *,
+    noise: float,
+) -> None:
+    """Say for every box how far its baseline on the lane profile may reach.
+
+    A low box cuts the flanks of its own band when the baseline may end only
+    half a box height beyond it.  So the baseline of a box may end
+    ``REACH_BAND_WIDTHS`` widths of the band from the middle of the box, where
+    the width is the median width at half height of the bands of its band row
+    (``band_width``; one reach for all lanes of a row).  It stays as it was:
+
+    - for a box with a stronger band close by (``stronger_band_nearby``): the
+      baseline must not run up the flank of that band;
+    - for a box whose top or bottom the user set;
+    - never further than to the next box above or below.
+
+    Writes ``spec["reach"]`` into the lane-profile spec of the box and of its
+    moved boxes (the robustness range), and ``near_stronger`` and
+    ``band_width`` into the box itself.
+    """
+    specs = [roi.get("profile") or roi.get("compare_profile") for roi in band_rois]
+    rects = [tuple(float(v) for v in spec["rect"]) if spec else None for spec in specs]
+    widths: dict[Any, list[float]] = {}
+    for roi, spec in zip(band_rois, specs):
+        if spec is None:
+            continue
+        light = bool(roi.get("light_on_dark", True))
+        roi["near_stronger"] = stronger_band_nearby(raw_image, spec, noise=noise, light_on_dark=light)
+        if spec.get("limited") or roi["near_stronger"]:
+            continue
+        width = band_width(raw_image, spec, light_on_dark=light)
+        if width:
+            widths.setdefault(roi.get("band"), []).append(width)
+    for position, (roi, spec) in enumerate(zip(band_rois, specs)):
+        if spec is None:
+            continue
+        found = widths.get(roi.get("band"))
+        roi["band_width"] = round(float(np.median(found)), 2) if found else None
+        if not found or spec.get("limited") or roi["near_stronger"]:
+            continue
+        others = [rect for index, rect in enumerate(rects) if rect is not None and index != position]
+
+        def widen(one: dict) -> None:
+            rect = tuple(float(v) for v in one["rect"])
+            usual = profile_reach(rect[3])
+            free = _rows_to_another_box(rect, others)
+            reach = max(usual, int(min(wide_reach(rect[3], roi["band_width"]), free)))
+            if reach > usual:
+                one["reach"] = reach
+
+        widen(spec)
+        for variant in roi.get("robustness") or ():
+            if isinstance(variant, dict) and "profile" in variant:
+                widen(variant["profile"])
 
 
 # Robustness range: the box is measured again a little moved and a little
@@ -892,7 +1073,7 @@ def _sideways_range(
         done.add((x, width))
         beside = profile_background(
             raw_image,
-            {**other, "rect": (x, y, width, height), "ends": ends},
+            {**other, "rect": (x, y, width, height), "ends": ends, "reach": spec.get("reach")},
             light_on_dark=light_on_dark,
         )
         if beside["net"] is not None:

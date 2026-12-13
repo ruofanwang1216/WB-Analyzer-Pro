@@ -1019,7 +1019,7 @@ class QuantifyMixin:
 
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
-        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array, stronger_band_nearby
+        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array, set_baseline_reach
 
         slot = self._slot_states[slot_index]
         path = slot.get("path")
@@ -1030,6 +1030,12 @@ class QuantifyMixin:
         rows: list[list[dict]] = []
         if raw is not None and self._quant_state(slot_index)["detections"]:
             band_rois = self._quant_band_rois(slot_index)
+            try:
+                # How far each baseline may reach: by the width of the bands
+                # of its row, and no further than before beside a stronger band.
+                set_baseline_reach(raw, band_rois, noise=self._quant_pixel_noise(slot_index))
+            except Exception:
+                log.exception("Setting the reach of the baselines failed")
             try:
                 results = measure_all_lanes_in_array(
                     raw, canvas.map_canvas_rois_to_raw(band_rois)
@@ -1056,14 +1062,9 @@ class QuantifyMixin:
                 measured["band_divides"] = list(parted)
                 if "profile" in roi:
                     # A stronger band close above or below: the band stands on its tail.
-                    try:
-                        measured["Near stronger"] = bool(band_seen) and stronger_band_nearby(
-                            raw, roi["profile"], noise=self._quant_pixel_noise(slot_index),
-                            light_on_dark=bool(roi.get("light_on_dark", True)),
-                        )
-                    except Exception:
-                        log.exception("Looking for a stronger band beside a box failed")
-                        measured["Near stronger"] = False
+                    measured["Near stronger"] = bool(band_seen) and bool(roi.get("near_stronger"))
+                    measured["Baseline reach"] = roi["profile"].get("reach")
+                    measured["Band width"] = roi.get("band_width")
                 measured.update(
                     box_x=roi["x"], box_y=roi["y"],
                     box_width=roi["width"], box_height=roi["height"],
@@ -1154,8 +1155,8 @@ class QuantifyMixin:
                                 "signal; one strip: the other side is at the image border or "
                                 "another box"),
             ("Box cuts band", "yes: the band reaches past the top and bottom of its box; the "
-                              "baseline can follow it for up to half the height of the box, a "
-                              "band taller than that is measured too low"
+                              "baseline follows the band beyond the box, but a taller box is "
+                              "the better measurement"
              if profiled else "yes: the band reaches past the top and bottom of its box, so the "
                               "background strips lie on the band and the net volume is too low"),
             ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "

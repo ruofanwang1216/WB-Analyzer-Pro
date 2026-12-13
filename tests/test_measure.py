@@ -250,7 +250,13 @@ class CanvasScientificIntegrityTests(unittest.TestCase):
             raw, rois = measure.call_args.args
             self.assertIs(raw, canvas.raw_pixels_for_estimation())
             np.testing.assert_array_equal(raw, pixels)
-            self.assertEqual(rois, expected)
+            # What the measuring step adds to a box (how far its baseline may
+            # reach) is no geometry: the boxes themselves are the mapped ones.
+            added = ("near_stronger", "band_width")
+            self.assertEqual(
+                [{key: value for key, value in roi.items() if key not in added} for roi in rois],
+                expected,
+            )
             window.close()
 
     def test_flip_and_undo_keep_original_path_and_create_no_tiff(self) -> None:

@@ -20,3 +20,17 @@ its own band.
   above and below with the reach as now.
 
 The images are not in the repository (they are made from Skye's raw blots).
+
+## Round 4: the reach set by the width of the band (built into the app)
+
+- `sr007_width.py`: the width of a band at half its height on the lane profile
+  (now `core.measure.band_width`).
+- `sr007_truth_w.py`, `sr007_truth_w_tab.py` → `truth_w_tables.csv` and
+  `sr007_real_w.py`, `sr007_real_w_tab.py` → `real_w.csv`, `real_w_tables.csv`:
+  the truth set and the 24 samples again with the reach counted in widths of
+  the band row (median width at half height): half the box + 1.5 or 2 widths,
+  and 3, 3.5 or 4 widths from the middle of the box, beside "now" and
+  "half + 8 rows". 3.5 widths from the middle was built.
+- `sr007_truth_built.py` → `truth_built_tables.csv`: the truth set measured
+  through the app's own functions as built (`set_baseline_reach`, with the
+  baseline kept under the profile).

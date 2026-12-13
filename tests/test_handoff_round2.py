@@ -65,7 +65,7 @@ def test_the_rule_at_its_edges(low, high, side_low, side_high, code):
 def test_a_low_box_on_a_band_of_its_own_is_not_called_a_band_on_a_slope():
     # The same ranges without a stronger band nearby (sample 02: tight boxes on clean bands).
     codes = [found for found, _d in codes_of([box(1000.0, 500.0, 1500.0, 950.0, 1050.0, near=False)])]
-    assert "on_slope" not in codes and "wide_range" in codes
+    assert "on_slope" not in codes and "wide_range" not in codes and "low_box" in codes
     # A baseline cut at the box edge counts as leaning on a stronger band.
     leaning = box(1000.0, 500.0, 1500.0, 950.0, 1050.0, near=False,
                   source="lane profile: box edge above, valley below")

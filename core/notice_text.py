@@ -181,6 +181,18 @@ def notice_lines(
             "same height, and do not report amounts.",
             where=where, full=f"{float(d['full']):.0f}", sides=f"{float(d['sides']):.0f}",
         ))
+    for code, d in warnings:
+        if code != "low_box":
+            continue
+        lines.append(say(
+            "Box low for its band: {where}",
+            "In {where} the value depends on where the box begins and ends (up to ±{full}%; "
+            "moving the sides only, ±{sides}%): the box is low for its band, or does not sit "
+            "in the middle of it. Make the boxes of this row taller, all to the same height.",
+            where=tr("{image} row {row} ({bands})", language,
+                     **{**d, "bands": band_ranges(str(d["bands"])) if short else d["bands"]}),
+            full=f"{float(d['full']):.0f}", sides=f"{float(d['sides']):.0f}",
+        ))
     if unsteady:
         lines.append(say(
             "Value changes with the box position: {where}",

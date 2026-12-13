@@ -24,7 +24,7 @@ from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
 from core import band_clarity, blank, measure, provenance
 from core.quant_session import (
-    ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
+    METRIC_NET, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
 )
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import LANG_EN, tr
@@ -246,6 +246,10 @@ class ExportMixin:
                      ])}
                     for row in rows if row.blank_bands
                 ],
+                # A target lane that is not above blank is marked in the chart.
+                "marked_in_chart": any(
+                    row.role == ROLE_TARGET and row.blank_lanes for row in rows
+                ) and session.metric == METRIC_NET,
             },
             "images": images,
         }
@@ -276,6 +280,8 @@ class ExportMixin:
                         "background_per_px": m.get("Background"),
                         "background_from": m.get("Background from"),
                         "baseline_rows": m.get("Baseline rows"),
+                        "baseline_reach_rows": m.get("Baseline reach"),
+                        "band_width_rows": m.get("Band width"),
                         "box_cuts_band": m.get("Cuts band"),
                         "net_volume": m.get("Net IntDen"),
                         "net_volume_range": (
@@ -344,7 +350,14 @@ class ExportMixin:
             "background": background_method_text(self._quant_session.background_method),
             "background_method": self._quant_session.background_method,
             "settings": {
-                "profile_reach_px": f"half the box height, at least {measure.PROFILE_REACH_MIN_PX}",
+                "profile_reach_px": (
+                    f"{measure.REACH_BAND_WIDTHS} band widths (median width at half height of the "
+                    f"band row) from the middle of the box, at least half the box height beyond "
+                    f"the box and at least {measure.PROFILE_REACH_MIN_PX}; half the box height "
+                    f"beyond the box where a stronger band is within {measure.NEAR_STRONGER_PX} px "
+                    f"or the top or bottom was set by hand; never into another box"
+                ),
+                "baseline_reach_band_widths": measure.REACH_BAND_WIDTHS,
                 "profile_smoothing": "1-2-1 over three rows, to find the ends of the baseline",
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,

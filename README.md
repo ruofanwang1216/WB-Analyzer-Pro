@@ -85,7 +85,17 @@ baseline drawn under the band on its lane profile. **Raw volume** (the sum of
 the pixel values inside the box) can be chosen instead.
 
 The lane profile is the mean pixel value of every row across the width of the
-box, for the rows of the box and up to half its height above and below it.
+box, for the rows of the box and the rows above and below it. How far the
+baseline may end from the box is set by the band, not by the box: up to 3.5
+times the width of the bands of the row (their median width at half height)
+from the middle of the box, and at least half the box height beyond it. So a
+low box does not cut the flanks of its own band, and the value does not depend
+on how tall the box happens to be. Where a stronger band lies within 15
+pixels, or the top or bottom of the box was set by hand, the baseline may end
+only half the box height beyond the box, as in earlier builds, and it never
+runs into another box. Where the longer reach moves an end of the baseline,
+the line is kept under the profile: if the profile sags below the straight
+line between the two ends, an end moves in to where the line touches it.
 From the strongest row inside the box the profile is followed upwards and
 downwards to the valley on either side, and a straight baseline joins the two
 valleys, as when a peak is closed by hand on a lane plot. Two cases have no
@@ -122,9 +132,10 @@ sloped membrane). That way cannot measure a band on the tail of another band
 and reads a band taller than its box too low. It is kept under **Experiment ▸
 Background method ▸ Strips (version 1.0)** so that earlier results can be
 repeated, and an experiment file saved with version 1.0 opens with it. On
-ordinary bands the two ways agree: on the 24 sample blots the ratios between
-the lanes of a row differ by a median of 3%, and the lane profile reads about
-8% higher, because it includes the faint edges of a band outside its box.
+ordinary bands the two ways give similar ratios: on the 24 sample blots the
+ratio of a lane to the first lane of its row differs by a median of 5%
+between them, and the lane profile reads about 15% higher, because it counts
+the flanks of a band outside its box.
 
 Numbers from version 1.1 on are therefore not the same as those of version
 1.0 unless the strips are chosen. Every export says which was used: the
@@ -147,8 +158,8 @@ The app warns, in the notices under the **Band rows** list and in the export, wh
 - a **band reaches past its box** at the top and bottom, so that the
   band is taller than the box (strips directly above and below the box stand
   more than 8% of the band's height above the strips beyond them). The
-  baseline follows a band for up to half the height of its box; a band taller
-  than that is measured too low: make the box taller. The workbook has a **Box cuts band** column;
+  baseline follows a band beyond its box, but a box that holds its band is
+  the better measurement: make the box taller. The workbook has a **Box cuts band** column;
 - **no ratio is calculated** for a lane, because the box it would be divided
   by holds no band or measures zero or less. The lane is left empty in the
   data table and does not count as a replicate.
@@ -166,7 +177,9 @@ row. Nothing is subtracted from any net volume. A box that measures no more
 than the limit is **not above blank**: it cannot be told from empty membrane
 (a lane without the protein, for example). It keeps the value it measured, so
 that such a lane still has its bar in the chart, but that value is noise and
-not an amount; no ratio is calculated from a loading-control box that is not
+not an amount. In the data table the value carries a dagger (†); in the chart
+a dagger stands above its bar, the bar is hatched when none of its replicates
+is above blank, and a line under the chart says what the dagger means; no ratio is calculated from a loading-control box that is not
 above blank. A box above the limit but under 4 times the limit is **detected,
 quantify with caution**: the band is there, its amount is uncertain. With
 fewer than 50 blank boxes on an image there is no limit, and the **Blank**
@@ -192,7 +205,9 @@ neighbour. The Notices then name the row
 and its lanes (**Value depends on box top and bottom**): compare the lanes
 within the row only, with all boxes at the same height, and do not report
 amounts. Setting the top and bottom by hand does not make such a value
-steadier.
+steadier. Where the same holds with no stronger band near, the box is low for
+its band or does not sit in the middle of it (**Box low for its band**): make
+the boxes of the row taller, all to the same height.
 
 One background method is used for a whole analysis. For every box the
 workbook, `batch_bands.csv` and `analysis_record.json` also give the net
@@ -207,6 +222,12 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   read 33%, 25% and 5% low with 10, 12 and 15 pixels between the bands, and
   the ratios between its lanes were off by 29%, 12% and 2%. Report ratios
   only for such bands. The strips of version 1.0 give no value there at all.
+- Bands of known amount with the shapes of real bands (`benchmark/results/low_box`)
+  are read 10 to 14% low at every box height: the faint skirt of a band beyond
+  the first dip of the noise is not counted. It is the same share in every
+  lane, so ratios hold (an 8-fold step is read within 3%). A box of 8 pixels
+  or less keeps a wide robustness range (about ±22%) however far the baseline
+  reaches; the notice **Box low for its band** names such rows.
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.
