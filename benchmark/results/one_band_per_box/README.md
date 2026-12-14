@@ -16,3 +16,6 @@ only the rows of the box are summed. Nothing here is in the app.
   `benchmark/score.py`.
 - `r6_cut.py` -> `cut_between_bands.txt`: prototype of where a row of boxes
   holds two bands (a dip, or a bulge without a dip). Thresholds untested.
+- `r6_under.py`: the weak band under a strong one (`benchmark/under`) with
+  its given boxes, now against way B (no difference: -26 / -23 / -4 to -6% at
+  10 / 12 / 15 px in both).
