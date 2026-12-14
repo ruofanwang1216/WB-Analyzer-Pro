@@ -203,12 +203,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def build_from_measured_rows(self, rows: list[dict], lane_names: list[str]) -> bool:
         """One blot strip per measured row, cropped the way Auto fill crops.
 
-        Each strip runs from its own first box to its last one, so every row
-        fills its frame and the lanes of the rows sit under each other, also
-        when the rows come from separately cut strips of membrane; where a
-        band is wider than its box (``band_sides``) the strip takes it in.  The height
-        is set by the bands themselves (``band_spans``), not by the roomier
-        measuring boxes.  The H and V margins are added round that.
+        The lanes of the strips sit exactly under each other and every strip
+        is shown at the same size (``_aligned_sides``): rows of one image are
+        cut from the same columns, so their bands stand as they do on the
+        membrane, and rows of different images (separately cut strips of
+        membrane, a loading control on its own image) are cut so that their
+        first and last lane fall on the same places of the frame.  Where a
+        band is wider than its box (``band_sides``) the strips take it in.
+        The height is set by the bands themselves (``band_spans``), not by
+        the roomier measuring boxes.  The H and V margins are added round that.
         """
         rows = rows[: self._blots_spin.maximum()]
         if not rows:
@@ -228,20 +231,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         h_margin = float(self._auto_fit_h_margin.value())
         v_margin = float(self._auto_fit_v_margin.value())
         frame_width_pt = 0.0
+        aligned = self._aligned_sides(rows[: len(panel.blot_slots)], lane_count, h_margin)
         for slot_index, (slot, row) in enumerate(zip(panel.blot_slots, rows)):
             size = row.get("image_size")
-            image_w = float(size.width()) if size is not None else float("inf")
             image_h = float(size.height()) if size is not None else float("inf")
             spans = row.get("band_spans") or [(box.top(), box.bottom()) for box in row["boxes"]]
-            # From side to side: the boxes, or the bands where one is wider than its box.
-            sides = row.get("band_sides") or [(0, 0)] * len(row["boxes"])
-            left = min(box.left() - float(side[0]) for box, side in zip(row["boxes"], sides))
-            right = max(box.right() + float(side[1]) for box, side in zip(row["boxes"], sides))
+            left, right = aligned[slot_index]
             top = min(span[0] for span in spans)
             bottom = max(span[1] for span in spans)
-            left = max(0.0, left - h_margin)
             top = max(0.0, top - v_margin)
-            right = min(image_w, right + h_margin)
             bottom = min(image_h, bottom + v_margin)
             if right - left < 1.0 or bottom - top < 1.0:
                 continue
@@ -299,6 +297,93 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._canvas.fit_frame_content_to_view()
         self.go_to_step(2)
         return True
+
+    @staticmethod
+    def _aligned_sides(rows: list[dict], lane_count: int, h_margin: float) -> list[tuple[float, float]]:
+        """Left and right edge of the strip of every measured row, lanes under each other.
+
+        Each row needs the columns from its first box to its last one (or its
+        bands, where one is wider than its box) and the H margin.  Then:
+
+        - rows of one image (shown the same way) whose lanes stand under each
+          other get the same columns, the widest any of them needs: same
+          scale, bands as on the membrane;
+        - rows that do not share their lanes (other images, or two strips of
+          membrane laid side by side on one image) are fitted to each other
+          by their lanes: every strip is cut the same share of its lane span
+          (middle of the first lane to middle of the last) beyond its first
+          and its last lane, the largest share any of them needs.  First and
+          last lane then fall on the same places of the frame in every strip.
+
+        A row with another number of boxes than the figure has lanes, or with
+        one lane only, cannot be fitted to the others and keeps its own edges.
+        A strip never leaves its image: at an image edge it ends there.
+        """
+        needed: list[tuple[float, float]] = []
+        for row in rows:
+            sides = row.get("band_sides") or [(0, 0)] * len(row["boxes"])
+            left = min(box.left() - float(side[0]) for box, side in zip(row["boxes"], sides))
+            right = max(box.right() + float(side[1]) for box, side in zip(row["boxes"], sides))
+            needed.append((left - h_margin, right + h_margin))
+
+        def image_of(row: dict) -> tuple:
+            geometry = row.get("geometry_transform")
+            return (
+                str(row.get("image_path")),
+                repr(sorted(geometry.items())) if isinstance(geometry, dict) else "",
+            )
+
+        # One entry per set of rows that share an image and their lanes:
+        # its rows, the columns they need, and its lane span.
+        sets: list[dict] = []
+        for index, row in enumerate(rows):
+            if len(row["boxes"]) != lane_count or lane_count < 2:
+                continue
+            centres = sorted(box.center().x() for box in row["boxes"])
+            first, last = centres[0], centres[-1]
+            if last - first < 1.0:
+                continue
+            # "Under each other": first and last lane within a quarter of the
+            # distance between two lanes.
+            near = 0.25 * (last - first) / (lane_count - 1)
+            image = image_of(row)
+            entry = next(
+                (
+                    e
+                    for e in sets
+                    if e["image"] == image
+                    and abs(e["first"][0] - first) <= near
+                    and abs(e["last"][0] - last) <= near
+                ),
+                None,
+            )
+            if entry is None:
+                entry = {"image": image, "rows": [], "first": [], "last": []}
+                sets.append(entry)
+            entry["rows"].append(index)
+            entry["first"].append(first)
+            entry["last"].append(last)
+        for entry in sets:
+            entry["left"] = min(needed[index][0] for index in entry["rows"])
+            entry["right"] = max(needed[index][1] for index in entry["rows"])
+            entry["a"] = sum(entry["first"]) / len(entry["first"])
+            entry["b"] = sum(entry["last"]) / len(entry["last"])
+            entry["span"] = entry["b"] - entry["a"]
+        before = max(((e["a"] - e["left"]) / e["span"] for e in sets), default=0.0)
+        after = max(((e["right"] - e["b"]) / e["span"] for e in sets), default=0.0)
+
+        out = list(needed)
+        for entry in sets:
+            left = entry["a"] - before * entry["span"]
+            right = entry["b"] + after * entry["span"]
+            for index in entry["rows"]:
+                out[index] = (left, right)
+        clipped: list[tuple[float, float]] = []
+        for row, (left, right) in zip(rows, out):
+            size = row.get("image_size")
+            image_w = float(size.width()) if size is not None else float("inf")
+            clipped.append((max(0.0, left), min(image_w, right)))
+        return clipped
 
     def build_from_measured_rows_once(self) -> bool:
         """Build the figure from the measured rows the first time the workspace opens.

@@ -247,16 +247,17 @@ class ExportPackageTests(FlowCase):
         rows = self._rows(window)
         margin = figure._auto_fit_h_margin.value()
         self.assertEqual((margin, figure._auto_fit_v_margin.value()), (2, 2))
+        # The rows of one blot are cut from the same columns, from the first box
+        # of any row to the last box of any row plus the H margin: the strips
+        # have one scale and their lanes stand under each other.
+        lefts = [m["box_x"] for row in rows for m in row.measurements]
+        rights = [m["box_x"] + m["box_width"] for row in rows for m in row.measurements]
         for slot, row in zip(panel.blot_slots, rows):
             crop = slot.fit_box
-            xs = [m["box_x"] for m in row.measurements]
             ys = [m["box_y"] for m in row.measurements]
-            box_w = row.measurements[0]["box_width"]
             box_h = row.measurements[0]["box_height"]
-            # Each strip runs from its own first box to its last one, plus the
-            # H margin, so every row fills its frame and the lanes line up.
-            self.assertAlmostEqual(crop.x, min(xs) - margin)
-            self.assertAlmostEqual(crop.x + crop.w, max(xs) + box_w + margin)
+            self.assertAlmostEqual(crop.x, min(lefts) - margin)
+            self.assertAlmostEqual(crop.x + crop.w, max(rights) + margin)
             # The height follows the bands, not the roomier measuring boxes.
             self.assertGreaterEqual(crop.y, min(ys) - margin)
             self.assertLessEqual(crop.y + crop.h, max(ys) + box_h + margin)

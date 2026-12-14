@@ -332,7 +332,10 @@ The figure is there when the workspace opens: it is built from the rows
 measured in Quantify & Plot, one strip per target and loading row, cropped
 round its boxes and labelled with the protein names and the lane names (lane
 names too wide for their lanes are set smaller, so they do not run into each
-other). **Use Measured Bands** builds it again after changes in Quantify &
+other). The strips have one scale and their lanes stand under each other:
+rows of one blot are cut from the same columns of the image, and rows of
+different blots are cut so that their first and last lane fall on the same
+places of the frame. **Use Measured Bands** builds it again after changes in Quantify &
 Plot. Everything stays editable: frames, labels, conditions table, text and
 lines. **Reset** then **New Blot Frames** starts from an empty layout instead,
 and **Open a Saved Blot** / **Open a Saved Template** reuse earlier work.
