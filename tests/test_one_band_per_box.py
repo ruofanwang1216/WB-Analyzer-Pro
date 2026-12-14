@@ -130,3 +130,119 @@ def test_the_notice_names_the_lane_of_a_band_wider_than_its_box():
     table = session.band_table() if hasattr(session, "band_table") else None
     if table:
         assert [r["Band wider than box"] for r in table] == ["no", "no", "yes"]
+
+
+# ── A shortened box keeps the baseline of the box as it was (handoff round 8) ──
+
+def weak_under_strong(seed: int = 5):
+    """Six lanes: a faint band at row 60 with a band five times as strong 9 rows below."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:120, 0:20 + LANES * PITCH + 10].astype(float)
+    image = 3000.0 + rng.normal(0.0, 30.0, yy.shape)
+    for lane in range(LANES):
+        left = 20 + lane * PITCH
+        inside = (xx >= left + 2) & (xx < left + WIDTH - 2)
+        top = 3000.0 * (1.0 + 0.2 * lane)
+        image += inside * top * np.exp(-0.5 * ((yy - 60.0) / 1.8) ** 2)
+        image += inside * 0.9 * top * np.exp(-0.5 * ((yy - 67.0) / 1.8) ** 2)
+        image += inside * 6.0 * top * np.exp(-0.5 * ((yy - 78.0) / 2.6) ** 2)
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+def test_a_cut_box_is_summed_over_the_baseline_of_the_box_it_was_cut_from():
+    from core.measure import group_box
+
+    image = two_band_blot(apart=8.0, second=0.9)
+    whole = {"rect": (20.0, 54.0, 24.0, 20.0), "to_canvas": None}
+    cut = {"rect": (20.0, 54.0, 24.0, 10.0), "to_canvas": None, "group": (54.0, 74.0)}
+    rest = {"rect": (20.0, 64.0, 24.0, 10.0), "to_canvas": None, "group": (54.0, 74.0)}
+    assert group_box(cut) == (20.0, 54.0, 24.0, 20.0)
+    both = profile_background(image, whole)
+    upper, lower = profile_background(image, cut), profile_background(image, rest)
+    # The two ends are those of the uncut box, and its two parts add up to it.
+    assert upper["rows"] == both["rows"] == lower["rows"]
+    assert upper["group"] == (54.0, 74.0)
+    assert abs(upper["net"] + lower["net"] - both["net"]) < 1e-6 * both["net"]
+    assert upper["area"] == 24 * 10 and not upper["joined"] and both["joined"]
+    # A group no taller than the box is no group.
+    plain = profile_background(image, {"rect": whole["rect"], "to_canvas": None, "group": (56.0, 70.0)})
+    assert plain["net"] == both["net"] and "group" not in plain
+
+
+def test_a_cut_box_beside_a_stronger_band_does_not_take_its_baseline_from_the_second_band():
+    from core.measure import set_baseline_reach
+
+    image = weak_under_strong()
+    def rois(top, height, group=None):
+        out = []
+        for lane in range(LANES):
+            rect = (20.0 + lane * PITCH, top, float(WIDTH), height)
+            spec = {"rect": rect, "to_canvas": None, **({"group": group} if group else {})}
+            out.append({"x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3],
+                        "lane": lane + 1, "band": 1, "profile": spec})
+        return out
+
+    uncut, alone, kept = rois(55.0, 16.0), rois(55.0, 9.0), rois(55.0, 9.0, (55.0, 71.0))
+    for one in (uncut, alone, kept):
+        set_baseline_reach(image, one, noise=30.0)
+    # The row stands beside a stronger band: the reach stays half the box, of the uncut box.
+    assert all(roi["near_stronger"] for roi in uncut + kept)
+    assert all("reach" not in roi["profile"] for roi in uncut + kept)
+    whole = measure_all_lanes_in_array(image, uncut)
+    low = measure_all_lanes_in_array(image, alone)
+    group = measure_all_lanes_in_array(image, kept)
+    for w, a, g in zip(whole, low, group):
+        assert g["Baseline rows"] == w["Baseline rows"] and g["Baseline box"] == [55.0, 71.0]
+        assert a["Baseline box"] is None
+        # Found on the cut box alone, the baseline ends on the second band and the value falls.
+        assert a["Baseline rows"][1] < g["Baseline rows"][1]
+        assert a["Net IntDen"] < 0.9 * g["Net IntDen"] < 0.9 * w["Net IntDen"]
+    # One pixel up or down moves every lane alike: the baseline does not move with the box.
+    def moved(by):
+        return [m["Net IntDen"] for m in measure_all_lanes_in_array(image, rois(55.0 + by, 9.0, (55.0, 71.0)))]
+    base = np.array([m["Net IntDen"] for m in group])
+    for by in (-1.0, 1.0):
+        change = np.array(moved(by)) / base
+        assert change.max() - change.min() < 0.08, change
+
+
+def test_what_is_kept_for_a_box_after_the_user_changes_it():
+    from core.measure import group_after_edit
+
+    # Made lower: the box as it was is kept.  Made taller again: nothing is.
+    assert group_after_edit((50.0, 60.0), None, (50.0, 57.0), resized=True) == (50.0, 60.0)
+    assert group_after_edit((50.0, 57.0), (50.0, 60.0), (50.0, 55.0), resized=True) == (50.0, 60.0)
+    assert group_after_edit((50.0, 57.0), (50.0, 60.0), (50.0, 60.0), resized=True) is None
+    assert group_after_edit((50.0, 60.0), None, (48.0, 62.0), resized=True) is None
+    assert group_after_edit((50.0, 60.0), None, (50.0, 60.0), resized=True) is None      # a side only
+    # Moved: a box without one gets none; one that has it keeps it as it is, also there and back.
+    assert group_after_edit((50.0, 60.0), None, (51.0, 61.0), resized=False) is None
+    assert group_after_edit((50.0, 57.0), (50.0, 60.0), (49.0, 56.0), resized=False) == (50.0, 60.0)
+    assert group_after_edit((49.0, 56.0), (50.0, 60.0), (50.0, 57.0), resized=False) == (50.0, 60.0)
+    # Moved away from it: nothing is kept.
+    assert group_after_edit((50.0, 57.0), (50.0, 60.0), (60.0, 67.0), resized=False) is None
+
+
+def test_blank_boxes_of_a_cut_row_are_measured_over_a_taller_box_too():
+    from unittest.mock import patch
+    from core import blank
+
+    image = two_band_blot(apart=40.0, second=0.0)
+    row = boxes(56.0, 8.0)
+    taken = blank.occupied(image)
+    seen: list[dict] = []
+    real = blank.profile_background
+
+    def spy(raw, spec, **kwargs):
+        seen.append(dict(spec))
+        return real(raw, spec, **kwargs)
+
+    with patch.object(blank, "profile_background", spy):
+        blank.blank_of_row(image, taken, row, [row], group=(0.0, 6.0))
+    assert seen and all(
+        spec["group"] == (spec["rect"][1], spec["rect"][1] + spec["rect"][3] + 6.0) for spec in seen
+    )
+    seen.clear()
+    with patch.object(blank, "profile_background", spy):
+        blank.blank_of_row(image, taken, row, [row])
+    assert seen and all("group" not in spec for spec in seen)

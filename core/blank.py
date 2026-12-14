@@ -266,6 +266,7 @@ def blank_of_row(
     measure: Callable[[Box], tuple[float | None, str | None]] | None = None,
     reach: int | None = None,
     reach_of: Callable[[Box], int] | None = None,
+    group: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     """The blank for one row of boxes: ``{"places", KIND_OPEN: {...}, KIND_EDGE: {...}}``.
 
@@ -280,7 +281,10 @@ def blank_of_row(
     set by the width of its bands, ``measure.set_baseline_reach``): the blank
     boxes are given the same, so that an empty box is measured as a band of
     the row is.  ``reach_of`` gives the reach of every box of the image, for
-    the room they need.
+    the room they need.  ``group`` is given for a row whose boxes were ended
+    between two bands or shortened by hand: the rows above and below a box
+    that the box its baseline is found on is taller by
+    (``measure.group_box``); the blank boxes get the same.
     They are kept apart by ``box_kind``, and each kind has its ``"count"``,
     ``"median"`` and ``"limit"`` (the ``LIMIT_PERCENTILE``); the last two are
     None with fewer than ``MIN_BLANK_BOXES`` of that kind.
@@ -299,7 +303,8 @@ def blank_of_row(
     # of the rows its baseline may reach: a longer baseline of a blank box
     # then ends before it comes to a box.
     places = blank_places(taken, rows_of_boxes, (width, height), reach_of=reach_of)
-    wide = reach is not None and int(reach) > profile_reach(height)
+    above, below = (max(0.0, float(value)) for value in (group or (0.0, 0.0)))
+    wide = reach is not None and int(reach) > profile_reach(height + above + below)
     out["places"] = places
     values: dict[str, list[float]] = {KIND_OPEN: [], KIND_EDGE: []}
     for place in places:
@@ -309,7 +314,9 @@ def blank_of_row(
             measured = profile_background(
                 raw_image,
                 {"rect": place, "to_canvas": to_canvas, "limited": limited,
-                 **({"reach": int(reach)} if wide and not limited else {})},
+                 **({"reach": int(reach)} if wide and not limited else {}),
+                 **({"group": (place[1] - above, place[1] + place[3] + below)}
+                    if above or below else {})},
                 light_on_dark=light_on_dark,
             )
             net, source = measured["net"], measured["source"]

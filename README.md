@@ -127,15 +127,31 @@ only: nothing outside the box is counted. So:
   boxes were ended this way. With **Include adjacent band** ticked nothing is
   cut. Bands that overlap without a dip in most lanes are not told apart
   (Known limits).
-- A box set or drawn by hand is measured like any other, over its own rows. To
+- A box that was ended between two bands keeps the baseline of the box as it
+  was: the two ends are found on the uncut box, under the whole group of
+  bands, and the rows of the cut box are summed over that line. The same holds
+  for a box whose top or bottom is dragged inwards by hand (so that a second
+  band falls outside, for instance): the baseline it had stays, only the rows
+  summed change. Without this, the baseline of a cut box beside a stronger
+  band would end on the top of the band that was cut off. A box that is moved
+  keeps the rows its baseline is found on until it no longer touches them;
+  made as tall again as it was, it is measured as it stands. The workbook
+  names these rows (**Baseline found on box**), and the two ends of every
+  baseline (**Baseline first row**, **Baseline last row**).
+- A box drawn by hand is measured like any other, over its own rows. To
   measure two bands together, make the box hold both; the notice **One box
   holds two bands, measured together** then names it.
+- Where an end of the baseline lies inside the box (a valley inside it, with
+  the flank of the next band beyond), the rows of the box beyond that end are
+  not under the baseline and are not counted. For such a box the net volume
+  is not the raw volume minus background per pixel times area (8 of 234 boxes
+  of the sample set, by 0.1 to 24%).
 - A band that reaches past its box is read low by the part outside. The
   notices **Band taller than its box**, **Band wider than its box** (the band
   goes on two or more columns past the left or right edge, where no other box
-  lies right beside it; **Band wider than box** in the workbook) and **Box low
-  for its band** name such boxes: make the box larger, unless a second band is
-  in the way.
+  lies right beside it, and only for a box in which a band is seen; **Band
+  wider than box** in the workbook) and **Box low for its band** name such
+  boxes: make the box larger, unless a second band is in the way.
 
 The workbook names for every box how each end of the baseline was found
 (**Background from**), and **Baseline marks** above the image shows the two

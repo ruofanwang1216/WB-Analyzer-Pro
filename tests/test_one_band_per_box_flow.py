@@ -85,3 +85,114 @@ class OneBandPerBoxFlowTests(FlowCase):
         margin = figure._auto_fit_h_margin.value()
         box_right = row["boxes"][-1].right()
         self.assertGreaterEqual(crop.x + crop.w, box_right + row["band_sides"][-1][1] + margin - 1e-6)
+
+    # ── A shortened box keeps the baseline of the box as it was (handoff round 8) ──
+
+    def _items(self, window):
+        return window.canvas._ordered_auto_band_items_row_major()
+
+    def _net(self, window) -> list[float]:
+        return [m["Net IntDen"] for row in self._rows(window) for m in row.measurements]
+
+    def _nudge(self, window, key) -> None:
+        from PySide6.QtTest import QTest
+
+        for item in self._items(window):
+            item.setSelected(True)
+        window.canvas.setFocus()
+        QTest.keyClick(window.canvas, key)
+        self._pump(0.4)
+
+    def _drag_bottom(self, window, item, by: float) -> None:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QGraphicsSceneMouseEvent
+
+        for other in self._items(window):
+            other.setSelected(other is item)
+        rect = item.scene_rect()
+        item._active_handle, item._start_scene_rect = "bottom", item.scene_rect()
+        rect.setBottom(rect.bottom() + by)
+        item._set_scene_rect(rect)
+        item.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
+        self._pump(0.4)
+
+    def test_boxes_ended_between_two_bands_keep_the_baseline_of_the_uncut_boxes(self) -> None:
+        from PySide6.QtCore import Qt
+        from core.measure import profile_background
+
+        image = two_band_blot()
+        window = self._open(image, detect=False)
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", self._both_bands_boxed):
+            measured = self._boxed(window, QRectF(14, 50, 190, 20))       # the upper band
+        self.assertTrue(all(m["box_y"] == 54.0 and m["box_height"] < 12 for m in measured))
+        raw = window.canvas.raw_pixels_for_estimation()
+        for lane, m in enumerate(measured):
+            # The two ends are those of the box as Detect Band found it: rows 54 to 73.
+            self.assertEqual(m["Baseline box"], [54.0, 74.0])
+            uncut = profile_background(raw, {"rect": (20.0 + lane * 30, 54.0, 24.0, 20.0), "to_canvas": None})
+            self.assertEqual(tuple(m["Baseline rows"]), tuple(uncut["rows"]))
+            self.assertLess(m["Net IntDen"], uncut["net"])
+            self.assertFalse(m["Joined bands"])
+        # One pixel up and back: the same values, the same baseline.
+        before = self._net(window)
+        self._nudge(window, Qt.Key.Key_Up)
+        moved = self._net(window)
+        self.assertNotEqual(moved, before)
+        self.assertEqual({item.group_rows() for item in self._items(window)}, {(54.0, 74.0)})
+        self._nudge(window, Qt.Key.Key_Down)
+        self.assertEqual(self._net(window), before)
+        # Undo brings the moved boxes back with what was kept for them.
+        self.assertTrue(window._quant_undo())
+        self._pump(0.4)
+        self.assertEqual({item.group_rows() for item in self._items(window)}, {(54.0, 74.0)})
+        # It is saved with the boxes and comes back.
+        index = window._active_slot_index
+        state = window._restored_quant_state(window._saved_quant_state(window._quant_state(index)))
+        kept = {(band.get("group_top"), band.get("group_bottom"))
+                for frame in state["detections"] for band in frame["bands"]}
+        self.assertEqual(kept, {(54.0, 74.0)})
+        # Moved off the rows it was cut from, a box is measured as it stands.
+        for item in self._items(window):
+            rect = item.scene_rect()
+            item.setPos(rect.x(), 20.0)
+            item.keep_group(rect, resized=False)
+        self.assertEqual({item.group_rows() for item in self._items(window)}, {None})
+
+    def test_a_box_made_lower_by_hand_keeps_the_baseline_it_had(self) -> None:
+        window = self._open(two_band_blot(), detect=False)
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", self._both_bands_boxed), \
+                patch("core.band_surface.one_band_boxes", lambda *args, **kwargs: None):
+            measured = self._boxed(window, QRectF(14, 54, 190, 20))       # both bands in every box
+        self.assertEqual({(m["box_y"], m["box_height"]) for m in measured}, {(54.0, 20.0)})
+        self.assertEqual({m["Baseline box"] for m in measured}, {None})
+        whole = [tuple(m["Baseline rows"]) for m in measured]
+        # The bottom of the first box is dragged up so that the second band falls outside;
+        # the boxes of its row follow, as always.
+        self._drag_bottom(window, self._items(window)[0], -10.0)
+        after = [m for row in self._rows(window) for m in row.measurements]
+        self.assertEqual({m["box_height"] for m in after}, {10.0})
+        self.assertEqual([tuple(m["Baseline rows"]) for m in after], whole)
+        self.assertEqual(after[0]["Baseline box"], [54.0, 74.0])
+        self.assertTrue(all(m["Baseline box"] is not None for m in after))
+        self.assertTrue(all(a["Net IntDen"] < m["Net IntDen"] for a, m in zip(after, measured)))
+        # Dragged down again to where it was: measured as it stands once more.
+        self._drag_bottom(window, self._items(window)[0], 10.0)
+        again = [m for row in self._rows(window) for m in row.measurements]
+        self.assertEqual(again[0]["Baseline box"], None)
+        self.assertAlmostEqual(again[0]["Net IntDen"], measured[0]["Net IntDen"], places=3)
+
+    def test_a_box_without_a_band_is_not_said_to_have_a_band_wider_than_it(self) -> None:
+        window = self._open(two_band_blot(second=0.0), detect=False)
+        self._boxed(window, QRectF(14, 50, 190, 22))
+        index = window._active_slot_index
+        sides = [(3, 0)] + [(0, 0)] * (LANES - 1)
+        with patch.object(type(window), "_quant_bands_wider", lambda self, *_a: sides), \
+                patch.object(type(window), "_quant_bands_seen", lambda self, _i, rois: [False] + [True] * (len(rois) - 1)):
+            window._quant_measure_slot(index)
+        first = self._rows(window)[0].measurements[0]
+        self.assertEqual(first["Band wider"], [0, 0])
+        self.assertNotIn("wide_band", [code for code, _ in window._quant_session.warnings()])
+        with patch.object(type(window), "_quant_bands_wider", lambda self, *_a: sides):
+            window._quant_measure_slot(index)
+        self.assertEqual(self._rows(window)[0].measurements[0]["Band wider"], [3, 0])
+        self.assertIn("wide_band", [code for code, _ in window._quant_session.warnings()])

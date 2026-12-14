@@ -215,8 +215,9 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             "was cut off at the edge of its box over a level baseline. The net volume was "
             "taken as the signal above this baseline within the rows of the box only, so that "
             "each value is of the band the box frames: a baseline could end outside its box, "
-            "but nothing outside the box was counted. Two tops inside one box were measured "
-            "together."
+            "but nothing outside the box was counted. A box that was ended between two "
+            "bands of a group, or made lower by hand, kept the baseline found for the box as "
+            "it was, and the rows of the box were summed over it. Two tops inside one box were measured together."
         )
     elif net:
         parts.append(

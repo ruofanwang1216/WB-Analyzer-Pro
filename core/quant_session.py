@@ -1102,6 +1102,12 @@ class QuantSession:
                     "Raw volume (IntDen)": m.get("IntDen"),
                     "Background (per px)": m.get("Background"),
                     "Background from": m.get("Background from") or "",
+                    "Baseline first row": (m.get("Baseline rows") or (None, None))[0],
+                    "Baseline last row": (m.get("Baseline rows") or (None, None))[1],
+                    "Baseline found on box": (
+                        "rows {:g} to {:g}".format(*m["Baseline box"])
+                        if m.get("Baseline box") else ""
+                    ),
                     "Net volume (Net IntDen)": m.get("Net IntDen"),
                     "Net volume low": m.get("Net low"),
                     "Net volume high": m.get("Net high"),

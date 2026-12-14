@@ -285,6 +285,7 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._hover_cursor_shape: Qt.CursorShape | None = None
         self._band_seen = True
         self._limits_by_hand = False
+        self._group_rows: tuple[float, float] | None = None
 
     def limits_by_hand(self) -> bool:
         """Whether the user set the top or bottom of this box (or drew it)."""
@@ -292,6 +293,33 @@ class EditableBandRectItem(QGraphicsRectItem):
 
     def set_limits_by_hand(self, by_hand: bool) -> None:
         self._limits_by_hand = bool(by_hand)
+
+    def group_rows(self) -> tuple[float, float] | None:
+        """Top and bottom of the taller box the baseline of this box is found on.
+
+        Kept for a box that Detect Band ended between two bands, and for a box
+        the user shortened: the baseline stays under the whole group of bands,
+        and the rows of the box are summed.  None for any other box.
+        """
+        return self._group_rows
+
+    def set_group_rows(self, rows) -> None:
+        try:
+            top, bottom = float(rows[0]), float(rows[1])
+        except (TypeError, ValueError, IndexError):
+            self._group_rows = None
+            return
+        self._group_rows = (top, bottom) if bottom > top else None
+
+    def keep_group(self, before: QRectF, *, resized: bool) -> None:
+        """The box was moved or resized by hand: what its baseline is found on follows."""
+        from core.measure import group_after_edit
+
+        now = self.scene_rect()
+        self._group_rows = group_after_edit(
+            (before.top(), before.bottom()), self._group_rows, (now.top(), now.bottom()),
+            resized=resized,
+        )
 
     def set_band_seen(self, seen: bool) -> None:
         """False draws the box dashed: no band stands out of the background in it."""
@@ -424,6 +452,7 @@ class EditableBandRectItem(QGraphicsRectItem):
             ):
                 # The user chose where the band begins and ends.
                 self._limits_by_hand = True
+            self.keep_group(start, resized=True)
             self._active_handle = None
             self._notify_change()
             event.accept()
@@ -431,6 +460,11 @@ class EditableBandRectItem(QGraphicsRectItem):
 
         super().mouseReleaseEvent(event)
         if moved:
+            size = self.rect().size()
+            self.keep_group(
+                QRectF(self._start_pos.x(), self._start_pos.y(), size.width(), size.height()),
+                resized=False,
+            )
             self._notify_change()
 
     def _set_scene_rect(self, rect: QRectF) -> None:
@@ -1361,6 +1395,8 @@ class ImageCanvas(QGraphicsView):
                 except (TypeError, ValueError):
                     pass
                 item.set_limits_by_hand(bool(band.get("limits_by_hand")))
+                if band.get("group_top") is not None and band.get("group_bottom") is not None:
+                    item.set_group_rows((band["group_top"], band["group_bottom"]))
                 item.set_editing_enabled(self._auto_edit_enabled)
                 self._scene.addItem(item)
                 self._auto_band_items.append(item)
@@ -1575,6 +1611,9 @@ class ImageCanvas(QGraphicsView):
             band = {"band_rect": rect}
             if item.limits_by_hand():
                 band["limits_by_hand"] = True
+            group = item.group_rows()
+            if group is not None:
+                band["group_top"], band["group_bottom"] = float(group[0]), float(group[1])
             row_index = self._item_row_index(item)
             if row_index is not None:
                 band["row_index"] = row_index
@@ -1627,6 +1666,8 @@ class ImageCanvas(QGraphicsView):
                 item.set_limits_by_hand(True)
             item.setRect(QRectF(0, 0, size.width(), size.height()))
             item.setPos(QPointF(x, y))
+            # A box made lower with its row keeps the baseline it had.
+            item.keep_group(rect, resized=True)
 
     # Marks beside the boxes: "#N" of each box and "R1" of each row.
     _MARK_COLOR = "#8C4F21"
@@ -1852,6 +1893,10 @@ class ImageCanvas(QGraphicsView):
                 lanes = list(range(1, len(rects) + 1))
             rows.append([(rect, int(lane)) for rect, lane in zip(rects, lanes)])
         return rows
+
+    def ordered_auto_band_groups(self) -> list[list[tuple[float, float] | None]]:
+        """For each box of ``ordered_auto_band_rows``: the taller box its baseline is found on."""
+        return [[item.group_rows() for item in row] for row in self._auto_band_item_rows()]
 
     def ordered_auto_band_limits(self) -> list[list[bool]]:
         """For each box of ``ordered_auto_band_rows``: did the user set its top or bottom."""
@@ -2240,8 +2285,10 @@ class ImageCanvas(QGraphicsView):
                 dx, dy = nudges[event.key()]
                 step = 5.0 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0
                 for item in selected:
+                    before = item.scene_rect()
                     # setPos runs through itemChange, which keeps the box inside the image.
                     item.setPos(item.pos() + QPointF(dx * step, dy * step))
+                    item.keep_group(before, resized=False)
                 self._emit_auto_rois_changed()
                 event.accept()
                 return

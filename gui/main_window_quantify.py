@@ -323,6 +323,10 @@ class QuantifyMixin:
             if not cut:
                 continue
             for band, box in zip(bands, cut):
+                # The baseline stays that of the box as it was: under the
+                # whole group of bands.  Only the rows of the box are summed.
+                whole = band["band_rect"]
+                band["group_top"], band["group_bottom"] = float(whole.top()), float(whole.bottom())
                 band["band_rect"] = QRectF(*box)
             changed += 1
         return changed
@@ -830,6 +834,18 @@ class QuantifyMixin:
         # summed.  (``limited`` in ``profile_background``, a baseline that
         # ends inside the box, is no longer asked for by the app.)
         limited = [False] * len(boxes)
+        # A box ended between two bands, or shortened by hand, keeps the
+        # baseline of the box as it was (top and bottom of that box).
+        groups = [group for row in canvas.ordered_auto_band_groups() for group in row]
+        if len(groups) != len(boxes):
+            groups = [None] * len(boxes)
+
+        def grouped(rect: tuple, group) -> dict:
+            if group is None:
+                return {}
+            top = min(float(round(group[0])), rect[1])
+            bottom = max(float(round(group[1])), rect[1] + rect[3])
+            return {"group": (top, bottom)} if bottom - top > rect[3] else {}
         rois: list[dict] = []
         image_size = (size.width(), size.height())
 
@@ -854,11 +870,14 @@ class QuantifyMixin:
             matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
             to_canvas = [[float(value) for value in line] for line in matrix[:2]]
 
-        def near_box(near: tuple, others: list, by_hand: bool) -> dict:
+        def near_box(near: tuple, others: list, by_hand: bool, group=None) -> dict:
             """One of the boxes a little beside the drawn one, ready to measure."""
             if profiled:
                 # Measured on the lane profile: nothing to map, the profile does it.
-                return {"profile": {"rect": near, "to_canvas": to_canvas, "limited": by_hand}}
+                return {"profile": {
+                    "rect": near, "to_canvas": to_canvas, "limited": by_hand,
+                    **grouped(near, group),
+                }}
             return canvas.map_canvas_roi_to_raw({
                 "x": near[0], "y": near[1], "width": near[2], "height": near[3],
                 "background_profile": strips(near, others),
@@ -876,6 +895,7 @@ class QuantifyMixin:
                     # comparison column of the export only.
                     ("profile" if profiled else "compare_profile"): {
                         "rect": box, "to_canvas": to_canvas, "limited": limited[position],
+                        **grouped(box, groups[position]),
                     },
                     "x": box[0], "y": box[1], "width": box[2], "height": box[3],
                     "lane": lane,
@@ -890,7 +910,7 @@ class QuantifyMixin:
                     # The same box a little moved, larger and smaller: how far
                     # its net volume depends on where exactly it was drawn.
                     "robustness": [
-                        near_box(near, others, limited[position])
+                        near_box(near, others, limited[position], groups[position])
                         for near in robustness_boxes(box, image_size)
                     ],
                     "light_on_dark": light_on_dark,
@@ -1047,8 +1067,8 @@ class QuantifyMixin:
         """
         from core import blank
         from core.measure import (
-            METHOD_PROFILE, background_profile, local_background, profile_reach, quantify_roi,
-            wide_reach,
+            METHOD_PROFILE, background_profile, baseline_reach_of, group_box, local_background,
+            profile_reach, quantify_roi, wide_reach,
         )
 
         if len(results) != len(band_rois) or not band_rois:
@@ -1108,7 +1128,7 @@ class QuantifyMixin:
             # are measured with the reach of that row.
             reaches = {
                 (float(roi["x"]), float(roi["y"]), float(roi["width"]), float(roi["height"])):
-                    int(roi["profile"].get("reach") or profile_reach(roi["height"]))
+                    baseline_reach_of(roi["profile"])
                 for roi in band_rois if profiled
             }
             for number in numbers:
@@ -1118,9 +1138,24 @@ class QuantifyMixin:
                 ]
                 first = members[0][0]
                 row_reach = None
+                # Boxes ended between two bands, or shortened by hand: the
+                # blank boxes too are summed over the baseline of a box that
+                # is as much taller.
+                taller = None
+                if profiled:
+                    wholes = [
+                        (group_box(roi["profile"]), roi["profile"]["rect"]) for roi, _m in members
+                    ]
+                    if any(whole is not None for whole, _rect in wholes):
+                        taller = (
+                            float(np.median([r[1] - (w or r)[1] for w, r in wholes])),
+                            float(np.median([
+                                (w or r)[1] + (w or r)[3] - r[1] - r[3] for w, r in wholes
+                            ])),
+                        )
                 if profiled and any(roi["profile"].get("reach") for roi, _m in members):
                     width = next((roi.get("band_width") for roi, _m in members if roi.get("band_width")), None)
-                    tall = float(np.median([box[3] for box in boxes[number]]))
+                    tall = float(np.median([box[3] for box in boxes[number]])) + sum(taller or (0, 0))
                     row_reach = wide_reach(int(round(tall)), width) if width else None
                 light_on_dark = bool(first.get("light_on_dark", True))
                 found = blank.blank_of_row(
@@ -1132,6 +1167,7 @@ class QuantifyMixin:
                         lambda place, light=light_on_dark: by_strips(place, light)
                     ),
                     reach=row_reach,
+                    group=taller,
                     reach_of=(lambda box: reaches.get(tuple(float(v) for v in box), profile_reach(box[3])))
                     if profiled else None,
                 )
@@ -1193,8 +1229,11 @@ class QuantifyMixin:
             for roi, measured, band_seen, doubled, parted, sides in zip(
                 band_rois, results, seen, second, divides, wider,
             ):
-                # The band goes on past the left or right edge of the box.
-                measured["Band wider"] = [int(sides[0]), int(sides[1])]
+                # The band goes on past the left or right edge of the box.  A
+                # box in which no band is seen has no band to be wider.
+                measured["Band wider"] = (
+                    [int(sides[0]), int(sides[1])] if band_seen else [0, 0]
+                )
                 # Two close bands in the box: seen on the lane profile of this
                 # box, or on the surface of the lanes of its row.
                 measured["Joined bands"] = bool(measured.get("Joined bands") or parted)
@@ -1267,7 +1306,9 @@ class QuantifyMixin:
             ("Net volume (Net IntDen)",
              "What stands above the baseline, summed over the rows of the box only (the "
              "baseline itself may end outside the box; a band that reaches past its box is "
-             "counted only as far as the box goes)"
+             "counted only as far as the box goes). A box that Detect Band ended between two "
+             "bands, or that was made lower by hand, keeps the baseline of the box as it was "
+             "(Baseline found on box)"
              if profiled else "Raw volume minus background per pixel × box area"),
             ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
                       if session.metric == METRIC_NET else
@@ -1357,12 +1398,26 @@ class QuantifyMixin:
         from utils.i18n import LANG_EN
         from core.notice_text import notice_lines
 
+        if profiled:
+            method += [
+                ("Baseline first row, last row",
+                 "The two ends of the baseline, rows of the image as shown. Rows of the box "
+                 "above the first or below the last are not under the baseline and are not "
+                 "counted: for such a box the net volume is not the raw volume minus "
+                 "background per pixel × area"),
+                ("Baseline found on box",
+                 "Top and bottom (rows of the image as shown) of the taller box on which the "
+                 "two ends of the baseline were found: the box as it was before Detect Band "
+                 "ended it between two bands, or before it was made lower by hand. Empty "
+                 "for a box that was measured as it stands"),
+            ]
         method += [
             ("Band wider than box", "yes: on the mean of the rows of the box the band still "
                                     "stands a quarter of its top above the membrane two or more "
                                     "columns past the left or right edge of the box, where no "
                                     "other box of the row lies right beside it; what lies outside "
-                                    "the box is not counted"),
+                                    "the box is not counted. Never yes for a box in which no "
+                                    "band is seen"),
             ("Second band", "yes: down the lane, inside the box or within one box height of it, "
                             "a second band at least 60% as strong as the boxed one, with a dip "
                             "between the two; the box was measured as it stands"),

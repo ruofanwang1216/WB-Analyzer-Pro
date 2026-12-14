@@ -596,6 +596,7 @@ def stronger_band_nearby(
     stronger band (or its flank): the band of the box then stands on its
     tail, and is read too low (see the known limits in the README).
     """
+    spec = as_group(spec)
     x, y, width, height = (float(value) for value in spec["rect"])
     if width < 1 or height < 1:
         return False
@@ -676,6 +677,12 @@ def profile_background(
     box) the ends are looked for inside the box only: a valley, or else the
     profile at that edge of the box, with a straight line between the two.
 
+    With ``spec["group"]`` (first and last row, as on the image as shown, of
+    the box as it was before it was ended between two bands or shortened by
+    hand) the two ends are those of that taller box: the baseline stays under
+    the whole group of bands, and the rows of the box are summed over it
+    (``group_box``).  ``spec["reach"]`` is then the reach of the taller box.
+
     The baseline is the straight line between the two ends, which may lie
     outside the box when the band does.  The net volume is what stands above
     it, summed over the rows of the box only: the value of a box is of what
@@ -690,12 +697,23 @@ def profile_background(
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
-    sums, counts, first = lane_profile(
-        raw_image, rect, spec.get("to_canvas"), reach=spec.get("reach"),
-    )
+    if spec.get("ends") is None and not spec.get("limited"):
+        whole = group_box(spec)
+        if whole is not None:
+            return _over_the_group_baseline(raw_image, spec, whole, light_on_dark)
+    reach = spec.get("reach")
+    if spec.get("ends") is not None:
+        # The rows looked at must hold both ends of the baseline that is given.
+        given_above, given_below = (int(row) for row in spec["ends"]["rows"])
+        reach = max(
+            profile_reach(rect[3]) if reach is None else int(reach),
+            int(np.floor(rect[1])) - given_above,
+            given_below + 1 - int(np.ceil(rect[1] + rect[3])),
+        )
+    sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"), reach=reach)
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
-        "kinds": None,
+        "kinds": None, "levels": None,
     }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
@@ -813,19 +831,25 @@ def profile_background(
         if hull_below != below:
             below, kinds[1] = hull_below, ANCHOR_TANGENT
     span = np.arange(above, below + 1)
+    # The height of the baseline at its two ends: that of the smoothed profile
+    # there, or as given with the ends (the same columns measured over a
+    # taller box, whose profile may end at that row).
+    level_above, level_below = float(smooth[above]), float(smooth[below])
+    if given is not None and given.get("levels") is not None:
+        level_above, level_below = (float(value) for value in given["levels"])
     if limited:
         baseline = (
-            np.interp(span, (above, below), (smooth[above], smooth[below]))
+            np.interp(span, (above, below), (level_above, level_below))
             if below > above else profile[span]
         )
     elif kinds[-1] == ANCHOR_SHOULDER and kinds[1] == ANCHOR_SHOULDER:
-        baseline = np.full(len(span), min(smooth[above], smooth[below]))
+        baseline = np.full(len(span), min(level_above, level_below))
     elif kinds[-1] == ANCHOR_SHOULDER:
-        baseline = np.full(len(span), smooth[below])
+        baseline = np.full(len(span), level_below)
     elif kinds[1] == ANCHOR_SHOULDER:
-        baseline = np.full(len(span), smooth[above])
+        baseline = np.full(len(span), level_above)
     elif below > above:
-        baseline = np.interp(span, (above, below), (smooth[above], smooth[below]))
+        baseline = np.interp(span, (above, below), (level_above, level_below))
     else:
         baseline = profile[span]
     # One band per box: the baseline may end outside the box, but only the
@@ -848,7 +872,103 @@ def profile_background(
         area=int(round(area)),
         joined=joined,
         kinds=(kinds[-1], kinds[1]),
+        levels=(level_above, level_below),
     )
+    return result
+
+
+def group_box(spec: dict[str, Any]) -> tuple[float, float, float, float] | None:
+    """The box on which the baseline of a shortened box is found, or None.
+
+    ``spec["group"]`` holds the top and bottom (rows of the image as shown) of
+    the box as it was before Detect Band ended it between two bands, or before
+    the user shortened it.  The taller box has the sides of ``spec["rect"]``
+    and always holds it.  None when there is no such box, or it is no taller
+    than the box itself.
+    """
+    group = spec.get("group")
+    if group is None:
+        return None
+    x, y, width, height = (float(value) for value in spec["rect"])
+    top, bottom = min(float(group[0]), y), max(float(group[1]), y + height)
+    if top >= y and bottom <= y + height:
+        return None
+    return (x, top, width, bottom - top)
+
+
+def group_after_edit(
+    before: tuple[float, float],
+    group: tuple[float, float] | None,
+    now: tuple[float, float],
+    *,
+    resized: bool,
+) -> tuple[float, float] | None:
+    """Top and bottom of the box a baseline is found on, after the user changed the box.
+
+    ``before`` and ``now`` are the top and bottom of the box before and after
+    the change, ``group`` what was kept for it so far.  A box whose top or
+    bottom the user moved inwards (``resized``) keeps the baseline it had:
+    the box as it was is kept.  A box that is moved keeps what it had,
+    unchanged, so that moving it back gives the value it had (where the box
+    leaves those rows, ``group_box`` takes the rows of both).  Nothing is
+    kept once the box holds all of it, or no longer touches it.
+    """
+    base = group if group is not None else (before if resized else None)
+    if base is None:
+        return None
+    if now[1] <= base[0] or now[0] >= base[1]:
+        return None
+    if now[0] <= base[0] + 1e-6 and now[1] >= base[1] - 1e-6:
+        return None
+    return (float(base[0]), float(base[1]))
+
+
+def as_group(spec: dict[str, Any]) -> dict[str, Any]:
+    """``spec`` for the box its baseline is found on (itself, without a group)."""
+    whole = group_box(spec)
+    if whole is None:
+        return spec
+    return {**{key: value for key, value in spec.items() if key != "group"}, "rect": whole}
+
+
+def baseline_reach_of(spec: dict[str, Any]) -> int:
+    """Rows beyond the box itself that its baseline may end in."""
+    rect = tuple(float(value) for value in spec["rect"])
+    whole = group_box(spec) or rect
+    reach = spec.get("reach")
+    reach = profile_reach(whole[3]) if reach is None else int(reach)
+    return reach + int(np.ceil(max(rect[1] - whole[1], whole[1] + whole[3] - rect[1] - rect[3])))
+
+
+def _over_the_group_baseline(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    whole: tuple[float, float, float, float],
+    light_on_dark: bool,
+) -> dict[str, Any]:
+    """Net volume of a shortened box over the baseline of the box it was cut from."""
+    plain = {key: value for key, value in spec.items() if key != "group"}
+    found = profile_background(raw_image, {**plain, "rect": whole}, light_on_dark=light_on_dark)
+    if found["rows"] is None or found["net"] is None:
+        return profile_background(
+            raw_image, {key: value for key, value in plain.items() if key != "reach"},
+            light_on_dark=light_on_dark,
+        )
+    own = {key: value for key, value in plain.items() if key != "reach"}
+    result = profile_background(
+        raw_image,
+        {**own, "ends": {
+            "rows": tuple(found["rows"]), "kinds": tuple(found["kinds"]),
+            "levels": tuple(found["levels"]),
+        }},
+        light_on_dark=light_on_dark,
+    )
+    # Two tops inside the box itself are still named (the box may hold two of
+    # three bands); a top outside the box is not in it.
+    result["joined"] = bool(
+        profile_background(raw_image, own, light_on_dark=light_on_dark)["joined"]
+    )
+    result["group"] = (whole[1], whole[1] + whole[3])
     return result
 
 
@@ -865,7 +985,7 @@ def band_width(
     falls to half of its top, to a fraction of a row.  None when the box holds
     nothing above its baseline, or its band leans on a stronger one.
     """
-    spec = {key: value for key, value in spec.items() if key not in ("reach", "ends")}
+    spec = {key: value for key, value in as_group(spec).items() if key not in ("reach", "ends")}
     found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
     if not found["net"] or found["net"] <= 0 or found["rows"] is None:
         return None
@@ -929,6 +1049,9 @@ def set_baseline_reach(
     - for a box whose top or bottom the user set;
     - never further than to the next box above or below.
 
+    A box with ``spec["group"]`` is taken as the taller box it was cut from
+    (``group_box``): its baseline is found there.
+
     Writes ``spec["reach"]`` into the lane-profile spec of the box and of its
     moved boxes (the robustness range), and ``near_stronger`` and
     ``band_width`` into the box itself.
@@ -956,7 +1079,8 @@ def set_baseline_reach(
         others = [rect for index, rect in enumerate(rects) if rect is not None and index != position]
 
         def widen(one: dict) -> None:
-            rect = tuple(float(v) for v in one["rect"])
+            # For a shortened box: the reach of the box it was cut from.
+            rect = tuple(float(v) for v in as_group(one)["rect"])
             usual = profile_reach(rect[3])
             free = _rows_to_another_box(rect, others)
             reach = max(usual, int(min(wide_reach(rect[3], roi["band_width"]), free)))
@@ -1148,6 +1272,11 @@ def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
                 # The baseline under the band on the lane profile (the default).
                 row["Background from"] = profiled["source"]
                 row["Baseline rows"] = list(profiled["rows"]) if profiled["rows"] else None
+                # Top and bottom of the taller box the baseline was found on
+                # (a box ended between two bands, or shortened by hand).
+                row["Baseline box"] = (
+                    [float(value) for value in profiled["group"]] if profiled.get("group") else None
+                )
                 row["Joined bands"] = bool(profiled.get("joined"))
                 if profiled["net"] is None:
                     row["Background"] = None

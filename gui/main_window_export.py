@@ -284,6 +284,7 @@ class ExportMixin:
                         "background_from": m.get("Background from"),
                         "baseline_rows": m.get("Baseline rows"),
                         "baseline_reach_rows": m.get("Baseline reach"),
+                        "baseline_found_on_box_rows": m.get("Baseline box"),
                         "band_width_rows": m.get("Band width"),
                         "box_cuts_band": m.get("Cuts band"),
                         "band_wider_than_box_px": m.get("Band wider"),
