@@ -177,16 +177,69 @@ class OneBandPerBoxFlowTests(FlowCase):
         # the boxes of its row follow, as always.
         self._drag_bottom(window, self._items(window)[0], -10.0)
         after = [m for row in self._rows(window) for m in row.measurements]
-        self.assertEqual({m["box_height"] for m in after}, {10.0})
+        # Every box of the row ends where the dragged one ends: rows 54 to 63.
+        self.assertEqual({(m["box_y"], m["box_height"]) for m in after}, {(54.0, 10.0)})
         self.assertEqual([tuple(m["Baseline rows"]) for m in after], whole)
-        self.assertEqual(after[0]["Baseline box"], [54.0, 74.0])
-        self.assertTrue(all(m["Baseline box"] is not None for m in after))
+        self.assertEqual({tuple(m["Baseline box"]) for m in after}, {(54.0, 74.0)})
         self.assertTrue(all(a["Net IntDen"] < m["Net IntDen"] for a, m in zip(after, measured)))
-        # Dragged down again to where it was: measured as it stands once more.
+        # The same boxes as Detect Band leaves when it ends them between the two bands.
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", self._both_bands_boxed):
+            cut = self._boxed(window, QRectF(14, 50, 190, 20))
+        height = cut[0]["box_height"]
+        self.assertEqual({(m["box_y"], m["box_height"]) for m in cut}, {(54.0, height)})
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", self._both_bands_boxed), \
+                patch("core.band_surface.one_band_boxes", lambda *args, **kwargs: None):
+            self._boxed(window, QRectF(14, 54, 190, 20))
+        self._drag_bottom(window, self._items(window)[0], height - 20.0)
+        by_hand = [m for row in self._rows(window) for m in row.measurements]
+        self.assertEqual({(m["box_y"], m["box_height"]) for m in by_hand}, {(54.0, height)})
+        self.assertEqual([m["Net IntDen"] for m in by_hand], [m["Net IntDen"] for m in cut])
+        # Dragged down again to where it was: every box is measured as it stands once more.
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", self._both_bands_boxed), \
+                patch("core.band_surface.one_band_boxes", lambda *args, **kwargs: None):
+            self._boxed(window, QRectF(14, 54, 190, 20))
+        self._drag_bottom(window, self._items(window)[0], -10.0)
         self._drag_bottom(window, self._items(window)[0], 10.0)
         again = [m for row in self._rows(window) for m in row.measurements]
-        self.assertEqual(again[0]["Baseline box"], None)
-        self.assertAlmostEqual(again[0]["Net IntDen"], measured[0]["Net IntDen"], places=3)
+        self.assertEqual({(m["box_y"], m["box_height"]) for m in again}, {(54.0, 20.0)})
+        self.assertEqual({m["Baseline box"] for m in again}, {None})
+        for one, first in zip(again, measured):
+            self.assertAlmostEqual(one["Net IntDen"], first["Net IntDen"], places=3)
+
+    def test_dragging_the_top_of_one_box_moves_the_top_of_its_row(self) -> None:
+        from PySide6.QtCore import QEvent
+        from PySide6.QtWidgets import QGraphicsSceneMouseEvent
+
+        window = self._open(two_band_blot(second=0.0), detect=False)
+        self._boxed(window, QRectF(14, 50, 190, 22))
+        items = self._items(window)
+        before = [item.scene_rect() for item in items]
+        # One box of the row stands a row lower than the others, as on a tilted blot.
+        items[1].setPos(before[1].x(), before[1].y() + 1)
+        before[1] = items[1].scene_rect()
+        dragged = items[2]
+        for other in items:
+            other.setSelected(other is dragged)
+        rect = dragged.scene_rect()
+        dragged._active_handle, dragged._start_scene_rect = "top", dragged.scene_rect()
+        rect.setTop(rect.top() + 3)
+        dragged._set_scene_rect(rect)
+        dragged.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
+        self._pump(0.4)
+        for item, was in zip(self._items(window), before):
+            now = item.scene_rect()
+            self.assertEqual((now.top(), now.bottom()), (was.top() + 3, was.bottom()))
+            self.assertEqual((now.x(), now.width()), (was.x(), was.width()))
+        # A new width is still taken about the middle of each box.
+        dragged._active_handle, dragged._start_scene_rect = "right", dragged.scene_rect()
+        rect = dragged.scene_rect()
+        rect.setRight(rect.right() - 4)
+        dragged._set_scene_rect(rect)
+        dragged.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
+        self._pump(0.4)
+        other = self._items(window)[0].scene_rect()
+        self.assertEqual((other.x(), other.width()), (before[0].x() + 2, before[0].width() - 4))
+        self.assertEqual((other.top(), other.bottom()), (before[0].top() + 3, before[0].bottom()))
 
     def test_a_box_without_a_band_is_not_said_to_have_a_band_wider_than_it(self) -> None:
         window = self._open(two_band_blot(second=0.0), detect=False)

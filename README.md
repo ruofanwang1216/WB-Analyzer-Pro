@@ -132,7 +132,9 @@ only: nothing outside the box is counted. So:
   bands, and the rows of the cut box are summed over that line. The same holds
   for a box whose top or bottom is dragged inwards by hand (so that a second
   band falls outside, for instance): the baseline it had stays, only the rows
-  summed change. Without this, the baseline of a cut box beside a stronger
+  summed change. The other boxes of the row follow with the same edge: their
+  other edge stays and all boxes keep one height, so a row that began and
+  ended on the same rows still does. Without this, the baseline of a cut box beside a stronger
   band would end on the top of the band that was cut off. A box that is moved
   keeps the rows its baseline is found on until it no longer touches them;
   made as tall again as it was, it is measured as it stands. The workbook
@@ -282,12 +284,31 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   of the row agree on two bands; where the profile does not fall between them
   it may take them for one, and no notice says so. A box ended between two
   overlapping bands holds part of each: its value, and the order of the lanes,
-  depend on where the edge lies (on the test blot a 7-row box read 30 to 47%
-  of the 10-row box over both). Report such bands with care.
+  depend on where the edge lies. On the test blot (two faint bands five rows
+  apart under a strong one) a 7-row box read 53 to 63% of the 10-row box over
+  both, and one pixel up or down moved the value by 15 to 22% in every lane
+  alike: the ratios between lanes held (correlation 0.99 with the values
+  before the move), the amounts did not. Report such bands as ratios, with
+  care.
+- **The same box can give two values.** A box that Detect Band ended between
+  two bands, or whose top or bottom was dragged inwards, keeps the baseline of
+  the taller box it came from; a box drawn by hand on the same rows finds its
+  baseline for itself. On the test blot above the box drawn by hand read 17 to
+  44% lower than the cut box on the same rows. The column **Baseline found on box** of the workbook (and
+  `baseline_found_on_box_rows` of the record) says which a box is, with the
+  rows of the taller box, so an analysis can be repeated from its record. Keep
+  one way within a row: the boxes of a row that Detect Band placed, or that
+  followed one dragged box, are all of one kind.
+- The robustness range of a faint box beside a strong band can be several
+  hundred percent: a box moved two or three rows towards the strong band
+  touches it and reads many times the value (±497% for the faintest lane of
+  the test blot above, ±47 to 76% for the other lanes).
 - A blank box is measured with the reach of its band row, and its baseline may
   run over membrane that was not checked to be bare. Against blank boxes
   measured with the short reach, the blank limit of a row moved by -9% to +32%
-  in 24 of 25 rows of the sample blots, and 2.5-fold in one.
+  in 24 of 25 rows of the sample blots, and 2.5-fold in one. That comparison
+  was not made again for rows whose boxes keep the baseline of a taller box
+  (one row of the sample blots; its limits moved by -0.2 to +3.3%).
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.

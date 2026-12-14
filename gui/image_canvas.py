@@ -286,6 +286,8 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._band_seen = True
         self._limits_by_hand = False
         self._group_rows: tuple[float, float] | None = None
+        # "top" or "bottom" while the change of a drag of that edge is told on.
+        self.dragged_edge: str | None = None
 
     def limits_by_hand(self) -> bool:
         """Whether the user set the top or bottom of this box (or drew it)."""
@@ -454,7 +456,17 @@ class EditableBandRectItem(QGraphicsRectItem):
                 self._limits_by_hand = True
             self.keep_group(start, resized=True)
             self._active_handle = None
-            self._notify_change()
+            # Which of the top and bottom edge was dragged (the row follows
+            # with the same edge, see ``_equalize_selected_row_size``).
+            self.dragged_edge = (
+                "top" if abs(now.top() - start.top()) > 1e-6
+                else "bottom" if abs(now.bottom() - start.bottom()) > 1e-6
+                else None
+            )
+            try:
+                self._notify_change()
+            finally:
+                self.dragged_edge = None
             event.accept()
             return
 
@@ -1639,7 +1651,16 @@ class ImageCanvas(QGraphicsView):
         self.auto_rois_changed.emit(self.get_auto_detections())
 
     def _equalize_selected_row_size(self) -> None:
-        """Give the boxes of a row the size of the one the user just resized."""
+        """Give the boxes of a row the size of the one the user just resized.
+
+        Where the user dragged the top or the bottom of a box, the other boxes
+        of its row move the same edge: their other edge stays where it is and
+        the dragged one is put a box height from it, so that in a row of
+        boxes that began and ended on the same rows they still do.  (Shortening
+        one box so that a second band falls outside then does so in every
+        lane.)  A new width, or a size set in any other way, is taken about
+        the middle of each box.
+        """
         selected = [item for item in self._auto_band_items if item.isSelected()]
         if len(selected) != 1:
             return
@@ -1657,7 +1678,12 @@ class ImageCanvas(QGraphicsView):
                 continue
             centre = rect.center()
             x = centre.x() - size.width() / 2.0
-            y = centre.y() - size.height() / 2.0
+            if source.dragged_edge == "bottom":
+                y = rect.top()
+            elif source.dragged_edge == "top":
+                y = rect.bottom() - size.height()
+            else:
+                y = centre.y() - size.height() / 2.0
             if not bounds.isEmpty():
                 x = max(bounds.left(), min(bounds.right() - size.width(), x))
                 y = max(bounds.top(), min(bounds.bottom() - size.height(), y))
