@@ -152,9 +152,10 @@ def notice_lines(
         ))
     if joined:
         lines.append(say(
-            "Two close bands, measured together: {where}",
-            "Two close bands in one box, measured together, in {where}. "
-            "To measure one, drag the top or bottom of the box to the dotted line between them.",
+            "One box holds two bands, measured together: {where}",
+            "The box holds two bands in {where}, and its value is of both together. "
+            "To measure one band, drag the top or bottom of the box to the dotted line "
+            "between them; to measure both, make the box take in both wholly.",
             where="; ".join(joined),
         ))
     if missed:

@@ -144,6 +144,7 @@ def test_the_panel_names_a_notice_in_a_few_words_and_a_run_of_boxes_by_its_ends(
     brief = notice_lines(warnings, LANG_EN, short=True)
     whole = notice_lines(warnings, LANG_EN)
     assert len(brief) == len(whole)
-    assert "Two close bands, measured together: “blot.tif” row 1 (#1–#9)" in brief
+    assert "One box holds two bands, measured together: “blot.tif” row 1 (#1–#9)" in brief
+    assert any("its value is of both together" in line and "take in both wholly" in line for line in whole)
     assert all(len(a) < len(b) for a, b in zip(brief, whole))
     assert notice_lines(warnings, LANG_ZH_CN, short=True) != brief

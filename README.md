@@ -123,7 +123,10 @@ edge of the box.
 The net volume is summed between the two ends of the baseline, which lie a
 little outside the box when the band does. The workbook names for every box
 how each end was found (**Background from**), and **Baseline marks** above
-the image shows the two ends as teal lines at every box.
+the image shows the two ends as teal dashed lines at every box: everything
+above the baseline between the two lines is counted, also where it lies
+outside the box. A dotted line across a box marks where two bands in it part;
+the notice **One box holds two bands, measured together** names such boxes.
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -239,6 +242,13 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - On real blots a box drawn 8 pixels taller still moves one value in ten by
   about a quarter, by what the taller box takes in (halo, neighbours); on the
   bands of known amount the method itself accounts for under 9%.
+- Two bands closer than about one band width (five rows apart on a small
+  image) overlap: the profile often does not fall between them, the app then
+  takes them for one band and measures them together, and no notice says so.
+- A blank box is measured with the reach of its band row, and its baseline may
+  run over membrane that was not checked to be bare. Against blank boxes
+  measured with the short reach, the blank limit of a row moved by -9% to +32%
+  in 24 of 25 rows of the sample blots, and 2.5-fold in one.
 - One reach is used for a whole band row. Where the strong bands of a row are
   wider than the weak ones, a step between lanes can be read a few percent
   too large (up to 5% for an 8-fold step in the tests).

@@ -1,0 +1,4 @@
+== r6_syn (ec0ff54 as is)
+  ALL: band err 2.9%  norm err median 0.4% mean 4.5% max 66.7%  missing 0
+== r6B_syn (way B)
+  ALL: band err 2.8%  norm err median 0.3% mean 4.3% max 66.7%  missing 0

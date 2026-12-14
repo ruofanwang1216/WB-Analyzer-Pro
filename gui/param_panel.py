@@ -327,8 +327,9 @@ class ParamPanel(QWidget):
         if self._marks_profiled:
             self._bg_strips_check.setText(tr("Baseline marks", language))
             self._bg_strips_check.setToolTip(tr(
-                "Show or hide the lines at each box: teal where the baseline under the band "
-                "begins and ends, dotted where two close bands part. "
+                "Show or hide the lines at each box. Teal dashed lines: the two ends of the "
+                "baseline under the band. Everything above the baseline between them is counted, "
+                "also where it lies outside the box. Dotted line: where two bands in one box part. "
                 "Hiding them changes nothing in the numbers.",
                 language,
             ))
@@ -342,8 +343,12 @@ class ParamPanel(QWidget):
         self._strip_legend.setText(
             f'<span style="color:{BAND_BOX_HEX}">\u25a0</span> {tr("Band", language)}'
             f'&nbsp;&nbsp;<span style="color:{BACKGROUND_STRIP_HEX}">\u25a0</span> '
-            f'{tr("Local background", language)}'
+            + (
+                tr("Ends of the baseline", language)
+                if self._marks_profiled else tr("Local background", language)
+            )
         )
+        self._strip_legend.setToolTip(self._bg_strips_check.toolTip())
         self._fit_strips_controls()
         self._roi_group.setTitle(tr("Band boxes", language))
         self._lanes_label.setText(tr("Lanes", language))

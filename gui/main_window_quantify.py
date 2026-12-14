@@ -472,6 +472,7 @@ class QuantifyMixin:
         self._quant_detect_slot(
             index, lane_count=self.param_panel.get_lane_count() if known else None
         )
+        self._quant_say_two_bands()
         self._quant_drop_empty_step(index)
 
     def _quant_require_active_slot(self) -> int | None:
@@ -577,6 +578,19 @@ class QuantifyMixin:
         self._quant_detect_region(slot_index, roi, announce=True)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
+        self._quant_say_two_bands()
+
+    def _quant_say_two_bands(self) -> None:
+        """Add to the status line that a box holds two bands (the notices list is further down)."""
+        if not any(code == "joined_bands" for code, _details in self._quant_session.warnings()):
+            return
+        said = tr(
+            "A box holds two bands, measured together: see the notices under Band rows.",
+            self._language,
+        )
+        now = self._status_bar.currentMessage()
+        if said not in now:
+            self._status_bar.showMessage((now + " " + said).strip())
 
     def _quant_image_polarity(self, slot_index: int, pixels: np.ndarray) -> bool:
         """Whether the bands of this image are brighter than its membrane.
@@ -1065,6 +1079,11 @@ class QuantifyMixin:
             self._quant_correct_for_blank(slot_index, raw, band_rois, results)
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
+            canvas.baseline_tip = tr(
+                "Teal dashed lines: the two ends of the baseline under this band. Everything "
+                "above the baseline between them is counted, also where it lies outside the box.",
+                self._language,
+            )
             canvas.set_auto_band_baselines(
                 [m.get("Baseline rows") for m in results]
                 if self._quant_session.background_method == METHOD_PROFILE else None

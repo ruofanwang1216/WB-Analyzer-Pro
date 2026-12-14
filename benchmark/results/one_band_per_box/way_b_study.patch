@@ -1,0 +1,44 @@
+diff --git a/core/measure.py b/core/measure.py
+index 6b8422b..d1508a2 100644
+--- a/core/measure.py
++++ b/core/measure.py
+@@ -618,6 +618,10 @@ def stronger_band_nearby(
+     return bool(float(profile[outside].max()) > peak + needed)
+ 
+ 
++# STUDY ONLY (handoff SR-012): sum the rows of the box only.  Off in the app.
++SUM_INSIDE_BOX = __import__("os").environ.get("WB_STUDY_SUM_INSIDE_BOX") == "1"
++
++
+ def _line_under(smooth: np.ndarray, above: int, below: int, peak: int) -> tuple[int, int]:
+     """Ends of the lowest line under ``peak`` that touches the profile from below.
+ 
+@@ -826,15 +830,25 @@ def profile_background(
+         baseline = np.interp(span, (above, below), (smooth[above], smooth[below]))
+     else:
+         baseline = profile[span]
+-    area = float(weights[span].sum())
+-    net = float(((profile[span] - baseline) * weights[span]).sum())
++    if SUM_INSIDE_BOX:
++        # STUDY ONLY (handoff SR-012, not decided): the baseline is found as
++        # above, but only the rows of the box are summed.
++        inside = (span >= edge_above) & (span <= edge_below)
++        area = float(weights[span][inside].sum())
++        net = float((((profile[span] - baseline) * weights[span])[inside]).sum())
++    else:
++        area = float(weights[span].sum())
++        net = float(((profile[span] - baseline) * weights[span]).sum())
+     above_line = smooth[span] - baseline
+     main_height = float(above_line.max()) if len(span) else 0.0
+     joined = main_height > 0 and any(
+         above <= top <= below and above_line[top - above] >= JOINED_BANDS_SHARE * main_height
+         for top in passed_tops
+     )
+-    level = float((baseline * weights[span]).sum() / area) if area else None
++    level = (
++        float((baseline * weights[span]).sum() / float(weights[span].sum()))
++        if float(weights[span].sum()) else None
++    )
+     result.update(
+         net=net,
+         level=None if level is None else sign * level,

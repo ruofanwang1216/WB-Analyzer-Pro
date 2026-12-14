@@ -83,7 +83,12 @@ class NoticesFlowTests(FlowCase):
         legend = window.param_panel._strip_legend
         self.assertTrue(check.isChecked())
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
+        # The lane profile is the default: the legend and the tooltip say what the teal lines are.
+        self.assertIn("Ends of the baseline", legend.text())
+        self.assertIn("also where it lies outside the box", check.toolTip())
+        window.param_panel.set_background_method("strips")
         self.assertIn("Local background", legend.text())
+        window.param_panel.set_background_method("profile")
         window.resize(1700, 850)
         self._pump(0.05)
         self.assertFalse(legend.isHidden())
@@ -98,6 +103,35 @@ class NoticesFlowTests(FlowCase):
         check.click()
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         self.assertFalse(legend.isHidden())
+
+    def test_the_boxes_say_what_the_teal_lines_are(self) -> None:
+        window = self._open(self._two_row_blot())
+        items = window.canvas._ordered_auto_band_items_row_major()
+        self.assertEqual(len(items), 12)
+        for item in items:
+            self.assertIn("two ends of the baseline", item.toolTip())
+            self.assertIn("also where it lies outside the box", item.toolTip())
+        window._set_background_method("strips")
+        self._pump(0.05)
+        for item in window.canvas._ordered_auto_band_items_row_major():
+            self.assertEqual(item.toolTip(), "")
+
+    def test_the_status_line_says_when_a_box_holds_two_bands(self) -> None:
+        window = self._open(self._two_row_blot())
+        window._status_bar.showMessage("Measured.")
+        window._quant_say_two_bands()
+        self.assertEqual(window._status_bar.currentMessage(), "Measured.")
+        session = window._quant_session
+        usual = session.warnings
+        session.warnings = lambda: usual() + [("joined_bands", {"image": "a", "row": 1, "bands": "#1"})]
+        try:
+            window._quant_say_two_bands()
+            window._quant_say_two_bands()
+        finally:
+            session.warnings = usual
+        said = window._status_bar.currentMessage()
+        self.assertTrue(said.startswith("Measured. A box holds two bands, measured together"))
+        self.assertEqual(said.count("A box holds two bands"), 1)
 
     def test_legend_never_widens_the_image_side(self) -> None:
         from gui.param_panel import ParamPanel

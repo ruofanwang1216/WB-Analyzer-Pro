@@ -1435,6 +1435,9 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(item)
         self._auto_bg_strip_items.clear()
 
+    #: What the teal lines of a box are, in the language of the window (set by the window).
+    baseline_tip = ""
+
     def set_auto_band_baselines(self, rows: list | None) -> None:
         """Where the baseline of each box ends, in "#N" order, as just measured.
 
@@ -1443,6 +1446,8 @@ class ImageCanvas(QGraphicsView):
         whole list means the background is read from the strips, which are
         then shown instead.
         """
+        for item in self._ordered_auto_band_items_row_major():
+            item.setToolTip("")
         if rows is None:
             self._auto_band_baselines = None
         else:
@@ -1450,6 +1455,8 @@ class ImageCanvas(QGraphicsView):
             for item, span in zip(self._ordered_auto_band_items_row_major(), rows):
                 if not span:
                     continue
+                # Said at the box itself: the legend above the image is often left out for room.
+                item.setToolTip(self.baseline_tip)
                 rect = item.scene_rect()
                 box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
                 marks.append((box, int(span[0]), int(span[1])))
