@@ -133,6 +133,13 @@ class OneBandPerBoxFlowTests(FlowCase):
             self.assertEqual(tuple(m["Baseline rows"]), tuple(uncut["rows"]))
             self.assertLess(m["Net IntDen"], uncut["net"])
             self.assertFalse(m["Joined bands"])
+        # The workbook names the first and last row of that box.
+        records = window._quant_session.records()
+        self.assertEqual({record["Baseline found on box"] for record in records}, {"rows 54 to 73"})
+        self.assertTrue(all(
+            record["Baseline first row"] <= 54 and record["Baseline last row"] >= 73
+            for record in records
+        ))
         # One pixel up and back: the same values, the same baseline.
         before = self._net(window)
         self._nudge(window, Qt.Key.Key_Up)

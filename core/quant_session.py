@@ -1104,8 +1104,9 @@ class QuantSession:
                     "Background from": m.get("Background from") or "",
                     "Baseline first row": (m.get("Baseline rows") or (None, None))[0],
                     "Baseline last row": (m.get("Baseline rows") or (None, None))[1],
+                    # First and last row of that box (its bottom edge less one).
                     "Baseline found on box": (
-                        "rows {:g} to {:g}".format(*m["Baseline box"])
+                        "rows {:g} to {:g}".format(m["Baseline box"][0], m["Baseline box"][1] - 1)
                         if m.get("Baseline box") else ""
                     ),
                     "Net volume (Net IntDen)": m.get("Net IntDen"),

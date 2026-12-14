@@ -284,7 +284,11 @@ class ExportMixin:
                         "background_from": m.get("Background from"),
                         "baseline_rows": m.get("Baseline rows"),
                         "baseline_reach_rows": m.get("Baseline reach"),
-                        "baseline_found_on_box_rows": m.get("Baseline box"),
+                        # First and last row of the taller box the ends were found on.
+                        "baseline_found_on_box_rows": (
+                            [m["Baseline box"][0], m["Baseline box"][1] - 1]
+                            if m.get("Baseline box") else None
+                        ),
                         "band_width_rows": m.get("Band width"),
                         "box_cuts_band": m.get("Cuts band"),
                         "band_wider_than_box_px": m.get("Band wider"),

@@ -1406,7 +1406,7 @@ class QuantifyMixin:
                  "counted: for such a box the net volume is not the raw volume minus "
                  "background per pixel × area"),
                 ("Baseline found on box",
-                 "Top and bottom (rows of the image as shown) of the taller box on which the "
+                 "First and last row (of the image as shown) of the taller box on which the "
                  "two ends of the baseline were found: the box as it was before Detect Band "
                  "ended it between two bands, or before it was made lower by hand. Empty "
                  "for a box that was measured as it stands"),
