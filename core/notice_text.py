@@ -139,9 +139,17 @@ def notice_lines(
     if cut:
         lines.append(say(
             "Band taller than its box: {where}",
-            "The band reaches past its box in {where}. Part of the band is then "
-            "subtracted as background: make the box taller.",
+            "The band reaches past the top or bottom of its box in {where}. What lies outside "
+            "the box is not counted: make the box taller, unless a second band is in the way.",
             where="; ".join(cut),
+        ))
+    wide = bands("wide_band")
+    if wide:
+        lines.append(say(
+            "Band wider than its box: {where}",
+            "The band goes on past the left or right edge of its box in {where}. What lies "
+            "outside the box is not counted: drag the side of the box out to the end of the band.",
+            where="; ".join(wide),
         ))
     if double:
         lines.append(say(
@@ -189,7 +197,8 @@ def notice_lines(
             "Box low for its band: {where}",
             "In {where} the value depends on where the box begins and ends (up to ±{full}%; "
             "moving the sides only, ±{sides}%): the box is low for its band, or does not sit "
-            "in the middle of it. Make the boxes of this row taller, all to the same height.",
+            "in the middle of it, and what lies outside the box is not counted. Make the boxes "
+            "of this row taller, all to the same height, unless a second band is in the way.",
             where=tr("{image} row {row} ({bands})", language,
                      **{**d, "bands": band_ranges(str(d["bands"])) if short else d["bands"]}),
             full=f"{float(d['full']):.0f}", sides=f"{float(d['sides']):.0f}",

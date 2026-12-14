@@ -85,7 +85,7 @@ class NoticesFlowTests(FlowCase):
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         # The lane profile is the default: the legend and the tooltip say what the teal lines are.
         self.assertIn("Ends of the baseline", legend.text())
-        self.assertIn("also where it lies outside the box", check.toolTip())
+        self.assertIn("Only what stands above the baseline inside the box is counted", check.toolTip())
         window.param_panel.set_background_method("strips")
         self.assertIn("Local background", legend.text())
         window.param_panel.set_background_method("profile")
@@ -110,7 +110,7 @@ class NoticesFlowTests(FlowCase):
         self.assertEqual(len(items), 12)
         for item in items:
             self.assertIn("two ends of the baseline", item.toolTip())
-            self.assertIn("also where it lies outside the box", item.toolTip())
+            self.assertIn("inside the box is counted", item.toolTip())
         window._set_background_method("strips")
         self._pump(0.05)
         for item in window.canvas._ordered_auto_band_items_row_major():

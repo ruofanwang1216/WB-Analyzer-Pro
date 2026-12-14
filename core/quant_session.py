@@ -224,6 +224,15 @@ class BandRow:
         ]
 
     @property
+    def wide_bands(self) -> list[str]:
+        """The boxes ("#7") whose band goes on past the left or right edge of the box."""
+        return [
+            str(m.get("band") or f"#{index}")
+            for index, m in enumerate(self.measurements, start=1)
+            if any(m.get("Band wider") or ()) and m.get("band_seen") is not False
+        ]
+
+    @property
     def double_bands(self) -> list[str]:
         """The boxes ("#7") with a second band of similar strength in or beside them."""
         return [
@@ -905,6 +914,8 @@ class QuantSession:
         (the same details): the two were measured on different image files;
         ``"no_partner"`` (image, row, and protein when named): a target row
         with nothing to divide it by although its protein is divided;
+        ``"wide_band"`` (image, row, bands): boxes whose band goes on past
+        their left or right edge;
         ``"cut_band"`` (image, row, bands): boxes whose band reaches past
         their top and bottom; ``"no_ratio"`` (image, row, lanes): lanes of a
         row something is divided by that hold no band or measure zero or
@@ -962,6 +973,13 @@ class QuantSession:
                     "image": row.image_name,
                     "row": row.row_number,
                     "bands": ", ".join(cut),
+                }))
+            wide = row.wide_bands
+            if wide:
+                notes.append(("wide_band", {
+                    "image": row.image_name,
+                    "row": row.row_number,
+                    "bands": ", ".join(wide),
                 }))
             # A box named for two close bands inside it is not named again for
             # a second band beside it: one notice for one thing.
@@ -1104,6 +1122,9 @@ class QuantSession:
                     ),
                     "Box cuts band": "" if m.get("Cuts band") is None else (
                         "yes" if m.get("Cuts band") else "no"
+                    ),
+                    "Band wider than box": "" if m.get("Band wider") is None else (
+                        "yes" if any(m.get("Band wider")) else "no"
                     ),
                     "Second band": "" if m.get("second_band") is None else (
                         "yes" if m.get("second_band") else "no"

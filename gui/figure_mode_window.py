@@ -205,7 +205,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         Each strip runs from its own first box to its last one, so every row
         fills its frame and the lanes of the rows sit under each other, also
-        when the rows come from separately cut strips of membrane.  The height
+        when the rows come from separately cut strips of membrane; where a
+        band is wider than its box (``band_sides``) the strip takes it in.  The height
         is set by the bands themselves (``band_spans``), not by the roomier
         measuring boxes.  The H and V margins are added round that.
         """
@@ -232,8 +233,10 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             image_w = float(size.width()) if size is not None else float("inf")
             image_h = float(size.height()) if size is not None else float("inf")
             spans = row.get("band_spans") or [(box.top(), box.bottom()) for box in row["boxes"]]
-            left = min(box.left() for box in row["boxes"])
-            right = max(box.right() for box in row["boxes"])
+            # From side to side: the boxes, or the bands where one is wider than its box.
+            sides = row.get("band_sides") or [(0, 0)] * len(row["boxes"])
+            left = min(box.left() - float(side[0]) for box, side in zip(row["boxes"], sides))
+            right = max(box.right() + float(side[1]) for box, side in zip(row["boxes"], sides))
             top = min(span[0] for span in spans)
             bottom = max(span[1] for span in spans)
             left = max(0.0, left - h_margin)

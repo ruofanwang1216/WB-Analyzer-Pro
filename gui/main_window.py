@@ -2119,6 +2119,10 @@ class MainWindow(
             ]
             if not boxes:
                 continue
+            # Where a band goes on past the side of its box, the strip takes it in.
+            sides = [
+                tuple(m.get("Band wider") or (0, 0)) for m in row.measurements if m.get("box_width")
+            ]
             if slot_index not in pixels:
                 pixels[slot_index] = self._quant_pixels(slot_index)
             rows.append({
@@ -2129,6 +2133,7 @@ class MainWindow(
                 "replicate": row.replicate,
                 "name": row.name,
                 "boxes": boxes,
+                "band_sides": sides,
                 "band_spans": self._band_spans(pixels[slot_index], boxes, slot_index),
                 "image_size": canvas.image_scene_size(),
                 "image_transform": image_transform_to_dict(canvas.get_image_transform_params()),

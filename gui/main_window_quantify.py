@@ -92,6 +92,7 @@ class QuantifyMixin:
             "whole_image": True,     # boxes still come from whole-image detection
             "regions": [],           # regions the user drew, in drawing order
             "adjacent": False,       # a faint adjacent band was seen
+            "cut_rows": 0,           # rows whose boxes the last Detect ended between two bands
             "detected": False,       # detection has run for this image
             "lanes_chosen": False,   # the user set Lanes before the first detection
             "lanes_from": None,      # "estimated" by Detect Band, or "set" in the Lanes field
@@ -289,6 +290,44 @@ class QuantifyMixin:
         return frames
 
     @staticmethod
+    def _one_band_per_box(
+        frames: list[dict], pixels, light_on_dark: bool, prefer_row: float | None = None,
+    ) -> int:
+        """End the boxes of a row between two bands found in them; the rows changed.
+
+        Detect Band only: every lane of the row is cut at the same row, and a
+        box holds one band (``band_surface.one_band_boxes``).
+        """
+        from core import band_clarity, band_surface
+
+        by_row: dict[int, list[dict]] = {}
+        for frame in frames:
+            for band in frame["bands"]:
+                if band.get("row_index") is not None:
+                    by_row.setdefault(int(band["row_index"]), []).append(band)
+        if not by_row:
+            return 0
+        gray = band_clarity.to_gray(pixels)
+        changed = 0
+        for bands in by_row.values():
+            bands.sort(key=lambda band: band["band_rect"].x())
+            rects = [band["band_rect"] for band in bands]
+            try:
+                cut = band_surface.one_band_boxes(
+                    gray, [(r.x(), r.y(), r.width(), r.height()) for r in rects],
+                    light_on_dark=light_on_dark, prefer_row=prefer_row,
+                )
+            except Exception:  # placing boxes must never take the window down
+                log.exception("Ending the boxes between two bands failed")
+                cut = None
+            if not cut:
+                continue
+            for band, box in zip(bands, cut):
+                band["band_rect"] = QRectF(*box)
+            changed += 1
+        return changed
+
+    @staticmethod
     def _renumber_rows(frames: list[dict]) -> list[dict]:
         """Number the band rows 1..n: top of the image down, side-by-side groups left to right."""
         spans: dict[int, QRectF] = {}
@@ -372,6 +411,12 @@ class QuantifyMixin:
         frames: list[dict] = []
         for row in result["rows"]:
             frames.extend(self._lane_frames(row["lanes"]))
+        state["cut_rows"] = 0
+        if not include_adjacent:
+            # One band per box: where a row's boxes hold two bands, they end
+            # between them and keep the stronger.  "Include adjacent band"
+            # asks for both, so nothing is cut then.
+            state["cut_rows"] = self._one_band_per_box(frames, pixels, state["light_on_dark"])
         state["detections"] = self._renumber_rows(frames)
         if result["rows"]:
             state["lane_count"] = int(result["lane_count"])
@@ -581,7 +626,17 @@ class QuantifyMixin:
         self._quant_say_two_bands()
 
     def _quant_say_two_bands(self) -> None:
-        """Add to the status line that a box holds two bands (the notices list is further down)."""
+        """Add to the status line that boxes were ended between two bands, or still hold two."""
+        index = self._active_slot_index
+        if index is not None and self._quant_state(index).get("cut_rows"):
+            cut = tr(
+                "Two bands lay in the boxes: the boxes were ended between them and hold one "
+                "band each. Drag the top or bottom of a box to change that.",
+                self._language,
+            )
+            self._quant_state(index)["cut_rows"] = 0
+            now = self._status_bar.currentMessage()
+            self._status_bar.showMessage((now + " " + cut).strip())
         if not any(code == "joined_bands" for code, _details in self._quant_session.warnings()):
             return
         said = tr(
@@ -671,6 +726,12 @@ class QuantifyMixin:
         # on the image: the rows that stay keep their numbers, a row boxed again
         # keeps its own, and a new row comes after the others.
         new_frames = self._lane_frames(lanes, row_base=0)
+        state["cut_rows"] = 0
+        if found and not include_adjacent:
+            # One band per box: the band nearest the middle of what was dragged is kept.
+            state["cut_rows"] = self._one_band_per_box(
+                new_frames, pixels, bool(state["light_on_dark"]), prefer_row=roi.center().y(),
+            )
         new_rows = sorted({
             int(band["row_index"]) for frame in new_frames for band in frame["bands"]
         })
@@ -764,10 +825,11 @@ class QuantifyMixin:
         light_on_dark = bool(self._quant_state(slot_index)["light_on_dark"])
         rows = canvas.ordered_auto_band_rows()
         boxes = [_snapped(rect) for row in rows for rect, _lane in row]
-        # Boxes whose top or bottom the user set: the baseline stays inside them.
-        limited = [flag for row in canvas.ordered_auto_band_limits() for flag in row]
-        if len(limited) != len(boxes):
-            limited = [False] * len(boxes)
+        # A box whose top or bottom the user set is measured like any other:
+        # the baseline is found as for the row, and the rows of the box are
+        # summed.  (``limited`` in ``profile_background``, a baseline that
+        # ends inside the box, is no longer asked for by the app.)
+        limited = [False] * len(boxes)
         rois: list[dict] = []
         image_size = (size.width(), size.height())
 
@@ -938,6 +1000,42 @@ class QuantifyMixin:
             log.exception("Looking beside the boxes failed")
             return [False] * len(band_rois), [], nothing
 
+    def _quant_bands_wider(self, slot_index: int, band_rois: list[dict]) -> list[tuple[int, int]]:
+        """For each box, the columns its band goes on past its left and right edge."""
+        from core import box_notes
+
+        nothing = [(0, 0)] * len(band_rois)
+        try:
+            pixels = self._quant_pixels(slot_index)
+            if pixels is None or not band_rois:
+                return nothing
+            cached = self._quant_noise_cache.get(slot_index)
+            noise = cached[1] if cached is not None and cached[0] is pixels else None
+            by_row: dict[int, list[tuple]] = {}
+            for roi in band_rois:
+                by_row.setdefault(int(roi["band"]), []).append(
+                    (roi["x"], roi["y"], roi["width"], roi["height"])
+                )
+            numbers = sorted(by_row)
+            found = box_notes.bands_wider(
+                pixels, [by_row[number] for number in numbers],
+                light_on_dark=bool(self._quant_state(slot_index)["light_on_dark"]), noise=noise,
+            )
+            of = {
+                (number, position): sides
+                for number, row in zip(numbers, found) for position, sides in enumerate(row)
+            }
+            counted: dict[int, int] = {}
+            out = []
+            for roi in band_rois:
+                number = int(roi["band"])
+                out.append(of.get((number, counted.get(number, 0)), (0, 0)))
+                counted[number] = counted.get(number, 0) + 1
+            return out
+        except Exception:  # a note must never stop the measurement
+            log.exception("Looking for bands wider than their boxes failed")
+            return nothing
+
     def _quant_correct_for_blank(
         self, slot_index: int, raw: np.ndarray, band_rois: list[dict], results: list[dict],
     ) -> None:
@@ -1080,8 +1178,8 @@ class QuantifyMixin:
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
             canvas.baseline_tip = tr(
-                "Teal dashed lines: the two ends of the baseline under this band. Everything "
-                "above the baseline between them is counted, also where it lies outside the box.",
+                "Teal dashed lines: the two ends of the baseline under this band. "
+                "Only what stands above the baseline inside the box is counted.",
                 self._language,
             )
             canvas.set_auto_band_baselines(
@@ -1090,10 +1188,13 @@ class QuantifyMixin:
             )
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
+            wider = self._quant_bands_wider(slot_index, band_rois)
             by_row: dict[int, list[dict]] = {}
-            for roi, measured, band_seen, doubled, parted in zip(
-                band_rois, results, seen, second, divides,
+            for roi, measured, band_seen, doubled, parted, sides in zip(
+                band_rois, results, seen, second, divides, wider,
             ):
+                # The band goes on past the left or right edge of the box.
+                measured["Band wider"] = [int(sides[0]), int(sides[1])]
                 # Two close bands in the box: seen on the lane profile of this
                 # box, or on the surface of the lanes of its row.
                 measured["Joined bands"] = bool(measured.get("Joined bands") or parted)
@@ -1164,8 +1265,9 @@ class QuantifyMixin:
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
             ("Background (per px)", background_method_text(session.background_method)),
             ("Net volume (Net IntDen)",
-             "What stands above the baseline, summed over the rows between its two ends "
-             "(they may lie a little outside the box when the band does)"
+             "What stands above the baseline, summed over the rows of the box only (the "
+             "baseline itself may end outside the box; a band that reaches past its box is "
+             "counted only as far as the box goes)"
              if profiled else "Raw volume minus background per pixel × box area"),
             ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
                       if session.metric == METRIC_NET else
@@ -1192,9 +1294,9 @@ class QuantifyMixin:
                                 "of the box is used; cleaner strip: the other strip touches other "
                                 "signal; one strip: the other side is at the image border or "
                                 "another box"),
-            ("Box cuts band", "yes: the band reaches past the top and bottom of its box; the "
-                              "baseline follows the band beyond the box, but a taller box is "
-                              "the better measurement"
+            ("Box cuts band", "yes: the band reaches past the top and bottom of its box; what "
+                              "lies outside the box is not counted, so the net volume is of "
+                              "part of the band"
              if profiled else "yes: the band reaches past the top and bottom of its box, so the "
                               "background strips lie on the band and the net volume is too low"),
             ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
@@ -1256,6 +1358,11 @@ class QuantifyMixin:
         from core.notice_text import notice_lines
 
         method += [
+            ("Band wider than box", "yes: on the mean of the rows of the box the band still "
+                                    "stands a quarter of its top above the membrane two or more "
+                                    "columns past the left or right edge of the box, where no "
+                                    "other box of the row lies right beside it; what lies outside "
+                                    "the box is not counted"),
             ("Second band", "yes: down the lane, inside the box or within one box height of it, "
                             "a second band at least 60% as strong as the boxed one, with a dip "
                             "between the two; the box was measured as it stands"),

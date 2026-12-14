@@ -7,8 +7,10 @@ is flattened to a step, or to nothing.  Here every narrow strip of columns of
 every lane of a row is read on its own, and the strips vote: a band is a row
 on which enough strips, in enough lanes, show a top or a step.
 
-Nothing here changes a measurement.  It says how many bands lie in the boxes
-of a row and on which rows, for the notice and the marks on the image.
+It says how many bands lie in the boxes of a row and on which rows, for the
+notice and the marks on the image; and Detect Band ends the boxes of a row
+between two bands it finds this way (``one_band_boxes``), so that a box holds
+one band.  A box the user drew or dragged is never changed.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ STEP_SHARE = 0.35      # a step: the fall slows to under this share of the falls
 BAND_SHARE = 0.4       # a band: this share of all strips of the row mark it (within a row)
 BAND_CONTRAST = 1.6    # ... and that many times the share of the rows between two bands
 BAND_APART_ROWS = 3    # two bands are at least this many rows apart
+MIN_BAND_ROWS = 4      # a box is not cut to fewer rows than this
 TOP_GRAIN = 4.0        # a top stands this many times the grain above the rows around it
 STEP_GRAIN = 3.0       # the falls beside a step are each this many times the grain
 
@@ -157,3 +160,49 @@ def bands_in_row(
         lowest = np.flatnonzero(between <= between.min() + 1e-9)
         divides.append(first + int(lowest[len(lowest) // 2]))   # the middle of the lowest stretch
     return {"bands": taken, "divides": divides}
+
+
+def one_band_boxes(
+    image: np.ndarray, boxes: Sequence[Box], *, light_on_dark: bool = True,
+    prefer_row: float | None = None,
+) -> list[Box] | None:
+    """The boxes of one row, ended between two bands so that each holds one band.
+
+    Where ``bands_in_row`` finds two bands or more in the boxes, every box of
+    the row is cut at the same dividing rows (counted from its own top) and
+    keeps one band: the one nearest ``prefer_row`` (a row of the image, such
+    as the middle of the region the user dragged), or without it the
+    strongest (the highest mean of the row's lane profiles).  None when the
+    boxes hold one band, are of unequal height, or the band kept would have
+    fewer than ``MIN_BAND_ROWS`` rows.
+    """
+    boxes = [tuple(float(v) for v in box) for box in boxes]
+    if not boxes:
+        return None
+    found = bands_in_row(image, boxes, light_on_dark=light_on_dark)
+    bands, divides = found["bands"], found["divides"]
+    if len(bands) < 2 or len(divides) != len(bands) - 1:
+        return None
+    height = int(round(boxes[0][3]))
+    if prefer_row is not None:
+        top = float(np.median([box[1] for box in boxes]))
+        keep = min(range(len(bands)), key=lambda i: abs(top + bands[i] + 0.5 - float(prefer_row)))
+    else:
+        sign = 1.0 if light_on_dark else -1.0
+        profiles = []
+        for x, y, width, _h in boxes:
+            x0, x1 = int(round(x)), int(round(x + width))
+            y0 = int(round(y))
+            part = image[max(0, y0):y0 + height, max(0, x0):x1]
+            if part.shape[0] == height and part.shape[1]:
+                profiles.append(sign * part.astype(np.float64).mean(axis=1))
+        if not profiles:
+            return None
+        mean = np.mean(profiles, axis=0)
+        keep = max(range(len(bands)), key=lambda i: float(mean[min(height - 1, bands[i])]))
+    # The dividing row itself goes to neither band.
+    first = divides[keep - 1] + 1 if keep > 0 else 0
+    last = divides[keep] - 1 if keep < len(divides) else height - 1
+    if last - first + 1 < MIN_BAND_ROWS:
+        return None
+    return [(x, y + first, width, float(last - first + 1)) for x, y, width, _h in boxes]

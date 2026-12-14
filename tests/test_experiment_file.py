@@ -615,11 +615,13 @@ class BackgroundMethodTests(FlowCase):
         other._close_experiment()
         self.assertEqual(other._quant_session.background_method, "profile")
 
-    def test_a_box_set_by_hand_limits_its_baseline_and_comes_back(self) -> None:
+    def test_a_box_set_by_hand_is_summed_over_its_own_rows_and_comes_back(self) -> None:
+        # One band per box: a box whose top or bottom the user set is measured
+        # like any other (the baseline no longer ends inside it); its value is
+        # of the rows it holds.
         window = self._named_window()
         slot = window._loaded_slot_indices()[0]
         canvas = window._image_panels[slot].canvas
-        self.assertFalse(any(roi["profile"]["limited"] for roi in window._quant_band_rois(slot)))
         before = self._net(window)
         item = canvas._ordered_auto_band_items_row_major()[0]
         # As when the user drags the bottom of the first box up by three rows.
@@ -629,27 +631,19 @@ class BackgroundMethodTests(FlowCase):
         item.set_limits_by_hand(True)
         canvas._emit_auto_rois_changed()
         self._pump(0.4)
-        limited = [roi["profile"]["limited"] for roi in window._quant_band_rois(slot)]
-        self.assertTrue(limited[0])
+        rois = window._quant_band_rois(slot)
+        self.assertFalse(any(roi["profile"]["limited"] for roi in rois))
+        self.assertFalse(any(near["profile"]["limited"] for near in rois[0]["robustness"]))
         first = window._quant_session.rows()[0].measurements[0]
-        top, bottom = first["Baseline rows"]
-        self.assertGreaterEqual(top, int(first["box_y"]))
-        self.assertLessEqual(bottom, int(first["box_y"] + first["box_height"]) - 1)
-        self.assertNotEqual(self._net(window)[0], before[0])
-        # Each robustness box is measured by the same rule.
-        self.assertTrue(all(
-            near["profile"]["limited"] for near in window._quant_band_rois(slot)[0]["robustness"]
-        ))
+        self.assertEqual(first["Area"], int(first["box_width"] * first["box_height"]))
+        self.assertLess(self._net(window)[0], before[0])            # three rows of the band left out
+        self.assertEqual(self._net(window)[1:], before[1:])
 
         path = self._folder() / "by_hand.wbexp"
         self.assertTrue(window._save_experiment_to(path))
         other = self._open()
         self.assertTrue(other.open_experiment(path))
         self._wait_opened(other)
-        slot = other._loaded_slot_indices()[0]
-        self.assertEqual(
-            [roi["profile"]["limited"] for roi in other._quant_band_rois(slot)], limited,
-        )
         self.assertEqual(self._net(other), self._net(window))
 
     def test_dragging_the_top_or_bottom_of_a_box_marks_it_as_set_by_hand(self) -> None:

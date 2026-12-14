@@ -328,8 +328,8 @@ class ParamPanel(QWidget):
             self._bg_strips_check.setText(tr("Baseline marks", language))
             self._bg_strips_check.setToolTip(tr(
                 "Show or hide the lines at each box. Teal dashed lines: the two ends of the "
-                "baseline under the band. Everything above the baseline between them is counted, "
-                "also where it lies outside the box. Dotted line: where two bands in one box part. "
+                "baseline under the band. Only what stands above the baseline inside the box is "
+                "counted. Dotted line: where two bands in one box part. "
                 "Hiding them changes nothing in the numbers.",
                 language,
             ))

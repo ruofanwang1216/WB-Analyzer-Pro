@@ -60,18 +60,26 @@ def test_the_reach_is_counted_in_band_widths_from_the_middle_of_the_box():
     assert wide_reach(60, 5.0) == profile_reach(60)                 # never less than half the box
 
 
-def test_the_value_no_longer_depends_on_the_height_of_the_box():
+def test_the_value_is_the_part_of_the_band_inside_the_box():
+    # One band per box (handoff SR-012): the baseline reaches by band width
+    # and may end outside the box, but only the rows of the box are summed.
+    from math import erf, sqrt
+
     image, truth = blot()
     before, after = {}, {}
     for height in (8, 10, 14, 20):
         one = roi(height)
         before[height] = profile_background(image, one["profile"])["net"]
         set_baseline_reach(image, [one], noise=10.0)
-        after[height] = profile_background(image, one["profile"])["net"]
-    assert before[8] / truth < 0.96 < before[20] / truth           # the low box cut its own band
-    for height, net in after.items():
-        assert abs(net / truth - 1.0) < 0.02, (height, net / truth)
-    assert max(after.values()) / min(after.values()) < 1.01
+        found = profile_background(image, one["profile"])
+        after[height] = found["net"]
+        held = erf(height / 2.0 / (sqrt(2.0) * SIGMA))             # share of the band the box holds
+        assert abs(found["net"] / truth - held) < 0.01, (height, found["net"] / truth, held)
+        assert found["area"] == 20 * height
+        assert found["rows"][0] < one["y"] and found["rows"][1] > one["y"] + height - 1
+    # With the short reach the baseline of a low box cut into its band as well.
+    assert before[8] < after[8] * 0.98
+    assert after[8] / truth < 0.90 < 0.99 < after[20] / truth
 
 
 def test_all_lanes_of_a_row_get_one_reach_from_the_median_width():

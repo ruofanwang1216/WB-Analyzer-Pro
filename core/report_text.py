@@ -212,10 +212,11 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             "band between the valleys on either side of it; where the profile kept falling "
             "instead of forming a valley, the baseline ended where it touched the profile from "
             "below, and where a band leaned on a stronger band without a dip between them it "
-            "was cut off at the edge of its box over a level baseline. Two tops inside one box "
-            "were measured together as one band. Where the top or bottom of a box had been set "
-            "by hand, the baseline ended inside the box, at a valley or else at that edge. The "
-            "net volume was taken as the signal above this baseline."
+            "was cut off at the edge of its box over a level baseline. The net volume was "
+            "taken as the signal above this baseline within the rows of the box only, so that "
+            "each value is of the band the box frames: a baseline could end outside its box, "
+            "but nothing outside the box was counted. Two tops inside one box were measured "
+            "together."
         )
     elif net:
         parts.append(
@@ -366,7 +367,8 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
     for entry in info.get("cut_bands", []):
         notes.append(
             f"{entry['image']}, row {entry['row']} ({entry['bands']}): the band reaches past "
-            "the top and bottom of its box, so its net volume is too low. Make the box taller."
+            "the top and bottom of its box, and what lies outside the box is not counted. Make "
+            "the box taller, unless a second band is in the way."
         )
     if _display_export_sentence(info):
         notes.append(

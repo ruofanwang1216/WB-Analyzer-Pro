@@ -676,15 +676,17 @@ def profile_background(
     box) the ends are looked for inside the box only: a valley, or else the
     profile at that edge of the box, with a straight line between the two.
 
-    The baseline is the straight line between the two ends and the net volume
-    is what stands above it, summed over the rows between the ends, which may
-    lie a little outside the box when the band does.
+    The baseline is the straight line between the two ends, which may lie
+    outside the box when the band does.  The net volume is what stands above
+    it, summed over the rows of the box only: the value of a box is of what
+    the user framed, as with a box drawn by hand in ImageJ.  A band that
+    reaches past its box is therefore read low by the part outside.
 
     Returns ``{"net", "level", "source", "rows", "area", "joined", "kinds"}``:
     the net volume (positive for a band, whatever the polarity), the mean
     baseline per pixel in image values, how each end was found, the first
     and last row of the baseline on the image as shown, and the pixels
-    between them.  ``net`` is None when the box lies outside the image.
+    summed.  ``net`` is None when the box lies outside the image.
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
@@ -826,15 +828,18 @@ def profile_background(
         baseline = np.interp(span, (above, below), (smooth[above], smooth[below]))
     else:
         baseline = profile[span]
-    area = float(weights[span].sum())
-    net = float(((profile[span] - baseline) * weights[span]).sum())
+    # One band per box: the baseline may end outside the box, but only the
+    # rows of the box are summed.  What the user framed is what is measured.
+    inside = (span >= edge_above) & (span <= edge_below)
+    area = float(weights[span][inside].sum())
+    net = float((((profile[span] - baseline) * weights[span])[inside]).sum())
     above_line = smooth[span] - baseline
     main_height = float(above_line.max()) if len(span) else 0.0
     joined = main_height > 0 and any(
         above <= top <= below and above_line[top - above] >= JOINED_BANDS_SHARE * main_height
         for top in passed_tops
     )
-    level = float((baseline * weights[span]).sum() / area) if area else None
+    level = float(((baseline * weights[span])[inside]).sum() / area) if area else None
     result.update(
         net=net,
         level=None if level is None else sign * level,

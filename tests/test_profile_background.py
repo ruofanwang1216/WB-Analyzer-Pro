@@ -78,13 +78,21 @@ def test_real_pixel_noise_leaves_clear_bands_right():
 
 
 def test_a_band_taller_than_its_box_is_still_measured():
-    # The strips read two thirds of such a band; the baseline follows it out
-    # of the box.
+    # The strips read two thirds of such a band.  The baseline follows it out
+    # of the box, and the rows of the box are summed: the part of the band
+    # that the box holds (87% of a band of sigma 4 in a 12 px box), no more.
+    from math import erf, sqrt
+
     image, boxes, truth = known_blot(band_sigma=4.0)
     strips = np.array([row["Net IntDen"] for row in measured(image, boxes)]) / truth
-    profile = np.array([row["net"] for row in profiled(image, boxes)]) / truth
+    found = profiled(image, boxes)
+    profile = np.array([row["net"] for row in found]) / truth
+    held = erf(boxes[0][3] / 2.0 / (sqrt(2.0) * 4.0))
     assert np.all(strips < 0.72)
-    assert np.all(np.abs(profile - 1.0) < 0.10), profile
+    assert np.all((profile > held - 0.05) & (profile <= held + 0.01)), (profile, held)
+    for row, box in zip(found, boxes):
+        assert row["rows"][0] < box[1] and row["rows"][1] > box[1] + box[3] - 1   # the baseline ends outside
+        assert row["area"] == int(box[2] * box[3])                                 # the box is what is summed
 
 
 def test_a_band_on_the_tail_of_a_strong_band_keeps_its_fold_change():
@@ -204,8 +212,10 @@ def test_a_measurement_with_a_profile_reports_the_baseline():
     assert abs(row["Background"] - 3000.0) < 40.0
     assert row["Baseline rows"][0] <= box[1] and row["Baseline rows"][1] >= box[1] + box[3] - 1
     assert row["Net low"] <= row["Net IntDen"] <= row["Net high"]
-    # A band inside its box barely changes when the box is drawn a little off.
-    assert (row["Net high"] - row["Net low"]) / row["Net IntDen"] < 0.10
+    # Only the rows of the box are summed, so a box drawn up to 3 px off or
+    # smaller loses a slice of the band (here up to 15%), and never gains.
+    assert (row["Net high"] - row["Net low"]) / row["Net IntDen"] < 0.20
+    assert row["Net high"] / row["Net IntDen"] < 1.01
 
 
 def test_the_method_is_kept_with_the_choices_of_an_experiment():

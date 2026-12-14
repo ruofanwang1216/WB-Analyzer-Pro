@@ -286,6 +286,7 @@ class ExportMixin:
                         "baseline_reach_rows": m.get("Baseline reach"),
                         "band_width_rows": m.get("Band width"),
                         "box_cuts_band": m.get("Cuts band"),
+                        "band_wider_than_box_px": m.get("Band wider"),
                         "net_volume": m.get("Net IntDen"),
                         "net_volume_range": (
                             None if m.get("Net low") is None else [m.get("Net low"), m.get("Net high")]
@@ -357,10 +358,11 @@ class ExportMixin:
                     f"{measure.REACH_BAND_WIDTHS} band widths (median width at half height of the "
                     f"band row) from the middle of the box, at least half the box height beyond "
                     f"the box and at least {measure.PROFILE_REACH_MIN_PX}; half the box height "
-                    f"beyond the box where a stronger band is within {measure.NEAR_STRONGER_PX} px "
-                    f"or the top or bottom was set by hand; never into another box"
+                    f"beyond the box where a stronger band is within {measure.NEAR_STRONGER_PX} px; "
+                    f"never into another box"
                 ),
                 "baseline_reach_band_widths": measure.REACH_BAND_WIDTHS,
+                "net_volume_rows": "the rows of the box only (the baseline may end outside the box)",
                 "profile_smoothing": "1-2-1 over three rows, to find the ends of the baseline",
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,

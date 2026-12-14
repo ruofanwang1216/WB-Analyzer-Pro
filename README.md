@@ -88,12 +88,11 @@ The lane profile is the mean pixel value of every row across the width of the
 box, for the rows of the box and the rows above and below it. How far the
 baseline may end from the box is set by the band, not by the box: up to 3.5
 times the width of the bands of the row (their median width at half height)
-from the middle of the box, and at least half the box height beyond it. So a
-low box does not cut the flanks of its own band, and the value does not depend
-on how tall the box happens to be. Where a stronger band lies within 15
-pixels, or the top or bottom of the box was set by hand, the baseline may end
-only half the box height beyond the box, as in earlier builds, and it never
-runs into another box. Where the longer reach moves an end of the baseline,
+from the middle of the box, and at least half the box height beyond it. So
+the baseline of a low box does not cut into the flanks of its own band. Where
+a stronger band lies within 15 pixels the baseline may end only half the box
+height beyond the box, as in earlier builds, and it never runs into another
+box. Where the longer reach moves an end of the baseline,
 the line is kept under the profile: if the profile sags below the straight
 line between the two ends, an end moves in to where the line touches it.
 From the strongest row inside the box the profile is followed upwards and
@@ -108,25 +107,39 @@ valley:
   at the **box edge** on that side, over a level baseline from the other end.
 
 A dip inside the box does not end the band when another top follows it inside
-the box: two bands that close together are measured as one, and the Notices
-name the boxes (**Two bands in box** in the workbook). Close bands are also
+the box: a box that holds two bands is measured as it stands, both together,
+and the Notices name it (**Two bands in box** in the workbook). Close bands are also
 looked for on the surface of the lanes, not only on their mean: every
 three-column strip of every lane of a row is read on its own, and a band is a
 row that at least 40% of the strips mark with a top or with a step (a fall
 that almost stops and goes on). Where the boxes of a row hold two bands, a
-dotted line across each box shows where they part. To measure one of them,
-drag the top or bottom of the box to that line. A box whose top or bottom was
-set by hand, or that was drawn by hand, limits the baseline: its ends are
-looked for inside the box only, at a valley or else on the profile at that
-edge of the box.
+dotted line across each box shows where they part.
 
-The net volume is summed between the two ends of the baseline, which lie a
-little outside the box when the band does. The workbook names for every box
-how each end was found (**Background from**), and **Baseline marks** above
-the image shows the two ends as teal dashed lines at every box: everything
-above the baseline between the two lines is counted, also where it lies
-outside the box. A dotted line across a box marks where two bands in it part;
-the notice **One box holds two bands, measured together** names such boxes.
+**One band per box.** The value of a box is of the band the user framed, as
+with a box drawn by hand in ImageJ. The baseline is found as described and
+may end outside the box, but the net volume is summed over the rows of the box
+only: nothing outside the box is counted. So:
+
+- **Detect Band** ends the boxes of a row between two bands where it finds two
+  in them (the dotted line; the lanes of the row must agree), at the same row
+  in every lane. A region dragged by hand keeps the band nearest its middle,
+  Detect Band on the whole image the stronger one; the status line says when
+  boxes were ended this way. With **Include adjacent band** ticked nothing is
+  cut. Bands that overlap without a dip in most lanes are not told apart
+  (Known limits).
+- A box set or drawn by hand is measured like any other, over its own rows. To
+  measure two bands together, make the box hold both; the notice **One box
+  holds two bands, measured together** then names it.
+- A band that reaches past its box is read low by the part outside. The
+  notices **Band taller than its box**, **Band wider than its box** (the band
+  goes on two or more columns past the left or right edge, where no other box
+  lies right beside it; **Band wider than box** in the workbook) and **Box low
+  for its band** name such boxes: make the box larger, unless a second band is
+  in the way.
+
+The workbook names for every box how each end of the baseline was found
+(**Background from**), and **Baseline marks** above the image shows the two
+ends as teal dashed lines at every box (hovering a box says so).
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -136,9 +149,10 @@ and reads a band taller than its box too low. It is kept under **Experiment ▸
 Background method ▸ Strips (version 1.0)** so that earlier results can be
 repeated, and an experiment file saved with version 1.0 opens with it. On
 ordinary bands the two ways give similar ratios: on the 24 sample blots the
-ratio of a lane to the first lane of its row differs by a median of 5%
-between them, and the lane profile reads about 15% higher, because it counts
-the flanks of a band outside its box.
+ratio of a lane to the first lane of its row differs by a median of 4%
+between them (a fifth or more in one ratio in ten), and the lane profile reads
+about 8% higher, because its baseline lies lower than the strips beside the
+box do.
 
 Numbers from version 1.1 on are therefore not the same as those of version
 1.0 unless the strips are chosen. Every export says which was used: the
@@ -160,9 +174,8 @@ The app warns, in the notices under the **Band rows** list and in the export, wh
   has a **Band seen** column;
 - a **band reaches past its box** at the top and bottom, so that the
   band is taller than the box (strips directly above and below the box stand
-  more than 8% of the band's height above the strips beyond them). The
-  baseline follows a band beyond its box, but a box that holds its band is
-  the better measurement: make the box taller. The workbook has a **Box cuts band** column;
+  more than 8% of the band's height above the strips beyond them). What
+  lies outside the box is not counted: make the box taller. The workbook has a **Box cuts band** column;
 - **no ratio is calculated** for a lane, because the box it would be divided
   by holds no band or measures zero or less. The lane is left empty in the
   data table and does not count as a replicate.
@@ -230,28 +243,35 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   read 33%, 25% and 5% low with 10, 12 and 15 pixels between the bands, and
   the ratios between its lanes were off by 29%, 12% and 2%. Report ratios
   only for such bands. The strips of version 1.0 give no value there at all.
-- Bands of known amount with the shapes of real bands (`benchmark/results/low_box`)
-  are read 10 to 14% low at every box height: the faint skirt of a band beyond
-  the first dip of the noise is not counted. It is the same share in every
-  lane, so ratios hold (an 8-fold step is read within 3%). A box of 8 pixels
-  or less keeps a wide robustness range (about ±22%) however far the baseline
-  reaches; the notice **Box low for its band** names such rows.
-- Numbers of the lane profile from before the baseline reached by band width
-  are not comparable with later ones: on the 24 sample blots one box in nine
-  rises by a third or more. Measure an analysis with one build throughout.
-- On real blots a box drawn 8 pixels taller still moves one value in ten by
-  about a quarter, by what the taller box takes in (halo, neighbours); on the
-  bands of known amount the method itself accounts for under 9%.
+- A box is read for what it holds. On bands of known amount with the shapes
+  of real bands (`benchmark/results/low_box`, `benchmark/results/one_band_per_box`)
+  the part of the band inside the box is read 4 to 6% low at every box height
+  and never high. Against the whole band a box reads low by what it leaves
+  outside: boxes 8, 10, 14 and 20 pixels high held 75, 81, 88 and 94% of these
+  bands and read 28, 24, 18 and 12% low. So the value depends on the height of
+  the box (15% between 8 and 20 pixels, median): keep all boxes of a row at
+  one height, as Detect Band places them, and compare lanes within a row. With
+  one height the ratios hold (an 8-fold step is read within 1%); where the
+  strong bands of a row are taller than the weak ones, a low box cuts more of
+  them and an 8-fold step read 9% too small at 8 pixels, 4% at 20.
+- The robustness range is wide for a low box (about ±23% at 8 pixels, ±16%
+  at 10, ±9% at 14 in the tests), because a box moved or made smaller holds
+  less of the band. The notice **Box low for its band** names such rows.
+- Numbers from builds that summed beyond the box (lane profile before
+  "one band per box") are not comparable with later ones: on the 24 sample
+  blots the same boxes read 5% lower (median), one in ten 24% lower or more.
+  Measure an analysis with one build throughout.
 - Two bands closer than about one band width (five rows apart on a small
-  image) overlap: the profile often does not fall between them, the app then
-  takes them for one band and measures them together, and no notice says so.
+  image) overlap. Detect Band ends the boxes between them only where the lanes
+  of the row agree on two bands; where the profile does not fall between them
+  it may take them for one, and no notice says so. A box ended between two
+  overlapping bands holds part of each: its value, and the order of the lanes,
+  depend on where the edge lies (on the test blot a 7-row box read 30 to 47%
+  of the 10-row box over both). Report such bands with care.
 - A blank box is measured with the reach of its band row, and its baseline may
   run over membrane that was not checked to be bare. Against blank boxes
   measured with the short reach, the blank limit of a row moved by -9% to +32%
   in 24 of 25 rows of the sample blots, and 2.5-fold in one.
-- One reach is used for a whole band row. Where the strong bands of a row are
-  wider than the weak ones, a step between lanes can be read a few percent
-  too large (up to 5% for an 8-fold step in the tests).
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.
