@@ -348,6 +348,8 @@ _ZH_CN: dict[str, str] = {
     "{name}: {rows} band row(s) × {lanes} lane(s) found and measured. Wrong count? Change Lanes. Wrong place? Drag a box round the bands.": "{name}：识别并测量了 {rows} 行条带 × {lanes} 条泳道。数量不对就改“泳道”，位置不对就在条带上拖一个框。",
     "{name}: no clear band row was found. Set Lanes, then drag a box round a row of bands.": "{name}：没有找到清晰的条带行。请先设置“泳道”，再在一排条带上拖一个框。",
     "No bands were recognised, so the box was split into {count} equal lanes. Drag the boxes onto the bands.": "没有识别到条带，已把框均分为 {count} 条泳道。请把各个框拖到条带上。",
+    "No band was recognised in this region, so it was cut into {count} equal boxes. These boxes are not fitted to bands: drag a region round one row of bands, or move the boxes by hand.": "这个区域里没有识别到条带，所以把它均分成了 {count} 个框。这些框没有贴合条带：请只围着一行条带重新拖一个区域，或者手动移动这些框。",
+    "{count} rows of bands lie in this region. The row nearest its middle was boxed: drag a region round another row to box it too.": "这个区域里有 {count} 行条带。已框出离区域中间最近的那一行；要框另一行，请围着它再拖一个区域。",
     "A faint band next to the main band is INCLUDED in the boxes. Untick “Include adjacent band” to measure the main band only.": "主条带旁边的弱条带已包含在框内。取消勾选“包含相邻条带”可只测量主条带。",
     "A faint band sits right next to the main band: boxes cover the MAIN band only. Tick “Include adjacent band” to measure both together.": "主条带旁边紧挨着一条弱条带：框只覆盖主条带。勾选“包含相邻条带”可把两者一起测量。",
     "{lanes} lane(s) × {rows} band row(s) found in the box and measured.": "在框内识别并测量了 {lanes} 条泳道 × {rows} 行条带。",

@@ -218,6 +218,131 @@ class FaintRowUnderAStrongBandTests(unittest.TestCase):
         self.assertEqual(len(_rects(result)), 3)
 
 
+# A faint row on the falling flank of a strong band, and a second row under it.
+FLANK_STRONG, FLANK_FAINT, FLANK_LOWER = 30, 50, 57
+FLANK_VALLEY = 53    # the line between the two rows
+
+
+def _two_rows_on_a_flank(seed: int = 0) -> np.ndarray:
+    """A faint row where the lane profile still falls from a strong band, and a stronger row below it.
+
+    Down every lane: the strong band, its flank falling for some twenty
+    lines, the faint row as a bump on that slope, a valley, and a second row
+    twice as high.  The highest line of a region round the faint row is its
+    first line (the flank) or its last (the second row).
+    """
+    h, w = 100, 160
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    image = np.zeros((h, w))
+    for left, right in TAIL_LANES:
+        inside = ((xx >= left) & (xx < right)).astype(np.float64)
+        image += 50000.0 * inside * np.exp(-0.5 * ((yy - FLANK_STRONG) / 2.5) ** 2)
+        image += 30000.0 * inside * (yy > FLANK_STRONG) * np.exp(-(yy - FLANK_STRONG) / 6.0)
+        image += 1500.0 * inside * np.exp(-0.5 * ((yy - FLANK_FAINT) / 1.5) ** 2)
+        image += 3500.0 * inside * np.exp(-0.5 * ((yy - FLANK_LOWER) / 1.5) ** 2)
+    image = 6000.0 + gaussian_filter(image, (0.9, 1.2))
+    image += np.random.default_rng(seed).normal(0.0, 700.0, size=(h, w))
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+class FaintRowOnAFlankTests(unittest.TestCase):
+    """A dragged region whose highest line is at its edge: the flank above, or the row below."""
+
+    # Reaching up the flank, ending in the valley under the faint row.
+    ON_THE_FLANK = ((26.0, 44.0, 102.0, 9.0), (26.0, 40.0, 102.0, 14.0), (26.0, 42.0, 102.0, 12.0))
+    # Holding both rows, the faint one nearest the middle of the region.
+    BOTH_FAINT_NEAREST = ((26.0, 44.0, 102.0, 16.0), (26.0, 42.0, 102.0, 20.0))
+    # Holding both rows, the lower one nearest the middle.
+    BOTH_LOWER_NEAREST = ((26.0, 47.0, 102.0, 16.0), (26.0, 48.0, 102.0, 18.0))
+
+    def _detect(self, region, seed: int) -> dict:
+        return detect_lanes_in_roi(
+            _two_rows_on_a_flank(seed), region, 3, light_on_dark=True, drawn_by_hand=True,
+        )
+
+    def _assert_boxes_on(self, rects, row: int, note) -> None:
+        self.assertEqual(len(rects), 3, note)
+        for (x, y, width, height), (left, right) in zip(rects, TAIL_LANES):
+            self.assertLessEqual(y, row - 1, note)
+            self.assertGreaterEqual(y + height - 1, row + 1, note)
+            # From side to side of its lane, and not into the next one.
+            self.assertLessEqual(x, left + 1, note)
+            self.assertGreaterEqual(x + width, right - 1, note)
+            self.assertLessEqual(width, 34.0, note)
+
+    def test_a_region_that_reaches_up_the_flank_finds_the_faint_row(self) -> None:
+        # The highest line of such a region is its first: no band was
+        # recognised, and the region was cut into equal boxes.
+        for region in self.ON_THE_FLANK:
+            for seed in range(6):
+                result = self._detect(region, seed)
+                rects = _rects(result)
+                self._assert_boxes_on(rects, FLANK_FAINT, (region, seed, rects))
+                self.assertEqual(result["rows_not_boxed"], 0, (region, seed))
+
+    def test_of_two_rows_the_one_nearest_the_middle_is_boxed_and_the_other_is_counted(self) -> None:
+        for regions, row in ((self.BOTH_FAINT_NEAREST, FLANK_FAINT), (self.BOTH_LOWER_NEAREST, FLANK_LOWER)):
+            for region in regions:
+                for seed in range(6):
+                    result = self._detect(region, seed)
+                    rects = _rects(result)
+                    self._assert_boxes_on(rects, row, (region, seed, rects))
+                    self.assertEqual(result["rows_not_boxed"], 1, (region, seed))
+
+    def test_the_boxes_stay_between_the_valleys_of_their_row(self) -> None:
+        # A box that reached past the valley would hold part of the other
+        # row, and be measured as two bands together.
+        for region in self.BOTH_FAINT_NEAREST + self.ON_THE_FLANK:
+            for seed in range(6):
+                for _x, y, _width, height in _rects(self._detect(region, seed)):
+                    self.assertLessEqual(y + height - 1, FLANK_VALLEY + 1, (region, seed))
+                    self.assertGreaterEqual(y, FLANK_FAINT - 5, (region, seed))
+        for region in self.BOTH_LOWER_NEAREST:
+            for seed in range(6):
+                for _x, y, _width, _height in _rects(self._detect(region, seed)):
+                    self.assertGreaterEqual(y, FLANK_VALLEY - 1, (region, seed))
+
+    def test_a_row_whose_valley_lies_just_outside_the_region_is_still_found(self) -> None:
+        # Drawn closely, a region may end on the row itself.
+        image = _two_rows_on_a_flank(0).astype(np.float64)
+        context = lane_auto_detect.FAINT_ROW_CONTEXT
+        first, count = 44, 8      # lines 44 to 51: the valley under the row (53) is outside
+        signal, rows, within = lane_auto_detect._faint_rows_between_valleys(
+            image[first - context:first + count + context, 26:128], context, count, True,
+        )
+        self.assertIsNotNone(signal)
+        self.assertEqual(signal.shape, (count, 102))
+        self.assertEqual(rows, 1)
+        self.assertEqual(within[1], count - 1)
+        # The strongest lines of the signal are those of the row.
+        self.assertLessEqual(abs(int(np.argmax(signal.sum(axis=1))) + first - FLANK_FAINT), 1)
+
+    def test_a_slope_without_a_bump_is_no_row(self) -> None:
+        # The flank alone, well above the faint row, without noise: no top between two valleys.
+        yy = np.arange(40.0)[:, None]
+        flank = np.repeat(6000.0 + 30000.0 * np.exp(-yy / 6.0), 102, axis=1)
+        flank[:, ::2] += 40.0     # some grain, for the noise level
+        self.assertEqual(
+            lane_auto_detect._faint_rows_between_valleys(flank, 8, 24, True), (None, 0, None),
+        )
+
+    def test_one_row_in_the_region_is_boxed_as_before_and_none_is_counted(self) -> None:
+        for region in TAIL_REGIONS:
+            result = detect_lanes_in_roi(
+                _under_a_strong_band(0), region, 3, light_on_dark=True, drawn_by_hand=True,
+            )
+            self.assertEqual(len(_rects(result)), 3)
+            self.assertEqual(result["rows_not_boxed"], 0)
+        with patch.object(
+            lane_auto_detect, "_faint_rows_between_valleys", side_effect=AssertionError("not for this row"),
+        ):
+            result = detect_lanes_in_roi(
+                _close_bands(0), CLOSE_REGIONS[0], 3, light_on_dark=True, drawn_by_hand=True,
+            )
+        self.assertEqual(len(_rects(result)), 3)
+        self.assertEqual(result["rows_not_boxed"], 0)
+
+
 class ClosePackedRegionTests(unittest.TestCase):
     """A region drawn closely round strong bands has no membrane of its own."""
 

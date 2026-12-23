@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui import theming
+from gui.canvas_notice import CanvasNotice
 from gui.lane_curve_inset import LaneCurveInset
 from config.settings import (
     COLOR_ACCENT,
@@ -669,6 +670,8 @@ class ImageCanvas(QGraphicsView):
         # The baseline of a box is shown where the box is clicked: its two
         # ends on the image, and its lane curve on a card in the corner.
         self._lane_curve_inset = LaneCurveInset(self, line_rgb=BACKGROUND_STRIP_RGB)
+        # What Detect Band did with a dragged region, said over the image.
+        self._notice = CanvasNotice(self)
         self._scene.selectionChanged.connect(self._on_band_selection_changed)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
@@ -1575,6 +1578,23 @@ class ImageCanvas(QGraphicsView):
         ordered = sorted(self._auto_band_items, key=lambda item: not item.isSelected())
         boxes = [QRectF(self.mapFromScene(item.scene_rect()).boundingRect()) for item in ordered]
         self._lane_curve_inset.place_in(self.width(), self.height(), boxes)
+        self._place_notice()
+
+    def say_notice(self, text: str) -> None:
+        """Say something over the image for a few seconds; ``""`` takes it away."""
+        self._notice.say(text)
+        self._place_notice()
+
+    def notice(self) -> CanvasNotice:
+        """The card that says what Detect Band did with a dragged region."""
+        return self._notice
+
+    def _place_notice(self) -> None:
+        """The notice sits at the top of the view, or at the bottom when the lane curve is there."""
+        inset = self._lane_curve_inset
+        self._notice.place_in(
+            self.width(), self.height(), inset.geometry() if inset.isVisible() else None,
+        )
 
     #: The heading of the lane-curve card, in the language of the window (set by the window).
     lane_curve_title = "Lane curve of {box}"

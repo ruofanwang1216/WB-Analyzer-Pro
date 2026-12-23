@@ -595,6 +595,7 @@ class QuantifyMixin:
             return
         state = self._quant_state(index)
         self._quant_remember(index)
+        self._image_panels[index].canvas.say_notice("")
         known = state["detected"] or state["lanes_chosen"] or bool(state["detections"])
         self._quant_detect_slot(
             index, lane_count=self.param_panel.get_lane_count() if known else None
@@ -650,6 +651,7 @@ class QuantifyMixin:
         state["regions"] = []
         state["whole_image"] = False
         state["adjacent"] = False
+        self._image_panels[index].canvas.say_notice("")
         self._quant_show_slot(index)
         self._quant_measure_slot(index)
         if had_boxes:
@@ -708,8 +710,12 @@ class QuantifyMixin:
         self._quant_say_two_bands()
 
     def _quant_say_two_bands(self) -> None:
-        """Add to the status line that boxes were ended between two bands, or still hold two."""
+        """Say that boxes were ended between two bands, or still hold two.
+
+        In the status line, and on the image, where the eye is after Detect Band.
+        """
         index = self._active_slot_index
+        added: list[str] = []
         if index is not None and self._quant_state(index).get("cut_rows"):
             cut = tr(
                 "Two bands lay in the boxes: the boxes were ended between them and hold one "
@@ -719,15 +725,23 @@ class QuantifyMixin:
             self._quant_state(index)["cut_rows"] = 0
             now = self._status_bar.currentMessage()
             self._status_bar.showMessage((now + " " + cut).strip())
-        if not any(code == "joined_bands" for code, _details in self._quant_session.warnings()):
+            added.append(cut)
+        if any(code == "joined_bands" for code, _details in self._quant_session.warnings()):
+            said = tr(
+                "A box holds two bands, measured together: see the notices under Band rows.",
+                self._language,
+            )
+            now = self._status_bar.currentMessage()
+            if said not in now:
+                self._status_bar.showMessage((now + " " + said).strip())
+            added.append(said)
+        if index is None or not added:
             return
-        said = tr(
-            "A box holds two bands, measured together: see the notices under Band rows.",
-            self._language,
-        )
-        now = self._status_bar.currentMessage()
-        if said not in now:
-            self._status_bar.showMessage((now + " " + said).strip())
+        canvas = self._image_panels[index].canvas
+        shown = canvas.notice().text()
+        new = [text for text in added if text not in shown]
+        if new:
+            canvas.say_notice(" ".join([shown, *new]).strip())
 
     def _quant_image_polarity(self, slot_index: int, pixels: np.ndarray) -> bool:
         """Whether the bands of this image are brighter than its membrane.
@@ -842,12 +856,33 @@ class QuantifyMixin:
         state["adjacent"] = bool(result.get("adjacent_rows"))
         if not announce:
             return
+        canvas = self._image_panels[slot_index].canvas
+        canvas.say_notice("")
+        passed_over = int(result.get("rows_not_boxed") or 0) if found else 0
         if not found:
             self._status_bar.showMessage(tr(
                 "No bands were recognised, so the box was split into {count} equal lanes. "
                 "Drag the boxes onto the bands.",
                 self._language, count=lane_count,
             ))
+            # The equal boxes look like boxes placed on bands: said on the image too.
+            canvas.say_notice(tr(
+                "No band was recognised in this region, so it was cut into {count} equal boxes. "
+                "These boxes are not fitted to bands: drag a region round one row of bands, "
+                "or move the boxes by hand.",
+                self._language, count=lane_count,
+            ))
+        elif passed_over:
+            said = tr(
+                "{count} rows of bands lie in this region. The row nearest its middle was "
+                "boxed: drag a region round another row to box it too.",
+                self._language, count=passed_over + 1,
+            )
+            self._status_bar.showMessage(tr(
+                "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
+                self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
+            ) + " " + said)
+            canvas.say_notice(said)
         elif state["adjacent"] and result.get("include_adjacent"):
             self._status_bar.showMessage(tr(
                 "A faint band next to the main band is INCLUDED in the boxes. "
@@ -855,11 +890,13 @@ class QuantifyMixin:
                 self._language,
             ))
         elif state["adjacent"]:
-            self._status_bar.showMessage(tr(
+            said = tr(
                 "A faint band sits right next to the main band: boxes cover the MAIN band only. "
                 "Tick “Include adjacent band” to measure both together.",
                 self._language,
-            ))
+            )
+            self._status_bar.showMessage(said)
+            canvas.say_notice(said)
         else:
             self._status_bar.showMessage(tr(
                 "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",

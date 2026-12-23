@@ -50,7 +50,15 @@ The app has two workspaces and one Export button.
      row share one width, wide enough for the widest band from end to end;
      for a faint row on the smear under a strong band the ends of the bands
      are read across the lanes, where the columns fall to the gaps between
-     the lanes);
+     the lanes). The region need not be drawn closely. Where it reaches up
+     the flank of a strong band, or down to another row, a faint row is
+     found as a top of the lane profile between two valleys: the row nearest
+     the middle of the region is boxed, its boxes stay between its two
+     valleys, and a notice on the image says that the region holds two rows
+     of bands (drag a second region round the other row to box it too).
+     Where no band is recognised in the region, it is cut into equal boxes;
+     the notice on the image then says that these boxes are not fitted to
+     bands, for they are measured as they lie;
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
    - changed your mind: **Undo** (or Ctrl+Z / ⌘Z) puts the boxes back as they
@@ -385,6 +393,34 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   box edge. On one scan of this kind (two groups of three lanes, eleven
   regions dragged round them) the same lane read up to 2.7 times differently
   from region to region before, and within 7% after.
+- A region dragged round a faint row need not be drawn closely, but which
+  row is boxed depends on where it lies. On the same scan, 80 regions of
+  different heights and side margins were dragged in the app round each
+  group of three lanes: reaching up the flank of the strong band, or down
+  to the second row under the faint one. Before, no band was recognised in
+  40 of them: the region was cut into three equal boxes, up to 35 pixels
+  wide on lanes of 30, measured as they lay (92 of those 120 boxes from a
+  box edge), and in the other 40 the boxes lay on the faint row or on the
+  second one, so that the same lane read 30 to 75 times differently from
+  region to region (one lane below zero in one region). With the row found
+  between its two valleys, no region
+  is cut into equal boxes, the boxes are 28 to 31 pixels wide, every box is
+  measured from a valley (228 of 240 at both ends), and a lane reads within
+  2 to 24% from region to region; except in 4 regions whose middle lies
+  nearer the second row, which is then the row that is boxed. The notice on
+  the image says when a region holds two rows: drag the region round the
+  row that is meant. A region that takes in membrane above and below both
+  rows is read the usual way, where the stronger row is the main band and
+  the status line and the notice say that a faint band lies next to it.
+  The noise that a faint row must stand out from is read from the steps
+  between neighbouring pixels; on an image whose noise is smoothed (blurred
+  on purpose, or enlarged) it is read too low, and bumps of the membrane
+  may be taken for rows: on made-up empty membranes with smoothed noise
+  the notice said that a region held two rows in 185 to 289 of 672 regions
+  (in none with unsmoothed noise, and in none of 376 regions on the empty
+  membrane of the scan). The 24 sample blots are not affected: regions
+  dragged round each of their 60 rows at three sizes gave the same boxes
+  and the same values as before.
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.

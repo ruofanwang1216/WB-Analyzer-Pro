@@ -197,6 +197,91 @@ def _faint_row_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray | N
     return np.clip(signal / scale, 0.0, 1.5)
 
 
+# Lines above and below a hand-drawn region in which the valleys beside a
+# faint row may lie when the region itself ends on the row.
+FAINT_ROW_CONTEXT = 8
+
+
+def _faint_rows_between_valleys(
+    around: np.ndarray, first: int, count: int, light_on_dark: bool,
+) -> tuple[np.ndarray | None, int, tuple[int, int] | None]:
+    """A faint row that stands between two valleys of the line profile; how many such rows.
+
+    ``_faint_row_signal`` asks for the highest line of the region to lie
+    inside it, over the membrane.  A region that reaches onto the flank of a
+    strong band, or down to another row, has its highest line at an edge, and
+    its faint row is a bump on a slope: a top of the line profile with a
+    valley on each side.  Each such top is measured over the straight line
+    between its two valleys (on the profile smoothed over three lines, so that
+    one noisy line does not end a row), and counts as a row when it stands
+    ``FAINT_ROW_SIGMA`` noise levels of a line average above that line.
+
+    ``around`` is the region with some lines above and below it, of which
+    ``count`` lines from ``first`` on are the region: the top of a row must
+    lie in the region, its valleys may lie just outside (a region drawn
+    closely may end on the row).
+
+    Returns the signal of the row nearest the middle of the region, for the
+    lines of the region (0..1.5, as ``_faint_row_signal``; None when there is
+    none), the number of rows of the region that stand out, and the lines of
+    the region between which the row lies (its two valleys, or the edge of
+    the region where a valley lies outside it).
+    """
+    from scipy.ndimage import gaussian_filter
+
+    img = around if light_on_dark else (around.max() - around)
+    h, w = img.shape
+    if count < 5 or w < 8:
+        return None, 0, None
+    lines = img.mean(axis=1)
+    steps = np.diff(img[first:first + count], axis=1)
+    grain = 1.4826 * float(np.median(np.abs(steps - np.median(steps)))) / np.sqrt(2.0)
+    if grain <= 0:
+        return None, 0, None
+    line_noise = grain / np.sqrt(w)
+    padded = np.concatenate([lines[:1], lines, lines[-1:]])
+    level = (padded[:-2] + padded[1:-1] + padded[2:]) / 3.0
+    found: list[tuple[int, int, int, float]] = []    # top, valley above, valley below, height
+    for top in range(max(1, first), min(h - 1, first + count)):
+        if not (level[top] > level[top - 1] and level[top] >= level[top + 1]):
+            continue
+        above = top
+        while above > 0 and level[above - 1] < level[above]:
+            above -= 1
+        below = top
+        while below < h - 1 and level[below + 1] < level[below]:
+            below += 1
+        if above == top or below == top:
+            continue
+        rows = np.arange(above, below + 1)
+        under = np.interp(rows, [above, below], [level[above], level[below]])
+        height = float(np.max(lines[above:below + 1] - under))
+        if height >= FAINT_ROW_SIGMA * line_noise:
+            found.append((top, above, below, height))
+    if not found:
+        return None, 0, None
+    middle = first + (count - 1) / 2.0
+    top, above, below, height = min(found, key=lambda row: (abs(row[0] - middle), row[0]))
+    under = np.interp(np.arange(h), [above, below], [level[above], level[below]])
+    smooth = gaussian_filter(img, max(0.8, min(count, w) / 160.0))
+    signal = np.clip(smooth - under[:, None] - 0.25 * height, 0.0, None)
+    # Only the lines of the row itself, in one piece round its top, between its valleys.
+    in_row = level - under > 0.25 * height
+    start = end = top
+    while start > above and in_row[start - 1]:
+        start -= 1
+    while end < below and in_row[end + 1]:
+        end += 1
+    signal[:start] = 0.0
+    signal[end + 1:] = 0.0
+    signal = signal[first:first + count]
+    scale = float(np.percentile(signal[signal > 0], 99.7)) if signal.any() else 0.0
+    if scale <= 0:
+        return None, 0, None
+    within = (max(0, above - first), min(count - 1, below - first))
+    return np.clip(signal / scale, 0.0, 1.5), len(found), within
+
+
 def _faint_row_across_the_lanes(
     region: np.ndarray, light_on_dark: bool, first: int, last: int,
 ) -> np.ndarray:
@@ -901,6 +986,7 @@ def detect_lanes_in_roi(
     result: dict[str, Any] = {
         "lanes": [], "rows": [], "light_on_dark": True, "message": "",
         "adjacent_rows": [], "include_adjacent": bool(include_adjacent),
+        "rows_not_boxed": 0,
     }
     if x2 - x1 < max(6, 2 * lane_count) or y2 - y1 < 6:
         result["message"] = "ROI is too small for automatic lane detection."
@@ -914,12 +1000,29 @@ def detect_lanes_in_roi(
         whole_bands = drawn_by_hand
     signal = _prepare_signal(region, light_on_dark)
     one_faint_row = False
+    # The lines between which the boxes of a faint row stay (its two valleys).
+    between_valleys: tuple[int, int] | None = None
     if drawn_by_hand and not signal.any():
         # Drawn closely round its bands, a region has no membrane of its own
         # to read the noise from.
         signal = _signal_and_grain(region, light_on_dark, noise_from_steps=True)[0]
     if drawn_by_hand and not signal.any():
-        faint = _faint_row_signal(region, light_on_dark)
+        # A faint row.  Where the region holds two of them (each a top of the
+        # line profile between two valleys), the one nearest the middle of
+        # the region is boxed: the highest line of the region may belong to
+        # either, and one box over both would measure them together.
+        before = min(FAINT_ROW_CONTEXT, y1)
+        after = min(FAINT_ROW_CONTEXT, img_h - y2)
+        between, standing_out, valleys = _faint_rows_between_valleys(
+            gray[y1 - before:y2 + after, x1:x2], before, y2 - y1, light_on_dark,
+        )
+        faint = _faint_row_signal(region, light_on_dark) if standing_out < 2 else None
+        if faint is None and between is not None:
+            # Also where the region reaches onto the flank of a strong band:
+            # its highest line is then at its edge, and the row a bump on a slope.
+            faint = between
+            between_valleys = valleys
+            result["rows_not_boxed"] = standing_out - 1
         if faint is not None:
             signal, one_faint_row = faint, True
     h, w = signal.shape
@@ -1198,9 +1301,17 @@ def detect_lanes_in_roi(
         for lane, off, strength, box_left in zip(lanes, offsets, strengths, box_lefts):
             top = base_top + (fallback if off is None else off)
             top = int(min(max(0, top), max(0, h - box_h)))
+            height = min(box_h, h)
+            if between_valleys is not None:
+                # Beyond a valley lies the flank of the strong band, or the
+                # other row: a box that reached there would hold part of it.
+                first = max(top, between_valleys[0])
+                last = min(top + height - 1, between_valleys[1])
+                if last - first + 1 >= 3:
+                    top, height = first, last - first + 1
             bx = box_left
             lane["bands"].append({
-                "band_rect": (x1 + bx, float(y1 + top), float(row_box_w), float(min(box_h, h))),
+                "band_rect": (x1 + bx, float(y1 + top), float(row_box_w), float(height)),
                 # The band itself, without the vertical margin of the box.
                 "signal_rect": (
                     x1 + bx,
