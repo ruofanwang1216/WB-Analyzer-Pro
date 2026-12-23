@@ -299,7 +299,7 @@ _ZH_CN: dict[str, str] = {
     "Background from": "背景取自",
     "1 notice": "1 条提示",
     "{count} notices": "{count} 条提示",
-    "What to check before trusting the numbers. Click to fold or unfold. The same lines go into the export.": "在采用这些数值之前需要检查的事项。点击可折叠或展开。导出文件中也会写入同样的内容。",
+    "What is left for you to decide or to put right. Click to fold or unfold. The export lists these lines and what is only good to know (saturated pixels, a box without a band).": "需要你来决定或修正的事项。点击可折叠或展开。导出文件中会写入这些内容，以及仅供了解的信息（饱和像素、没有条带的框）。",
     "1 notice about these numbers: see the list under Band rows.": "这些数值有 1 条提示：见“条带行”下方的列表。",
     "{count} notices about these numbers: see the list under Band rows.": "这些数值有 {count} 条提示：见“条带行”下方的列表。",
     "left of the boxes": "框的左侧",

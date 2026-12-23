@@ -5,9 +5,47 @@ from unittest.mock import patch
 
 import numpy as np
 
-from core.notice_text import notice_lines
+import inspect
+import re
+import unittest
+
+from core.notice_text import GOOD_TO_KNOW, TO_DECIDE, notice_lines, to_decide
+from core.quant_session import QuantSession
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 from utils.i18n import LANG_EN
+
+
+class WhatTheListShowsTests(unittest.TestCase):
+    """The list under Band rows names what is left to decide; the export names everything."""
+
+    def test_every_notice_is_either_listed_or_written_to_the_export_only(self) -> None:
+        # A new kind of notice must be put in one of the two sets.
+        source = inspect.getsource(QuantSession.warnings)
+        codes = set(re.findall(r'\(\s*"([a-z_]+)",\s*(?:\{|dict\(|missing)', source))
+        self.assertGreaterEqual(len(codes), 16, codes)
+        self.assertEqual(codes, TO_DECIDE | GOOD_TO_KNOW)
+        self.assertFalse(TO_DECIDE & GOOD_TO_KNOW)
+
+    def test_what_is_good_to_know_is_left_out_of_the_list(self) -> None:
+        place = {"image": "blot.tif", "row": 1}
+        warnings = [
+            ("saturated", {**place, "lanes": "1\u20133"}),
+            ("no_band", {**place, "bands": "#1, #2"}),
+            ("second_band", {**place, "bands": "#3"}),
+            ("separate_images", {"replicate": 1}),
+            ("joined_bands", {**place, "bands": "#4"}),
+        ]
+        self.assertEqual([code for code, _details in to_decide(warnings)], ["second_band", "joined_bands"])
+        # The export writes them all.
+        self.assertEqual(len(notice_lines(warnings, LANG_EN)), 5)
+
+    def test_two_bands_at_one_box_are_listed(self) -> None:
+        for code in ("second_band", "joined_bands", "unboxed_band", "wide_band",
+                     "no_ratio", "lane_mismatch", "no_partner"):
+            self.assertIn(code, TO_DECIDE)
+        for code in ("saturated", "no_band", "separate_images", "below_blank", "blank_caution",
+                     "cut_band", "low_box", "wide_range", "on_slope"):
+            self.assertIn(code, GOOD_TO_KNOW)
 
 
 class NoticesFlowTests(FlowCase):
@@ -67,6 +105,27 @@ class NoticesFlowTests(FlowCase):
             list(sheets["Notices"]["Notice"]),
             notice_lines(window._quant_session.warnings(), LANG_EN),
         )
+
+    def test_what_is_good_to_know_goes_to_the_export_and_not_to_the_list(self) -> None:
+        # Saturated pixels: red on the image, counted on the line of the
+        # row, written to the export; nothing for the user to decide.
+        image = self._two_row_blot()
+        image[28:32, 150:170] = 65535
+        window = self._open(image)
+        panel = window.results_panel
+        self.assertIn("saturated", [code for code, _details in window._quant_session.warnings()])
+        self.assertEqual(panel.notice_lines(), [])
+        self.assertTrue(panel._notice_header.isHidden())
+        self.assertTrue(panel._warning_label.isHidden())
+        # The chart says nothing of a list that is empty.
+        table = window._embedded_column_table
+        if table is not None:
+            self.assertEqual(getattr(table, "_chart_notice_count", 0), 0)
+        sheets = window._quant_export_sheets()
+        self.assertTrue(any("Saturated pixels" in line for line in sheets["Notices"]["Notice"]))
+        method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+        self.assertIn("Everything that was noted", method["Notices"])
+        self.assertIn("shows only what is left to decide", method["Notices"])
 
     def test_notices_never_change_a_number(self) -> None:
         full = self._open(self._one_row_blot())

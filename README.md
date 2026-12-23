@@ -40,14 +40,15 @@ The app has two workspaces and one Export button.
    image that shows only noise, or a single spot, is not boxed at all, and a
    row in which no box holds a band is left out; the status line says so. A
    box without a band among good ones (an empty lane, or a box that sits
-   beside its band) is drawn dashed on the image and named under the
-   **Band rows** list, for you to move the box onto its band or leave it as
-   an empty lane.
+   beside its band) is drawn dashed on the image, for you to move the box
+   onto its band or leave it as an empty lane; the export names it.
 3. **Check and adjust** only what needs it:
    - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
      give the total to keep side-by-side groups in one row);
    - wrong place: drag a box round the row of bands yourself (the boxes of a
-     row share one width, wide enough for the widest band from end to end;
+     row share one width, wide enough for the widest band from end to end,
+     except where two bands run into each other: the side between their two
+     boxes is put at the lowest point between the bands;
      for a faint row on the smear under a strong band the ends of the bands
      are read across the lanes, where the columns fall to the gaps between
      the lanes). The region need not be drawn closely. Where it reaches up
@@ -151,6 +152,33 @@ only: nothing outside the box is counted. So:
   taller (10 of 60 rows, by one to seven rows); they read 10% higher (median),
   and up to 60% higher on a double band whose box had ended inside the lower
   band. Every other box reads what it read before.
+- Boxes of **Detect Band** meet where their bands meet. The boxes of a row
+  are placed with one width. Where two neighbouring bands run into each
+  other, no boxes of one width hold both of them from side to side: the side
+  the two boxes share lay a column or more off the lowest point between the
+  bands, and the end of one band was in the box of the other. That side is
+  put at the lowest point between the two bands, and the two boxes are then
+  as wide as their bands. Two bands run into each other when the line across
+  them (the mean of every column over the rows of the boxes) stays above a
+  quarter of the lower band between their two tops and has a dip there, five
+  times the noise of a column deep. Nothing changes between two bands with
+  membrane between them, in one smear without a dip, beside a box without a
+  band, or in boxes drawn or resized by hand, and no top or bottom moves. On
+  the 24 sample blots a side of 76 of 234 boxes moves (29 of 60 rows; by one
+  column in 50 boxes, by two in 21, by three or four in 5). These boxes read
+  1.1% differently (median; 5.7% at the 90th percentile). Eight read more
+  than 5% differently: sample 02, row 1, lane 1 (+7%, four columns of its
+  band were outside the box); sample 13, row 2, lanes 1 and 2 (+19% and
+  −25%, boxes of 10 columns whose side moved by 3); sample 18, rows 5 and 6,
+  lanes 3 and 4 (+7%, −8%, +15%, −14%, boxes of 14 columns); and sample 08,
+  row 1, lane 2 (+27%), where lane 3, whose box did not move, reads 30%
+  higher too. In that row the cause is not the columns that changed boxes:
+  the baseline of a row may reach 3.5 widths of its bands, the width came
+  out a little larger (7.41 to 7.45 rows), the reach one row longer (19 to
+  20), and with that row the baselines of lanes 2 and 3 ended at other feet
+  (rows 65 to 92 before, 52 to 105 after). The notices named this row before
+  as one whose values depend on where the box begins and ends (±21% and
+  ±30%). Every other box reads what it read before.
 - A box of **Detect Band** does not begin on the flank of a stronger band.
   Where the strongest row of a box is its first or last one, the box is
   measured as a band that leans on a stronger one (cut off at that edge, over
@@ -232,7 +260,18 @@ Numbers from version 1.1 on are therefore not the same as those of version
 name the version of the app and the background method, and the record names
 for every box how its background was found.
 
-The app warns, in the notices under the **Band rows** list and in the export, when
+The notices under the **Band rows** list name only what is left for you to
+decide or to put right: two bands at one box, a band without a box, a band
+that goes on past the side of its box, and a ratio that cannot be worked
+out. What is good to know about a value, but asks nothing of you, is not
+listed there: saturated pixels (red on the image, counted on the line of the
+row), a box without a band (dashed on the image), a band hardly above an
+empty box, a value that moves with the box, a box lower than its band (a box
+of Detect Band holds 80% of its band on purpose), and a target and its
+control on different image files. The export writes every notice, those and
+these (the **Notices** sheet of the workbook and `methods.txt`).
+
+The notices say when
 
 - a band contains **saturated pixels**: pixels clipped at the signal end of
   the file's range (the largest value for bright bands, 0 for dark bands on a
@@ -242,8 +281,12 @@ The app warns, in the notices under the **Band rows** list and in the export, wh
 - a box **looks empty** (the strongest third of the box's lines stands less
   than 2 pixel-noise levels above the background strips, and the box is either
   within the noise of a box of its size or under a quarter of the strongest
-  band of its image, so faint bands on a noisy blot are kept); the workbook
-  has a **Band seen** column;
+  band of its image, so faint bands on a noisy blot are kept). Close beside a
+  stronger band those strips lie on that band and on the next one, and a
+  faint band between them has no contrast: there a box holds a band when its
+  lane profile has a peak of its own, with a valley on each side and the top
+  5 times the noise of a row of the box above the baseline, unless the box is
+  not above blank. The workbook has a **Band seen** column;
 - a **band reaches past its box** at the top and bottom, so that the
   band is taller than the box (strips directly above and below the box stand
   more than 8% of the band's height above the strips beyond them). What
@@ -330,6 +373,17 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - The robustness range is wide for a low box (about ±23% at 8 pixels, ±16%
   at 10, ±9% at 14 in the tests), because a box moved or made smaller holds
   less of the band. The notice **Box low for its band** names such rows.
+- Boxes of a row placed by Detect Band may differ in width since the sides
+  between bands that run into each other are put at the lowest point between
+  them. Detected again, the ratios of the lanes of such a row to its first
+  lane move by 0.9% (median over the lanes of the 29 rows of the sample set
+  that changed; 8% at the 90th percentile, 37% at most, between the two
+  lanes of sample 13 named above). Boxes kept in an experiment file stay as
+  they were saved.
+- A baseline that ends at a foot can end somewhere else when the reach of
+  its row grows by one row (sample 08, row 1, above). The robustness range
+  of a box moves the box only, not the reach of its row, so it need not
+  cover such a change.
 - Detect Band of builds before the 80% rule placed lower boxes on some rows
   (10 of the 60 rows of the sample set). Detected again, such a row reads
   higher (10%, median); the ratios of its lanes to its first lane moved by

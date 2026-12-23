@@ -283,11 +283,13 @@ class BandReviewFlowTests(FlowCase):
 
         notes = [details for code, details in window._quant_session.warnings() if code == "no_band"]
         self.assertEqual([(note["row"], note["bands"]) for note in notes], [(1, "#1")])
+        # A box without a band asks nothing of the user (an empty lane is as
+        # it should be): it is not in the list under the rows.  The export
+        # names it.
         label = window.results_panel._warning_label
-        self.assertFalse(label.isHidden())
-        self.assertIn("<b>No band</b>: ", label.text())           # in a few words
-        self.assertIn("No band is seen in", label.toolTip())      # the whole sentence
-        self.assertIn("(#1)", label.text())
+        self.assertNotIn("No band", label.text())
+        exported = list(window._quant_export_sheets()["Notices"]["Notice"])
+        self.assertTrue(any("No band is seen in" in line and "(#1)" in line for line in exported), exported)
         # On the image that box is drawn dashed, the others as before.
         items = window.canvas._ordered_auto_band_items_row_major()
         self.assertEqual([item.band_seen() for item in items], [False] + [True] * 5)
@@ -300,14 +302,14 @@ class BandReviewFlowTests(FlowCase):
         self.assertTrue(all(item.band_seen() for item in items))
 
     def test_the_warning_is_translated(self) -> None:
+        from core.notice_text import notice_lines
+
         window = self._open(self._one_row_blot(shape=(140, 260)))
         self._move_first_box(window, 60)
 
-        window.results_panel.set_language("zh_CN")
-        window.results_panel.show_session(window._quant_session)
-
-        self.assertIn("没有条带", window.results_panel._warning_label.text())
-        self.assertIn("没有看到条带", window.results_panel._warning_label.toolTip())
+        warnings = window._quant_session.warnings()
+        self.assertIn("没有条带", " ".join(notice_lines(warnings, "zh_CN", short=True)))
+        self.assertIn("没有看到条带", " ".join(notice_lines(warnings, "zh_CN")))
 
     def test_box_drawn_on_empty_membrane_is_named(self) -> None:
         window = self._open(self._one_row_blot(shape=(140, 260)))

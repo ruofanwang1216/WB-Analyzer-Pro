@@ -369,6 +369,7 @@ class ExportMixin:
                 "baseline_reach_band_widths": measure.REACH_BAND_WIDTHS,
                 "net_volume_rows": "the rows of the box only (the baseline may end outside the box)",
                 "detect_band_box_holds_share": box_fit.TARGET_SHARE,
+                "detect_band_sides_meet_above_share": box_fit.RUN_TOGETHER,
                 "profile_smoothing": "1-2-1 over three rows, to find the ends of the baseline",
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,

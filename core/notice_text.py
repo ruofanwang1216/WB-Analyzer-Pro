@@ -1,14 +1,45 @@
 """The notices about the measured rows, in words.
 
 One line per kind of problem, in the order a reader should take them.  The
-Band rows panel shows them as a numbered list, and the export writes the same
-lines beside the results, so a caution seen on screen is not lost on paper.
+export writes them all beside the results.  The Band rows panel shows, as a
+numbered list, only those that leave something for the user to decide or to
+put right (``to_decide``): a list that also names what is merely good to know
+is not read.
 """
 from __future__ import annotations
 
 from typing import Any, Callable
 
 from utils.i18n import tr
+
+
+#: The notices the Band rows panel lists: something is left for the user to
+#: decide or to put right.  Two bands at one box (which one is meant?), a band
+#: without a box, a band that goes on past the side of its box, a ratio that
+#: cannot be worked out.  The other notices say what is good to know about a
+#: value (saturated pixels, a box without a band, a band hardly above an empty
+#: box, a value that moves with the box, a box lower than its band, rows on
+#: different image files): the image shows saturated pixels in red and a box
+#: without a band dashed, a box of Detect Band is as tall as the share of its
+#: band it is meant to hold, and the export writes every notice.
+TO_DECIDE = frozenset({
+    "second_band", "joined_bands", "unboxed_band", "wide_band",
+    "no_ratio", "lane_mismatch", "no_partner",
+})
+
+
+#: The notices that only the export writes.
+GOOD_TO_KNOW = frozenset({
+    "saturated", "no_band", "below_blank", "blank_caution",
+    "cut_band", "low_box", "wide_range", "on_slope", "separate_images",
+})
+
+
+def to_decide(
+    warnings: list[tuple[str, dict[str, Any]]],
+) -> list[tuple[str, dict[str, Any]]]:
+    """The notices of ``QuantSession.warnings()`` that the Band rows panel lists."""
+    return [(code, details) for code, details in warnings if code in TO_DECIDE]
 
 
 def _side(side: str, language: str) -> str:
