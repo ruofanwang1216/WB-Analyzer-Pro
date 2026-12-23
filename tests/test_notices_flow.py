@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+import numpy as np
+
 from core.notice_text import notice_lines
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 from utils.i18n import LANG_EN
@@ -82,6 +84,10 @@ class NoticesFlowTests(FlowCase):
         check = window.param_panel._bg_strips_check
         legend = window.param_panel._strip_legend
         self.assertTrue(check.isChecked())
+        # The two lines of a box are drawn where the box is selected.
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 0)
+        for item in window.canvas._ordered_auto_band_items_row_major():
+            item.setSelected(True)
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         # The lane profile is the default: the legend and the tooltip say what the teal lines are.
         self.assertIn("Ends of the baseline", legend.text())
@@ -104,12 +110,87 @@ class NoticesFlowTests(FlowCase):
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
         self.assertFalse(legend.isHidden())
 
+    def test_clicking_a_box_shows_its_two_lines_and_its_lane_curve(self) -> None:
+        window = self._open(self._two_row_blot())
+        canvas = window.canvas
+        card = canvas.lane_curve_inset()
+        items = canvas._ordered_auto_band_items_row_major()
+        # Nothing is clicked yet: no lines on the blot, no card.
+        self.assertTrue(card.isHidden())
+        self.assertEqual(len(canvas._auto_bg_strip_items), 0)
+
+        items[2].setSelected(True)
+        self.assertFalse(card.isHidden())
+        self.assertEqual(card.title(), "Lane curve of #3")
+        self.assertEqual(len(canvas._auto_bg_strip_items), 2)
+        # The card shows what was measured: the baseline has the two ends in
+        # the export, and what stands above it inside the box is the net volume.
+        curve = card.curve()
+        measured = [m for row in self._rows(window) for m in row.measurements][2]
+        self.assertEqual(list(curve["ends"]), measured["Baseline rows"])
+        values = np.array(curve["values"], dtype=float)
+        rows = curve["first_row"] + np.arange(len(values))
+        baseline = np.interp(rows, curve["ends"], curve["line"])
+        inside = (rows >= curve["box"][0]) & (rows <= curve["box"][1])
+        self.assertAlmostEqual(
+            float((values - baseline)[inside].sum() * measured["box_width"]) / measured["Net IntDen"],
+            1.0, places=6,
+        )
+        low, high = card.counted_span()
+        self.assertEqual((low, high), (curve["box"][0] - 0.5, curve["box"][1] + 0.5))
+        # The card keeps clear of the box it belongs to.
+        box = canvas.mapFromScene(items[2].scene_rect()).boundingRect()
+        self.assertFalse(card.geometry().intersects(box))
+
+        # Two boxes selected: their lines, and no card.  None selected: nothing.
+        items[3].setSelected(True)
+        self.assertTrue(card.isHidden())
+        self.assertEqual(len(canvas._auto_bg_strip_items), 4)
+        canvas.scene().clearSelection()
+        self.assertTrue(card.isHidden())
+        self.assertEqual(len(canvas._auto_bg_strip_items), 0)
+
+        # The switch above the image hides both; the strips have no curve.
+        items[2].setSelected(True)
+        window.param_panel._bg_strips_check.click()
+        self.assertTrue(card.isHidden())
+        self.assertEqual(len(canvas._auto_bg_strip_items), 0)
+        window.param_panel._bg_strips_check.click()
+        self.assertFalse(card.isHidden())
+        window._set_background_method("strips")
+        self._pump(0.05)
+        self.assertTrue(card.isHidden())
+
+    def test_the_lane_curve_card_takes_the_corner_that_covers_the_fewest_boxes(self) -> None:
+        from PySide6.QtCore import QRectF
+
+        from gui.lane_curve_inset import LaneCurveInset
+
+        card = LaneCurveInset(None, line_rgb=(46, 184, 178))
+        self.addCleanup(card.deleteLater)
+        width, height = 900, 600
+        right = width - card.WIDTH - card.MARGIN
+        bottom = height - card.HEIGHT - card.MARGIN
+        card.place_in(width, height)
+        self.assertEqual((card.x(), card.y()), (right, bottom))
+        # The selected box (the first) lies in the lower right corner: another corner is taken.
+        card.place_in(width, height, [QRectF(right + 20, bottom + 20, 40, 12)])
+        self.assertEqual((card.x(), card.y()), (card.MARGIN, bottom))
+        # Other boxes in both lower corners, none above: the upper right corner.
+        card.place_in(width, height, [
+            QRectF(400, 300, 40, 12), QRectF(right + 20, bottom + 20, 40, 12), QRectF(40, bottom + 20, 40, 12),
+        ])
+        self.assertEqual((card.x(), card.y()), (right, card.MARGIN))
+        # A curve that cannot be drawn hides the card.
+        card.set_curve({"first_row": 0, "values": [None, None], "box": (0, 1), "ends": (0, 1), "line": (0.0, 0.0)})
+        self.assertTrue(card.isHidden())
+
     def test_the_boxes_say_what_the_teal_lines_are(self) -> None:
         window = self._open(self._two_row_blot())
         items = window.canvas._ordered_auto_band_items_row_major()
         self.assertEqual(len(items), 12)
         for item in items:
-            self.assertIn("two ends of the baseline", item.toolTip())
+            self.assertIn("Click the box to see its baseline", item.toolTip())
             self.assertIn("inside the box is counted", item.toolTip())
         window._set_background_method("strips")
         self._pump(0.05)

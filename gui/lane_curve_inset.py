@@ -1,0 +1,225 @@
+"""The lane curve of the box that was clicked, with the baseline under its band.
+
+What the measurement did, shown the way a user of ImageJ's gel plot knows it:
+the lane as a curve (the rows above the band on the left), the straight
+baseline under the band, and the part that is counted, above the baseline
+inside the box.  Display only: nothing is measured here.
+"""
+from __future__ import annotations
+
+import numpy as np
+from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtWidgets import QWidget
+
+from config.settings import COLOR_BORDER, COLOR_SURFACE, COLOR_TEXT, COLOR_TEXT_MUTED
+from gui import theming
+
+BOX_COLOR = "#D9773C"            # a selected band box on the image
+COUNTED_RGBA = (232, 168, 124, 150)
+
+
+class LaneCurveInset(QWidget):
+    """A small card over a corner of the image: one box, its lane curve and its baseline."""
+
+    WIDTH, HEIGHT = 300, 196
+    MARGIN = 12     # from the corner of the image view
+
+    def __init__(self, parent: QWidget | None = None, *, line_rgb: tuple[int, int, int]) -> None:
+        super().__init__(parent)
+        # Clicks and drags go through to the image under the card.
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setFixedSize(self.WIDTH, self.HEIGHT)
+        self._line_rgb = tuple(int(value) for value in line_rgb)
+        self._curve: dict | None = None
+        self._title = ""
+        #: Words on the card, in the language of the window (set by the window).
+        self.texts = {
+            "counted": "counted", "baseline": "baseline", "box": "box edges",
+            "above": "above the band", "below": "below the band",
+        }
+        theming.on_change(self.update)
+        self.hide()
+
+    def set_curve(self, curve: dict | None, title: str = "") -> None:
+        """Show the curve of one box (``core.measure.lane_curve``), or hide the card."""
+        self._curve = curve if curve and self._usable(curve) else None
+        self._title = title
+        self.setVisible(self._curve is not None)
+        self.update()
+
+    def curve(self) -> dict | None:
+        return self._curve
+
+    def title(self) -> str:
+        return self._title
+
+    @staticmethod
+    def _usable(curve: dict) -> bool:
+        values = [value for value in curve.get("values") or () if value is not None]
+        return len(values) >= 3 and curve.get("ends") is not None and curve.get("line") is not None
+
+    def place_in(self, width: int, height: int, avoid: list[QRectF] | None = None) -> None:
+        """Sit in a corner of a view of this size: the one that covers the fewest boxes.
+
+        ``avoid`` holds the band boxes as they lie in the view, the selected
+        one first; the card never covers that one while another corner is
+        free of it.  The lower right corner is taken where nothing decides.
+        """
+        right = max(0, int(width) - self.WIDTH - self.MARGIN)
+        bottom = max(0, int(height) - self.HEIGHT - self.MARGIN)
+        corners = ((right, bottom), (self.MARGIN, bottom), (right, self.MARGIN), (self.MARGIN, self.MARGIN))
+        boxes = list(avoid or ())
+
+        def covered(corner: tuple[int, int]) -> tuple[int, int]:
+            card = QRectF(corner[0], corner[1], self.WIDTH, self.HEIGHT)
+            hits = [card.intersects(box) for box in boxes]
+            return (int(bool(hits and hits[0])), sum(hits))
+
+        self.move(*min(corners, key=covered))
+
+    # ----- drawing ----------------------------------------------------------
+
+    def counted_span(self) -> tuple[float, float] | None:
+        """First and last position along the lane (rows) of what is counted, edge to edge."""
+        if self._curve is None:
+            return None
+        box_first, box_last = self._curve["box"]
+        end_above, end_below = self._curve["ends"]
+        low, high = max(box_first, end_above), min(box_last, end_below)
+        return (low - 0.5, high + 0.5) if high >= low else None
+
+    def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
+        if self._curve is None:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        text = theming.color(COLOR_TEXT)
+        muted = theming.color(COLOR_TEXT_MUTED)
+        teal = QColor(*self._line_rgb)
+        box = QColor(BOX_COLOR)
+
+        card = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        surface = theming.color(COLOR_SURFACE)
+        painter.setPen(QPen(theming.color(COLOR_BORDER), 1.0))
+        painter.setBrush(QBrush(surface))
+        painter.drawRoundedRect(card, 10.0, 10.0)
+
+        title_font = QFont(self.font())
+        title_font.setPixelSize(12)
+        title_font.setWeight(QFont.Weight.DemiBold)
+        small = QFont(self.font())
+        small.setPixelSize(10)
+        painter.setFont(title_font)
+        painter.setPen(text)
+        painter.drawText(QRectF(12, 8, self.width() - 24, 16), Qt.AlignmentFlag.AlignLeft, self._title)
+
+        plot = QRectF(14, 30, self.width() - 28, self.height() - 30 - 44)
+        curve = self._curve
+        values = np.array(
+            [np.nan if value is None else float(value) for value in curve["values"]], dtype=float
+        )
+        rows = float(curve["first_row"]) + np.arange(len(values), dtype=float)
+        finite = np.isfinite(values)
+        end_above, end_below = (float(row) for row in curve["ends"])
+        line_above, line_below = (float(value) for value in curve["line"])
+        low = min(float(values[finite].min()), line_above, line_below)
+        high = max(float(values[finite].max()), line_above, line_below)
+        if high <= low:
+            high = low + 1.0
+        low -= 0.04 * (high - low)
+        high += 0.06 * (high - low)
+        first_x, last_x = rows[0] - 0.5, rows[-1] + 0.5
+
+        def at(row: float, value: float) -> QPointF:
+            return QPointF(
+                plot.left() + (row - first_x) / (last_x - first_x) * plot.width(),
+                plot.bottom() - (value - low) / (high - low) * plot.height(),
+            )
+
+        def baseline(row):
+            if end_below > end_above:
+                return np.interp(row, (end_above, end_below), (line_above, line_below))
+            return np.full(np.shape(row), line_above) if np.ndim(row) else line_above
+
+        # What is counted: above the baseline, inside the box.
+        span = self.counted_span()
+        if span is not None:
+            along = np.linspace(span[0], span[1], 80)
+            top = np.interp(along, rows[finite], values[finite])
+            foot = baseline(along)
+            polygon = QPolygonF(
+                [at(row, value) for row, value in zip(along, top)]
+                + [at(row, value) for row, value in zip(along[::-1], foot[::-1])]
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(QColor(*COUNTED_RGBA)))
+            painter.drawPolygon(polygon)
+
+        # The edges of the box, and the two ends of the baseline as on the image.
+        painter.setPen(QPen(box, 1.2))
+        box_first, box_last = curve["box"]
+        for edge in (box_first - 0.5, box_last + 0.5):
+            if first_x <= edge <= last_x:
+                x = at(edge, low).x()
+                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
+        dashed = QPen(teal, 1.2, Qt.PenStyle.DashLine)
+        painter.setPen(dashed)
+        for end in (end_above, end_below):
+            x = at(end, low).x()
+            painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
+
+        # The lane curve.
+        path = QPainterPath()
+        started = False
+        for row, value in zip(rows, values):
+            if not np.isfinite(value):
+                started = False
+                continue
+            point = at(row, value)
+            if started:
+                path.lineTo(point)
+            else:
+                path.moveTo(point)
+                started = True
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.setPen(QPen(text, 1.6))
+        painter.drawPath(path)
+
+        # The baseline under the band.
+        painter.setPen(QPen(teal, 2.0))
+        painter.drawLine(at(end_above, line_above), at(end_below, line_below))
+        painter.setBrush(QBrush(teal))
+        for row, value in ((end_above, line_above), (end_below, line_below)):
+            painter.drawEllipse(at(row, value), 3.0, 3.0)
+
+        # Which way the lane runs.
+        painter.setFont(small)
+        painter.setPen(muted)
+        under = QRectF(plot.left(), plot.bottom() + 2, plot.width(), 13)
+        painter.drawText(under, Qt.AlignmentFlag.AlignLeft, "\u2190 " + self.texts["above"])
+        painter.drawText(under, Qt.AlignmentFlag.AlignRight, self.texts["below"] + " \u2192")
+
+        # The key.
+        y = self.height() - 15.0
+        x = 14.0
+        metrics = painter.fontMetrics()
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(QColor(*COUNTED_RGBA)))
+        painter.drawRect(QRectF(x, y - 4, 12, 8))
+        x += 16
+        painter.setPen(text)
+        painter.drawText(QPointF(x, y + 4), self.texts["counted"])
+        x += metrics.horizontalAdvance(self.texts["counted"]) + 12
+        painter.setPen(QPen(teal, 2.0))
+        painter.drawLine(QPointF(x, y), QPointF(x + 12, y))
+        x += 16
+        painter.setPen(text)
+        painter.drawText(QPointF(x, y + 4), self.texts["baseline"])
+        x += metrics.horizontalAdvance(self.texts["baseline"]) + 12
+        painter.setPen(QPen(box, 1.2))
+        painter.drawLine(QPointF(x + 2, y - 5), QPointF(x + 2, y + 5))
+        x += 8
+        painter.setPen(text)
+        painter.drawText(QPointF(x, y + 4), self.texts["box"])
+        painter.end()

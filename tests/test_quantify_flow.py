@@ -210,6 +210,10 @@ class QuantifyFlowTests(FlowCase):
                 self.assertIsNotNone(m["Background"])
                 self.assertLess(m["Net IntDen"], m["IntDen"])
                 self.assertEqual(m["box_width"] * m["box_height"], m["Area"])
+        # Two lines for each box that is selected: the two ends of its baseline.
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 0)
+        for item in window.canvas._ordered_auto_band_items_row_major():
+            item.setSelected(True)
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
 
     def test_target_image_then_loading_image_make_one_replicate(self) -> None:

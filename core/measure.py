@@ -713,7 +713,7 @@ def profile_background(
     sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"), reach=reach)
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
-        "kinds": None, "levels": None,
+        "kinds": None, "levels": None, "line": None,
     }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
@@ -873,8 +873,61 @@ def profile_background(
         joined=joined,
         kinds=(kinds[-1], kinds[1]),
         levels=(level_above, level_below),
+        # The baseline as it was drawn, at its first and last row (the band
+        # pointing up): for showing it, see ``lane_curve``.
+        line=(float(baseline[0]), float(baseline[-1])) if len(span) else None,
     )
     return result
+
+
+def lane_curve(
+    raw_image: np.ndarray,
+    spec: dict[str, Any],
+    *,
+    light_on_dark: bool = True,
+    margin: int | None = None,
+) -> dict[str, Any] | None:
+    """The lane profile of a box with the baseline that was drawn under it, for showing.
+
+    What ``profile_background`` measured, as the curve a user of ImageJ's gel
+    plot knows: the mean of every row across the width of the box, from
+    ``margin`` rows above the upper end of the baseline to ``margin`` rows
+    below its lower end (half the box height when not given, three rows at
+    least), and the straight baseline between its two ends.  Nothing is
+    measured here.
+
+    Returns None for a box that could not be measured, or else::
+
+        {"first_row": row of values[0] on the image as shown,
+         "values":    the lane profile, the band pointing up (None for rows
+                      outside the image),
+         "box":       (first, last) row of the box,
+         "ends":      (first, last) row of the baseline,
+         "line":      the baseline at those two rows}
+    """
+    found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
+    if found["net"] is None or found["rows"] is None or found["line"] is None:
+        return None
+    rect = tuple(float(value) for value in spec["rect"])
+    box_first = int(np.floor(rect[1]))
+    box_last = int(np.ceil(rect[1] + rect[3])) - 1
+    end_above, end_below = (int(row) for row in found["rows"])
+    if margin is None:
+        margin = max(3, int(round(rect[3] / 2.0)))
+    reach = max(box_first - end_above, end_below - box_last, 0) + int(margin)
+    sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"), reach=reach)
+    sign = 1.0 if light_on_dark else -1.0
+    values = [
+        sign * float(total) / float(count) if count > 0 else None
+        for total, count in zip(sums, counts)
+    ]
+    return {
+        "first_row": int(first),
+        "values": values,
+        "box": (box_first, box_last),
+        "ends": (end_above, end_below),
+        "line": tuple(float(value) for value in found["line"]),
+    }
 
 
 def group_box(spec: dict[str, Any]) -> tuple[float, float, float, float] | None:

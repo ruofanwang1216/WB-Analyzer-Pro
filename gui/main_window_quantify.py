@@ -1186,7 +1186,9 @@ class QuantifyMixin:
 
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
-        from core.measure import METHOD_PROFILE, measure_all_lanes_in_array, set_baseline_reach
+        from core.measure import (
+            METHOD_PROFILE, lane_curve, measure_all_lanes_in_array, set_baseline_reach,
+        )
 
         slot = self._slot_states[slot_index]
         path = slot.get("path")
@@ -1203,10 +1205,9 @@ class QuantifyMixin:
                 set_baseline_reach(raw, band_rois, noise=self._quant_pixel_noise(slot_index))
             except Exception:
                 log.exception("Setting the reach of the baselines failed")
+            mapped = canvas.map_canvas_rois_to_raw(band_rois)
             try:
-                results = measure_all_lanes_in_array(
-                    raw, canvas.map_canvas_rois_to_raw(band_rois)
-                )
+                results = measure_all_lanes_in_array(raw, mapped)
             except Exception:
                 log.exception("Band measurement failed")
                 results = []
@@ -1214,14 +1215,38 @@ class QuantifyMixin:
             seen = self._quant_bands_seen(slot_index, band_rois)
             canvas.set_auto_bands_seen(seen)
             canvas.baseline_tip = tr(
-                "Teal dashed lines: the two ends of the baseline under this band. "
-                "Only what stands above the baseline inside the box is counted.",
+                "Click the box to see its baseline: its two ends as teal dashed lines, and "
+                "the lane curve in the corner. Only what stands above the baseline inside "
+                "the box is counted.",
                 self._language,
             )
             canvas.set_auto_band_baselines(
                 [m.get("Baseline rows") for m in results]
                 if self._quant_session.background_method == METHOD_PROFILE else None
             )
+            # The lane curve of each box with its baseline, for the box that is clicked.
+            curves: list = []
+            if results and self._quant_session.background_method == METHOD_PROFILE:
+                for roi in mapped:
+                    try:
+                        curves.append(
+                            lane_curve(
+                                raw, roi["profile"],
+                                light_on_dark=bool(roi.get("light_on_dark", True)),
+                            ) if "profile" in roi else None
+                        )
+                    except Exception:
+                        log.exception("The lane curve of a box could not be drawn")
+                        curves.append(None)
+            canvas.lane_curve_title = tr("Lane curve of {box}", self._language)
+            canvas.lane_curve_inset().texts = {
+                "counted": tr("counted", self._language),
+                "baseline": tr("baseline", self._language),
+                "box": tr("box edges", self._language),
+                "above": tr("above the band", self._language),
+                "below": tr("below the band", self._language),
+            }
+            canvas.set_auto_band_curves(curves)
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
             wider = self._quant_bands_wider(slot_index, band_rois)

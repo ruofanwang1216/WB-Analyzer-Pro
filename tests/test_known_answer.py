@@ -234,6 +234,32 @@ def test_strips_beyond_lie_directly_outside_the_strips_at_the_box():
 # ── A band taller than its box ───────────────────────────────────────────────
 
 
+def test_the_lane_curve_shows_what_was_measured():
+    image, boxes, _truth = known_blot()
+    spec = {"rect": tuple(float(value) for value in boxes[0])}
+    found = measure.profile_background(image, spec)
+    curve = measure.lane_curve(image, spec)
+    assert curve["ends"] == found["rows"]
+    assert curve["line"] == found["line"]
+    assert curve["box"] == (int(boxes[0][1]), int(boxes[0][1] + boxes[0][3]) - 1)
+    # Some rows are shown beyond both ends of the baseline.
+    assert curve["first_row"] < curve["ends"][0]
+    assert curve["first_row"] + len(curve["values"]) - 1 > curve["ends"][1]
+    # What stands above the baseline inside the box is the net volume.
+    values = np.array(curve["values"], dtype=float)
+    rows = curve["first_row"] + np.arange(len(values))
+    baseline = np.interp(rows, curve["ends"], curve["line"])
+    inside = (rows >= curve["box"][0]) & (rows <= curve["box"][1])
+    assert float((values - baseline)[inside].sum() * boxes[0][2]) == pytest.approx(found["net"], rel=1e-9)
+    # Dark bands on a light ground: the band points up all the same.
+    top = int(np.iinfo(image.dtype).max)
+    dark = measure.lane_curve((top - image).astype(image.dtype), spec, light_on_dark=False)
+    assert np.argmax(dark["values"]) == np.argmax(curve["values"])
+    assert dark["ends"] == curve["ends"]
+    # A box outside the image has no curve.
+    assert measure.lane_curve(image, {"rect": (5000.0, 5000.0, 20.0, 10.0)}) is None
+
+
 def test_a_band_that_fits_its_box_is_not_flagged():
     for kwargs in ({}, {"slope": 20.0}, {"noise": 300.0}):
         image, boxes, _truth = known_blot(**kwargs)

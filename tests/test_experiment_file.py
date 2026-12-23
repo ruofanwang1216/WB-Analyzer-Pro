@@ -560,9 +560,18 @@ class BackgroundMethodTests(FlowCase):
         sources = {m["Background from"] for row in self._rows(window) for m in row.measurements}
         self.assertTrue(all(source.startswith("lane profile: ") for source in sources))
         canvas = window._image_panels[window._loaded_slot_indices()[0]].canvas
-        # A mark at each end of every baseline.
+        # The two ends of every baseline are known; the lines are drawn for
+        # the boxes that are selected, and none before a box is clicked.
         self.assertEqual(len(canvas.auto_band_baseline_marks()), len(profile))
+        self.assertEqual(len(canvas._auto_bg_strip_items), 0)
+        items = canvas._ordered_auto_band_items_row_major()
+        items[0].setSelected(True)
+        self.assertEqual(len(canvas._auto_bg_strip_items), 2)
+        for item in items:
+            item.setSelected(True)
         self.assertEqual(len(canvas._auto_bg_strip_items), 2 * len(profile))
+        canvas.scene().clearSelection()
+        self.assertEqual(len(canvas._auto_bg_strip_items), 0)
 
         window._background_method_actions["strips"].trigger()
         self._pump(0.05)

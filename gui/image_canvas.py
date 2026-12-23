@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui import theming
+from gui.lane_curve_inset import LaneCurveInset
 from config.settings import (
     COLOR_ACCENT,
     COLOR_ACCENT_LIGHT,
@@ -628,6 +629,9 @@ class ImageCanvas(QGraphicsView):
         # last row) per box.  None: the background is read from the strips.
         self._auto_band_baselines: list[tuple[tuple, int, int]] | None = []
         self._auto_band_divides: list[tuple[tuple, list[int]]] = []
+        # The lane curve of each box, as measured (``core.measure.lane_curve``):
+        # shown for the box that is clicked.
+        self._auto_band_curves: list[tuple[tuple, dict]] = []
         self._auto_baseline_items: list = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
@@ -662,6 +666,14 @@ class ImageCanvas(QGraphicsView):
         theming.on_change(self._apply_theme_background)
         self.setMouseTracking(True)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        # The baseline of a box is shown where the box is clicked: its two
+        # ends on the image, and its lane curve on a card in the corner.
+        self._lane_curve_inset = LaneCurveInset(self, line_rgb=BACKGROUND_STRIP_RGB)
+        self._scene.selectionChanged.connect(self._on_band_selection_changed)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        self._place_lane_curve_inset()
 
     def _apply_theme_background(self) -> None:
         self.setBackgroundBrush(theming.color(theming.WELL_SOURCE))
@@ -1454,6 +1466,7 @@ class ImageCanvas(QGraphicsView):
         self.set_auto_edit_mode(bool(enabled))
         self._quant_auto_review = bool(enabled)
         self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
 
     def is_quant_auto_review(self) -> bool:
         return self._quant_auto_review
@@ -1511,6 +1524,68 @@ class ImageCanvas(QGraphicsView):
             self._auto_band_baselines = marks
         self._refresh_auto_background_strips()
 
+    def set_auto_band_curves(self, rows: list | None) -> None:
+        """The lane curve of each box with its baseline, in "#N" order, as just measured.
+
+        Each entry is what ``core.measure.lane_curve`` gave for the box, or
+        None.  The curve of the one box that is selected is shown on a card
+        in the corner of the image (``lane_curve_inset``).
+        """
+        curves = []
+        for item, curve in zip(self._ordered_auto_band_items_row_major(), rows or []):
+            if not curve:
+                continue
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            curves.append((box, curve))
+        self._auto_band_curves = curves
+        self._refresh_lane_curve_inset()
+
+    def lane_curve_inset(self) -> LaneCurveInset:
+        """The card that shows the lane curve of the selected box."""
+        return self._lane_curve_inset
+
+    def _refresh_lane_curve_inset(self) -> None:
+        """Show the lane curve of the one box that is selected, or hide the card.
+
+        A box that was moved or resized since it was measured has no curve
+        until it is measured again.
+        """
+        inset = self._lane_curve_inset
+        shown = None
+        if self._quant_auto_review and self._bg_strips_visible and self._auto_band_baselines is not None:
+            ordered = self._ordered_auto_band_items_row_major()
+            selected = [(number, item) for number, item in enumerate(ordered, start=1) if item.isSelected()]
+            if len(selected) == 1:
+                number, item = selected[0]
+                rect = item.scene_rect()
+                box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+                curve = dict(self._auto_band_curves).get(box)
+                if curve is not None:
+                    shown = (curve, self.lane_curve_title.format(box=f"#{number}"))
+        if shown is None:
+            inset.set_curve(None)
+            return
+        inset.set_curve(*shown)
+        self._place_lane_curve_inset()
+        inset.raise_()
+
+    def _place_lane_curve_inset(self) -> None:
+        """Put the card in the corner of the view where it covers the fewest boxes."""
+        ordered = sorted(self._auto_band_items, key=lambda item: not item.isSelected())
+        boxes = [QRectF(self.mapFromScene(item.scene_rect()).boundingRect()) for item in ordered]
+        self._lane_curve_inset.place_in(self.width(), self.height(), boxes)
+
+    #: The heading of the lane-curve card, in the language of the window (set by the window).
+    lane_curve_title = "Lane curve of {box}"
+
+    def _on_band_selection_changed(self) -> None:
+        """Another box was clicked: its baseline is the one that is shown."""
+        if not self._quant_auto_review:
+            return
+        self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
+
     def set_auto_band_divides(self, rows: list | None) -> None:
         """Where two close bands inside a box part, in "#N" order.
 
@@ -1539,17 +1614,20 @@ class ImageCanvas(QGraphicsView):
                 out.append((rect, known[box]))
         return out
 
-    def auto_band_baseline_marks(self) -> list[tuple[QRectF, int, int]]:
+    def auto_band_baseline_marks(self, *, selected_only: bool = False) -> list[tuple[QRectF, int, int]]:
         """Each box whose baseline is known, with the first and last row of it.
 
         A box that was moved or resized since it was measured is left out
-        until it is measured again.
+        until it is measured again.  ``selected_only``: the boxes that are
+        selected, which are the ones whose two lines are drawn on the image.
         """
         if not self._auto_band_baselines:
             return []
         known = {box: (first, last) for box, first, last in self._auto_band_baselines}
         out: list[tuple[QRectF, int, int]] = []
         for item in self._ordered_auto_band_items_row_major():
+            if selected_only and not item.isSelected():
+                continue
             rect = item.scene_rect()
             box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
             if box in known:
@@ -1560,6 +1638,7 @@ class ImageCanvas(QGraphicsView):
         """Show or hide the strips; what is measured stays the same."""
         self._bg_strips_visible = bool(visible)
         self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
 
     def _refresh_auto_background_strips(self) -> None:
         """Outline the local-background strips of every box during auto review."""
@@ -1580,9 +1659,11 @@ class ImageCanvas(QGraphicsView):
                 item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
                 self._auto_bg_strip_items.append(item)
         if self._auto_band_baselines is not None:
-            # Lane-profile background: a line where the baseline of each box
-            # begins and one where it ends.
-            for rect, first, last in self.auto_band_baseline_marks():
+            # Lane-profile background: a line where the baseline of a box
+            # begins and one where it ends, for the boxes that are selected.
+            # (At every box at once the lines of neighbouring boxes read as
+            # one wide band of background, far from the bands.)
+            for rect, first, last in self.auto_band_baseline_marks(selected_only=True):
                 for y in (float(first), float(last + 1)):
                     item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, pen)
                     item.setZValue(10.8)

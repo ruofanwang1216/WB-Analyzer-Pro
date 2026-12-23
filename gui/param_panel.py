@@ -327,10 +327,10 @@ class ParamPanel(QWidget):
         if self._marks_profiled:
             self._bg_strips_check.setText(tr("Baseline marks", language))
             self._bg_strips_check.setToolTip(tr(
-                "Show or hide the lines at each box. Teal dashed lines: the two ends of the "
-                "baseline under the band. Only what stands above the baseline inside the box is "
-                "counted. Dotted line: where two bands in one box part. "
-                "Hiding them changes nothing in the numbers.",
+                "Click a box to see its baseline: two teal dashed lines on the image for its two "
+                "ends, and the lane curve of the box in the corner. Only what stands above the "
+                "baseline inside the box is counted. Dotted line: where two bands in one box "
+                "part. Hiding them changes nothing in the numbers.",
                 language,
             ))
         else:
