@@ -266,6 +266,16 @@ class QuantifyMixin:
         self._quant_pixel_cache[slot_index] = (key, pixels)
         return pixels
 
+    def _quant_to_canvas(self, slot_index: int) -> list[list[float]] | None:
+        """How the raw image lies on the image as shown; None where they are the same."""
+        canvas = self._image_panels[slot_index].canvas
+        transform = canvas.get_geometry_transform()
+        raw_size = canvas.raw_image_size()
+        if raw_size is None or transform.is_identity():
+            return None
+        matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
+        return [[float(value) for value in line] for line in matrix[:2]]
+
     @staticmethod
     def _lane_frames(lanes: list[dict], row_base: int = 0) -> list[dict]:
         """Detector lanes → canvas lane frames, boxes snapped to whole pixels."""
@@ -330,6 +340,60 @@ class QuantifyMixin:
                 band["band_rect"] = QRectF(*box)
             changed += 1
         return changed
+
+    def _hold_the_bands(
+        self, slot_index: int, frames: list[dict], pixels, light_on_dark: bool, *,
+        kept: list[dict] | None = None, limits: tuple[float, float] | None = None,
+    ) -> int:
+        """Make the boxes of each row tall enough to hold their bands; the rows changed.
+
+        Detect Band only (``core.box_fit``): a box is measured over its own
+        rows, so a box that ends on the flank of its band reads it low.  The
+        boxes of ``kept`` lane frames stay as they are: a taller box must not
+        run into them, and they count when a faint band is told from the
+        strongest one.  ``limits`` are the top and bottom of the region the
+        boxes were asked for, which they do not leave.
+        """
+        from core import band_clarity
+        from core.box_fit import fit_boxes_to_bands
+
+        canvas = self._image_panels[slot_index].canvas
+        raw = canvas.raw_pixels_for_estimation()
+        size = canvas.image_scene_size()
+        new = [
+            band for frame in frames for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        if raw is None or size is None or not new:
+            return 0
+        old = [band for frame in (kept or []) for band in frame["bands"]]
+        rects = [_snapped(band["band_rect"]) for band in new + old]
+        rows_of = [("new", int(band["row_index"])) for band in new] + [
+            ("kept", band.get("row_index")) for band in old
+        ]
+        # A row whose boxes were ended between two bands keeps them, like the rows that stay.
+        fixed = {row for band, row in zip(new, rows_of) if "group_top" in band}
+        fixed.update(rows_of[len(new):])
+        try:
+            noise = self._quant_pixel_noise(slot_index)
+            fitted = fit_boxes_to_bands(
+                raw, rects, rows_of,
+                noise=noise, image_height=float(size.height()),
+                light_on_dark=light_on_dark, to_canvas=self._quant_to_canvas(slot_index),
+                counts=band_clarity.boxes_seen(
+                    pixels, rects, light_on_dark=light_on_dark, noise=noise,
+                ),
+                fixed_rows=fixed, limits=limits,
+            )
+        except Exception:  # placing boxes must never take the window down
+            log.exception("Making the boxes hold their bands failed")
+            return 0
+        changed = set()
+        for band, row, before, after in zip(new, rows_of, rects, fitted):
+            if tuple(after) != tuple(before):
+                band["band_rect"] = QRectF(*after)
+                changed.add(row)
+        return len(changed)
 
     @staticmethod
     def _renumber_rows(frames: list[dict]) -> list[dict]:
@@ -421,6 +485,9 @@ class QuantifyMixin:
             # between them and keep the stronger.  "Include adjacent band"
             # asks for both, so nothing is cut then.
             state["cut_rows"] = self._one_band_per_box(frames, pixels, state["light_on_dark"])
+        # A box holds its band: where the boxes of a row end on the flanks of
+        # their bands, the row is made taller.
+        self._hold_the_bands(slot_index, frames, pixels, state["light_on_dark"])
         state["detections"] = self._renumber_rows(frames)
         if result["rows"]:
             state["lane_count"] = int(result["lane_count"])
@@ -736,6 +803,12 @@ class QuantifyMixin:
             state["cut_rows"] = self._one_band_per_box(
                 new_frames, pixels, bool(state["light_on_dark"]), prefer_row=roi.center().y(),
             )
+        if found:
+            # A box holds its band, inside what was dragged.
+            self._hold_the_bands(
+                slot_index, new_frames, pixels, bool(state["light_on_dark"]),
+                kept=kept, limits=(float(roi.top()), float(roi.bottom())),
+            )
         new_rows = sorted({
             int(band["row_index"]) for frame in new_frames for band in frame["bands"]
         })
@@ -863,12 +936,7 @@ class QuantifyMixin:
         from core.measure import METHOD_PROFILE
 
         profiled = self._quant_session.background_method == METHOD_PROFILE
-        to_canvas = None
-        transform = canvas.get_geometry_transform()
-        raw_size = canvas.raw_image_size()
-        if raw_size is not None and not transform.is_identity():
-            matrix, _shown_size = transform.affine(int(raw_size.width()), int(raw_size.height()))
-            to_canvas = [[float(value) for value in line] for line in matrix[:2]]
+        to_canvas = self._quant_to_canvas(slot_index)
 
         def near_box(near: tuple, others: list, by_hand: bool, group=None) -> dict:
             """One of the boxes a little beside the drawn one, ready to measure."""

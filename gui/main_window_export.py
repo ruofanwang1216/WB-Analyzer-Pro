@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
-from core import band_clarity, blank, measure, provenance
+from core import band_clarity, blank, box_fit, measure, provenance
 from core.quant_session import (
     METRIC_NET, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
 )
@@ -368,6 +368,7 @@ class ExportMixin:
                 ),
                 "baseline_reach_band_widths": measure.REACH_BAND_WIDTHS,
                 "net_volume_rows": "the rows of the box only (the baseline may end outside the box)",
+                "detect_band_box_holds_share": box_fit.TARGET_SHARE,
                 "profile_smoothing": "1-2-1 over three rows, to find the ends of the baseline",
                 "background_strip_px": [measure.BACKGROUND_STRIP_MIN_PX, measure.BACKGROUND_STRIP_MAX_PX],
                 "strips_differ_at_noise": measure.STRIPS_DIFFER,

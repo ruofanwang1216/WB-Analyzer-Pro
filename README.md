@@ -127,6 +127,19 @@ only: nothing outside the box is counted. So:
   boxes were ended this way. With **Include adjacent band** ticked nothing is
   cut. Bands that overlap without a dip in most lanes are not told apart
   (Known limits).
+- **Detect Band** makes the boxes of a row tall enough to hold their bands.
+  Where the boxes of a row end on the flanks of their bands, every box of the
+  row gets the same rows added above and the same rows below, until a box
+  holds 80% of its band: of what stands above the baseline between its two
+  ends (the median of the lanes in which a band is seen and that do not stand
+  on the tail of a stronger band). The boxes of a row keep one height. A box
+  is not made to reach past a valley of a lane profile of its row, into
+  another box, or out of the region that was dragged for it, and a row whose
+  boxes were ended between two bands stays as it is. Boxes drawn or resized by
+  hand are never changed. On the 24 sample blots this makes 41 of 234 boxes
+  taller (10 of 60 rows, by one to seven rows); they read 10% higher (median),
+  and up to 60% higher on a double band whose box had ended inside the lower
+  band. Every other box reads what it read before.
 - A box that was ended between two bands keeps the baseline of the box as it
   was: the two ends are found on the uncut box, under the whole group of
   bands, and the rows of the cut box are summed over that line. The same holds
@@ -156,8 +169,10 @@ only: nothing outside the box is counted. So:
   boxes: make the box larger, unless a second band is in the way.
 
 The workbook names for every box how each end of the baseline was found
-(**Background from**), and **Baseline marks** above the image shows the two
-ends as teal dashed lines at every box (hovering a box says so).
+(**Background from**). With **Baseline marks** ticked above the image, a box
+that is clicked shows the two ends of its baseline as teal dashed lines, and
+its lane curve with the baseline, the edges of the box and the part that is
+counted in a corner of the image (hovering a box says so).
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -275,6 +290,11 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - The robustness range is wide for a low box (about ±23% at 8 pixels, ±16%
   at 10, ±9% at 14 in the tests), because a box moved or made smaller holds
   less of the band. The notice **Box low for its band** names such rows.
+- Detect Band of builds before the 80% rule placed lower boxes on some rows
+  (10 of the 60 rows of the sample set). Detected again, such a row reads
+  higher (10%, median); the ratios of its lanes to its first lane moved by
+  1.8% (median; 15.5% at most, on the double band named above). Boxes kept in
+  an experiment file stay as they were saved.
 - Numbers from builds that summed beyond the box (lane profile before
   "one band per box") are not comparable with later ones: on the 24 sample
   blots the same boxes read 5% lower (median), one in ten 24% lower or more.
