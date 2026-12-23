@@ -138,6 +138,11 @@ class NoticesFlowTests(FlowCase):
         )
         low, high = card.counted_span()
         self.assertEqual((low, high), (curve["box"][0] - 0.5, curve["box"][1] + 0.5))
+        # The two ends of the baseline are marked as the two lines on the
+        # blot are drawn: at the outer edge of its first and of its last row.
+        self.assertEqual(card.end_marks(), (curve["ends"][0] - 0.5, curve["ends"][1] + 0.5))
+        lines = sorted(item.line().y1() for item in canvas._auto_bg_strip_items)
+        self.assertEqual(lines, [curve["ends"][0], curve["ends"][1] + 1.0])
         # The card keeps clear of the box it belongs to.
         box = canvas.mapFromScene(items[2].scene_rect()).boundingRect()
         self.assertFalse(card.geometry().intersects(box))
@@ -160,6 +165,38 @@ class NoticesFlowTests(FlowCase):
         window._set_background_method("strips")
         self._pump(0.05)
         self.assertTrue(card.isHidden())
+
+    def test_the_lane_curve_card_is_scaled_to_the_band_not_to_what_lies_beside_it(self) -> None:
+        from gui.lane_curve_inset import LaneCurveInset
+
+        card = LaneCurveInset(None, line_rgb=(46, 184, 178))
+        # A faint band (200 high) at the foot of a strong one (rows 100 to 103).
+        values = [9000.0, 6000.0, 3000.0, 1500.0, 1000.0, 1100.0, 1200.0, 1100.0, 1000.0, 990.0, 980.0]
+        curve = {
+            "first_row": 100, "values": values, "box": (104, 108), "ends": (104, 108),
+            "line": (1000.0, 1000.0),
+        }
+        card.set_curve(curve, "Lane curve of #1")
+        low, high = card.value_range()
+        # The band takes most of the height of the card ...
+        self.assertGreater(200.0 / (high - low), 0.5)
+        self.assertLess(low, 980.0)
+        # ... and the strong band beside it runs off the card.
+        self.assertLess(high, 1500.0)
+        # A box that ends where counting ends: its edges are on the two marks.
+        self.assertEqual(card.end_marks(), card.counted_span())
+        self.assertEqual(card.end_marks(), (103.5, 108.5))
+        # With nothing higher beside the band the whole curve is shown, as before.
+        alone = dict(curve, first_row=104, values=values[4:])
+        card.set_curve(alone, "Lane curve of #1")
+        low, high = card.value_range()
+        self.assertLess(low, 980.0)
+        self.assertGreater(high, 1200.0)
+        self.assertLess(high, 1200.0 + 0.1 * 220.0)
+        card.grab()     # drawing it does not fail
+        card.set_curve(None)
+        self.assertIsNone(card.value_range())
+        self.assertIsNone(card.end_marks())
 
     def test_the_lane_curve_card_takes_the_corner_that_covers_the_fewest_boxes(self) -> None:
         from PySide6.QtCore import QRectF

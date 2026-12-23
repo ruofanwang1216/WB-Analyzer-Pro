@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import numpy as np
 
-from core import measure
-from core.box_fit import TARGET_SHARE, fit_boxes_to_bands, rows_needed, share_held
+import pytest
+
+from core import box_fit, measure
+from core.box_fit import (
+    TARGET_SHARE, end_where_counting_ends, fit_boxes_to_bands, off_the_flank, rows_needed,
+    share_held,
+)
 from test_known_answer import BAND_Y, known_blot
 
 #: Half-height of a band that a 12 px box holds about two thirds of.
@@ -103,6 +108,196 @@ def test_dark_bands_on_a_light_ground_are_held_the_same_way():
     assert fitted(dark, boxes, light_on_dark=False) == fitted(image, boxes)
 
 
+# ── A box does not begin on the flank of a stronger band ─────────────────────
+
+
+def strong_row_above(yy, xx):
+    """A strong band 14 rows above every band of ``known_blot``: its flank reaches their boxes."""
+    return sum(
+        30000.0 * np.exp(-0.5 * ((yy - (BAND_Y - 14)) / 3.0) ** 2) * ((xx >= left + 2) & (xx < left + 22))
+        for left in range(20, 20 + 6 * 34, 34)
+    )
+
+
+def kinds_and_errors(image, boxes, truth):
+    """How each end of the baseline was found, and the value against the amount put in (%)."""
+    rois = [{"profile": {"rect": box}, "band": 1} for box in boxes]
+    measure.set_baseline_reach(image, rois, noise=60.0)
+    found = [measure.profile_background(image, roi["profile"]) for roi in rois]
+    return (
+        [one["kinds"] for one in found],
+        [100.0 * (one["net"] / amount - 1.0) for one, amount in zip(found, truth)],
+    )
+
+
+def test_a_box_that_begins_on_the_flank_of_a_stronger_band_is_moved_to_the_valley():
+    readings = []
+    for shift in (-2.0, -1.0, 0.0):
+        image, boxes, truth = known_blot(extra=strong_row_above)
+        boxes = [(x, y + shift, width, height) for x, y, width, height in boxes]
+        kinds, errors = kinds_and_errors(image, boxes, truth)
+        on_the_flank = [kind[0] == measure.ANCHOR_SHOULDER for kind in kinds]
+        # The weakest bands: the first row of the box, on the flank, is its strongest.
+        assert on_the_flank[0] and not on_the_flank[-1]
+        moved = off_the_flank(image, boxes, [1] * 6, noise=60.0)
+        kinds_after, errors_after = kinds_and_errors(image, moved, truth)
+        for before, after, was_on, kind in zip(boxes, moved, on_the_flank, kinds_after):
+            assert kind[0] == measure.ANCHOR_VALLEY
+            # Rows are taken off the top only, and only of the boxes that were on the flank.
+            assert (after != before) == was_on
+            assert (after[0], after[2], after[1] + after[3]) == (before[0], before[2], before[1] + before[3])
+            assert after[1] >= before[1]
+        # The other boxes read what they read.
+        assert [e for e, was_on in zip(errors_after, on_the_flank) if not was_on] == [
+            e for e, was_on in zip(errors, on_the_flank) if not was_on
+        ]
+        readings.append((errors[0], errors_after[0]))
+    # Cut off at the box edge, the weakest band read 54 to 292% too high, by
+    # where the box began; from the valley it reads the same wherever it began
+    # (low, as every band under a strong one: see Known limits).
+    at_the_edge = [reading[0] for reading in readings]
+    from_the_valley = [reading[1] for reading in readings]
+    assert max(at_the_edge) - min(at_the_edge) > 100.0
+    assert max(from_the_valley) - min(from_the_valley) < 5.0
+    assert -60.0 < min(from_the_valley) and max(from_the_valley) < 0.0
+
+
+def strong_rows_above_and_below(yy, xx):
+    """A strong band 14 rows above and another 14 rows below every band of ``known_blot``."""
+    return strong_row_above(yy, xx) + sum(
+        30000.0 * np.exp(-0.5 * ((yy - (BAND_Y + 14)) / 3.0) ** 2) * ((xx >= left + 2) & (xx < left + 22))
+        for left in range(20, 20 + 6 * 34, 34)
+    )
+
+
+def test_a_box_between_two_stronger_bands_is_taken_off_both_flanks():
+    image, boxes, truth = known_blot(extra=strong_rows_above_and_below)
+    tall = [(x, y - 2.0, width, height + 4.0) for x, y, width, height in boxes]
+    kinds, _errors = kinds_and_errors(image, tall, truth)
+    # The box of the weakest band has its strongest row at an edge, on a flank.
+    assert measure.ANCHOR_SHOULDER in kinds[0]
+    moved = off_the_flank(image, tall, [1] * 6, noise=60.0)
+    kinds_after, errors_after = kinds_and_errors(image, moved, truth)
+    for before, after, kind in zip(tall, moved, kinds_after):
+        assert kind == (measure.ANCHOR_VALLEY, measure.ANCHOR_VALLEY)
+        # Rows are only taken off: the box stays inside the one it was.
+        assert (after[0], after[2]) == (before[0], before[2])
+        assert after[1] >= before[1] and after[1] + after[3] <= before[1] + before[3]
+    assert moved[0] != tall[0]
+    assert all(-70.0 < error < 0.0 for error in errors_after)
+
+
+def test_a_box_whose_profile_only_falls_from_its_edge_stays_on_it():
+    # A box on the lower flank of its band (the band is cut by the box): no valley inside.
+    image, boxes, _truth = known_blot(band_sigma=4.0)
+    low = [(x, 62.0, width, 10.0) for x, _y, width, _height in boxes]
+    kinds, _errors = kinds_and_errors(image, low, _truth)
+    assert all(kind[0] == measure.ANCHOR_SHOULDER for kind in kinds)
+    assert off_the_flank(image, low, [1] * 6, noise=60.0) == low
+    # A bump of the grain beyond a dip is not a band (it does not stand out).
+    image, boxes, truth = known_blot(extra=strong_row_above)
+    assert off_the_flank(image, boxes, [1] * 6, noise=60.0) != boxes
+    with patch.object(box_fit, "STANDS_OUT", 1e6):
+        assert off_the_flank(image, boxes, [1] * 6, noise=60.0) == boxes
+    # Rows that are fixed are left alone.
+    assert off_the_flank(image, boxes, [1] * 6, noise=60.0, fixed_rows=[1]) == boxes
+
+
+# ── A box ends where counting ends ───────────────────────────────────────────
+
+
+def measured_rows(image, boxes, rows_of=None):
+    """Net volume and the two ends of the baseline of each box, as the window measures them."""
+    rows_of = [1] * len(boxes) if rows_of is None else rows_of
+    rois = [{"profile": {"rect": box}, "band": row} for box, row in zip(boxes, rows_of)]
+    measure.set_baseline_reach(image, rois, noise=60.0)
+    found = [measure.profile_background(image, roi["profile"]) for roi in rois]
+    return [one["net"] for one in found], [one["rows"] for one in found]
+
+
+def box_rows(box):
+    return int(box[1]), int(box[1] + box[3]) - 1
+
+
+def too_tall(**kwargs):
+    """Boxes of 24 rows round bands a few rows tall: some baselines end inside their box."""
+    image, boxes, _truth = known_blot(band_sigma=1.5, **kwargs)
+    return image, [(x, y - 6.0, width, height + 12.0) for x, y, width, height in boxes]
+
+
+def test_a_box_that_reaches_past_what_is_counted_is_cut_back_to_it():
+    image, boxes = too_tall()
+    nets, ends = measured_rows(image, boxes)
+    cut = end_where_counting_ends(image, boxes, [1] * 6, noise=60.0)
+    reached_past = [
+        first < above or last > below
+        for (first, last), (above, below) in zip(map(box_rows, boxes), ends)
+    ]
+    assert any(reached_past) and not all(reached_past)
+    for before, after, (above, below), past in zip(boxes, cut, ends, reached_past):
+        first, last = box_rows(before)
+        # Each end of the box: where it was, or at the end of the baseline inside it.
+        assert box_rows(after) == (max(first, above), min(last, below))
+        assert (after != before) == past
+        assert (after[0], after[2]) == (before[0], before[2])
+    # No value changes, and the baselines are where they were.
+    nets_after, ends_after = measured_rows(image, cut)
+    assert nets_after == pytest.approx(nets, rel=1e-12)
+    assert ends_after == ends
+    # Cut once, the boxes stay.
+    assert end_where_counting_ends(image, cut, [1] * 6, noise=60.0) == cut
+
+
+def test_boxes_inside_their_baselines_and_rows_that_are_fixed_stay():
+    image, boxes, _truth = known_blot()
+    as_given = [tuple(float(value) for value in box) for box in boxes]
+    assert end_where_counting_ends(image, boxes, [1] * 6, noise=60.0) == as_given
+    image, tall = too_tall()
+    assert end_where_counting_ends(image, tall, [1] * 6, noise=60.0, fixed_rows=[1]) == tall
+    # Only the rows that are fixed: here the first three boxes.
+    rows_of = [1, 1, 1, 2, 2, 2]
+    partly = end_where_counting_ends(image, tall, rows_of, noise=60.0, fixed_rows=[1])
+    assert partly[:3] == tall[:3]
+    assert partly != tall
+
+
+def test_a_cut_that_would_change_a_value_is_undone():
+    image, boxes = too_tall()
+    cut = end_where_counting_ends(image, boxes, [1] * 6, noise=60.0)
+    changed = [index for index in range(6) if cut[index] != boxes[index]]
+    odd = changed[0]
+    real = box_fit.profile_background
+
+    def moved_by_the_cut(raw, spec, **kwargs):
+        found = dict(real(raw, spec, **kwargs))
+        if tuple(spec["rect"]) == cut[odd]:
+            found["net"] = found["net"] * 1.01
+        return found
+
+    with patch.object(box_fit, "profile_background", moved_by_the_cut):
+        careful = end_where_counting_ends(image, boxes, [1] * 6, noise=60.0)
+    assert careful[odd] == boxes[odd]
+    assert [careful[index] for index in changed[1:]] == [cut[index] for index in changed[1:]]
+
+
+def test_a_box_is_not_cut_to_fewer_than_three_rows_and_dark_bands_go_the_same_way():
+    image, boxes = too_tall()
+    real = box_fit.profile_background
+
+    def two_rows(raw, spec, **kwargs):
+        found = dict(real(raw, spec, **kwargs))
+        found["rows"] = (BAND_Y, BAND_Y + 1)
+        return found
+
+    with patch.object(box_fit, "profile_background", two_rows):
+        assert end_where_counting_ends(image, boxes, [1] * 6, noise=60.0) == boxes
+    top = int(np.iinfo(image.dtype).max)
+    dark = (top - image).astype(image.dtype)
+    assert end_where_counting_ends(
+        dark, boxes, [1] * 6, noise=60.0, light_on_dark=False,
+    ) == end_where_counting_ends(image, boxes, [1] * 6, noise=60.0)
+
+
 # ── In the window ─────────────────────────────────────────────────────────────
 
 from unittest.mock import patch  # noqa: E402
@@ -180,3 +375,35 @@ class BoxesHoldTheirBandsFlowTests(FlowCase):
         self._pump(0.1)
         self.assertEqual(len(self._boxes(window)), 12)
         self.assertEqual(self._boxes(window)[:6], placed)
+
+    def test_a_box_placed_by_detect_band_ends_where_counting_ends(self) -> None:
+        image, tall = too_tall()
+
+        def tall_boxes(*_args, **_kwargs) -> dict:
+            lanes = [
+                {"lane_index": lane + 1, "lane_rect": box,
+                 "bands": [{"band_rect": box, "band_index": 1, "row_index": 1}]}
+                for lane, box in enumerate(tall)
+            ]
+            return {"lanes": lanes, "rows": [1], "adjacent_rows": [], "light_on_dark": True}
+
+        window = self._open(image, detect=False)
+        window.param_panel.lane_count.setValue(6)
+        with patch("core.lane_auto_detect.detect_lanes_in_roi", tall_boxes):
+            window._on_quant_region_drawn(window._active_slot_index, QRectF(14, 40, 215, 40))
+        self._pump(0.1)
+        measured = [m for row in self._rows(window) for m in row.measurements]
+        self.assertEqual(len(measured), 6)
+        cut = 0
+        for m, box in zip(measured, tall):
+            first, last = int(m["box_y"]), int(m["box_y"] + m["box_height"]) - 1
+            above, below = m["Baseline rows"]
+            # No row of a box lies beyond an end of its baseline.
+            self.assertGreaterEqual(first, above)
+            self.assertLessEqual(last, below)
+            cut += (first, last) != box_rows(box)
+        self.assertGreater(cut, 0)
+        # The values are those of the boxes as the detector gave them.
+        nets, _ends = measured_rows(window.canvas.raw_pixels_for_estimation(), tall)
+        for m, net in zip(measured, nets):
+            self.assertAlmostEqual(m["Net IntDen"] / net, 1.0, places=6)   # written to three decimals

@@ -197,6 +197,27 @@ def _faint_row_signal(region: np.ndarray, light_on_dark: bool) -> np.ndarray | N
     return np.clip(signal / scale, 0.0, 1.5)
 
 
+def _faint_row_across_the_lanes(
+    region: np.ndarray, light_on_dark: bool, first: int, last: int,
+) -> np.ndarray:
+    """How far the bands of a faint row reach from side to side.
+
+    ``_faint_row_signal`` measures every pixel from one level, the lines of
+    the region above and below the row.  Under a strong band those lines are
+    its tail, and a lane whose tail is lower than the others' loses the
+    fainter end of its band: the box then covers only a part of the band.
+    Across the lanes the bands end where the columns fall to the level of the
+    gaps between the lanes, whatever lies under the row.  Returns the average
+    of the lines ``first`` to ``last`` (not included) of the region, above
+    the lowest tenth of its columns.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    img = region if light_on_dark else (region.max() - region)
+    line = gaussian_filter1d(img[first:last].mean(axis=0), 0.8)
+    return np.clip(line - np.percentile(line, 10.0), 0.0, None)
+
+
 # ── Band rows ────────────────────────────────────────────────────────────────
 
 
@@ -994,6 +1015,10 @@ def detect_lanes_in_roi(
         # Horizontal extent of every band in this row, so the boxes wrap the
         # whole band instead of a fixed fraction of the lane pitch.
         row_line = gaussian_filter1d(signal[r_top:r_bot].sum(axis=0), 0.8)
+        # Where the bands end from side to side is read from ``across``.
+        across = row_line
+        if one_faint_row:
+            across = _faint_row_across_the_lanes(region, light_on_dark, r_top, r_bot)
         spans: list[tuple[float, float] | None] = []   # each band from foot to foot
         cores: list[tuple[float, float] | None] = []   # ... and at half maximum
         # Where each lane may look for its band, and the highest point there.
@@ -1013,6 +1038,10 @@ def detect_lanes_in_roi(
             peak_x = core_a + int(np.argmax(row_line[core_a:core_b + 1])) if core_b > core_a else None
             if peak_x is not None and float(row_line[peak_x]) <= 0.02 * (r_bot - r_top):
                 peak_x = None
+            if peak_x is not None and across is not row_line:
+                peak_x = core_a + int(np.argmax(across[core_a:core_b + 1]))
+                if float(across[peak_x]) <= 0.0:
+                    peak_x = None
             peaks.append(peak_x)
         # How the walk to a band's foot treats a rise on each side of each lane.
         rises = [[_RISE_STOPS, _RISE_STOPS] for _ in lanes]
@@ -1026,9 +1055,9 @@ def detect_lanes_in_roi(
                 a, b = peaks[lane_i], peaks[lane_i + 1]
                 if a is None or b is None or b - a < 2:
                     continue
-                between = row_line[a:b + 1]
+                between = across[a:b + 1]
                 lowest = float(between.min())
-                if lowest > _BAND_FOOT * min(float(row_line[a]), float(row_line[b])):
+                if lowest > _BAND_FOOT * min(float(across[a]), float(across[b])):
                     continue   # the two bands touch: half way between the lanes, as ever
                 # A real gap lies between the two bands, so each band reaches as
                 # far as the gap, however uneven it is on the way.
@@ -1042,15 +1071,15 @@ def detect_lanes_in_roi(
                 spans.append(None)
                 cores.append(None)
                 continue
-            peak_v = float(row_line[peak_x])
+            peak_v = float(across[peak_x])
             # Half-maximum edges: a low threshold lets a one-sided tail or the
             # neighbour's shoulder drag the box off-centre and clip the far end.
             floor_v = 0.5 * peak_v
             left = peak_x
-            while left > lo_lim and row_line[left - 1] > floor_v:
+            while left > lo_lim and across[left - 1] > floor_v:
                 left -= 1
             right = peak_x
-            while right < hi_lim and row_line[right + 1] > floor_v:
+            while right < hi_lim and across[right + 1] > floor_v:
                 right += 1
             cores.append((float(left), float(right + 1)))
             # The ends of a band are often thinner or fainter than its middle and
@@ -1059,8 +1088,8 @@ def detect_lanes_in_roi(
             # means).
             foot_v = _BAND_FOOT * peak_v
             rise_v = 0.04 * peak_v
-            left = _band_end(row_line, left, -1, lo_lim, foot_v, rise_v, rise_left)
-            right = _band_end(row_line, right, +1, hi_lim, foot_v, rise_v, rise_right)
+            left = _band_end(across, left, -1, lo_lim, foot_v, rise_v, rise_left)
+            right = _band_end(across, right, +1, hi_lim, foot_v, rise_v, rise_right)
             spans.append((float(left), float(right + 1)))
         side_pad = max(2.0, round(0.08 * pitch))
         foot_pad = max(1.0, round(0.03 * pitch))
@@ -1129,7 +1158,7 @@ def detect_lanes_in_roi(
             if drawn_by_hand:
                 # ... and then no box leaves more of its band outside than it must.
                 held = _place_boxes_on_touching_bands(
-                    fitting, row_line, spans, cores, peaks, row_box_w,
+                    fitting, across, spans, cores, peaks, row_box_w,
                     [(0.0, float(w)), (image_first, image_limit)],
                 )
                 if held is not None:

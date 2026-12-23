@@ -353,9 +353,14 @@ class QuantifyMixin:
         run into them, and they count when a faint band is told from the
         strongest one.  ``limits`` are the top and bottom of the region the
         boxes were asked for, which they do not leave.
+
+        A box that begins on the flank of a stronger band is then moved off
+        it, to the valley inside the box, and a box that reaches past the
+        rows that are counted is cut back to them (no value changes by
+        that), so that what a box frames is what was measured.
         """
         from core import band_clarity
-        from core.box_fit import fit_boxes_to_bands
+        from core.box_fit import end_where_counting_ends, fit_boxes_to_bands, off_the_flank
 
         canvas = self._image_panels[slot_index].canvas
         raw = canvas.raw_pixels_for_estimation()
@@ -385,6 +390,12 @@ class QuantifyMixin:
                 ),
                 fixed_rows=fixed, limits=limits,
             )
+            placed = dict(
+                noise=noise, light_on_dark=light_on_dark,
+                to_canvas=self._quant_to_canvas(slot_index), fixed_rows=fixed,
+            )
+            fitted = off_the_flank(raw, fitted, rows_of, **placed)
+            fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
         except Exception:  # placing boxes must never take the window down
             log.exception("Making the boxes hold their bands failed")
             return 0

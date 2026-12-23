@@ -89,6 +89,52 @@ class LaneCurveInset(QWidget):
         low, high = max(box_first, end_above), min(box_last, end_below)
         return (low - 0.5, high + 0.5) if high >= low else None
 
+    def end_marks(self) -> tuple[float, float] | None:
+        """Where the baseline begins and ends along the lane, edge to edge of its two rows.
+
+        As the two lines on the image: a box that ends where counting ends
+        has its edges on them.
+        """
+        if self._curve is None:
+            return None
+        end_above, end_below = self._curve["ends"]
+        return (float(end_above) - 0.5, float(end_below) + 0.5)
+
+    #: How far beyond the band's own height the card shows what lies beside it.
+    BESIDE_THE_BAND = 0.35
+
+    def value_range(self) -> tuple[float, float] | None:
+        """Lowest and highest value on the card: the scale is that of the band.
+
+        The curve between the box and the ends of the baseline fills the
+        card.  What lies beside the band is shown as far as
+        ``BESIDE_THE_BAND`` of that height above and below it and runs off
+        the card beyond: the tail of a strong band next to a faint one would
+        otherwise flatten the faint band to a ripple.
+        """
+        curve = self._curve
+        if curve is None:
+            return None
+        values = np.array(
+            [np.nan if value is None else float(value) for value in curve["values"]], dtype=float
+        )
+        rows = int(curve["first_row"]) + np.arange(len(values))
+        finite = np.isfinite(values)
+        line = [float(value) for value in curve["line"]]
+        first = min(curve["box"][0], curve["ends"][0])
+        last = max(curve["box"][1], curve["ends"][1])
+        band = finite & (rows >= first) & (rows <= last)
+        if not band.any():
+            band = finite
+        low = min(float(values[band].min()), *line)
+        high = max(float(values[band].max()), *line)
+        if high <= low:
+            high = low + 1.0
+        height = high - low
+        low = max(float(values[finite].min()), low - self.BESIDE_THE_BAND * height)
+        high = min(float(values[finite].max()), high + self.BESIDE_THE_BAND * height)
+        return low - 0.04 * height, high + 0.06 * height
+
     def paintEvent(self, _event) -> None:  # noqa: N802 - Qt API
         if self._curve is None:
             return
@@ -123,13 +169,10 @@ class LaneCurveInset(QWidget):
         finite = np.isfinite(values)
         end_above, end_below = (float(row) for row in curve["ends"])
         line_above, line_below = (float(value) for value in curve["line"])
-        low = min(float(values[finite].min()), line_above, line_below)
-        high = max(float(values[finite].max()), line_above, line_below)
-        if high <= low:
-            high = low + 1.0
-        low -= 0.04 * (high - low)
-        high += 0.06 * (high - low)
+        low, high = self.value_range()
         first_x, last_x = rows[0] - 0.5, rows[-1] + 0.5
+        # What lies beside the band may run off the card (see ``value_range``).
+        painter.setClipRect(plot.adjusted(-1.0, -1.0, 1.0, 1.0))
 
         def at(row: float, value: float) -> QPointF:
             return QPointF(
@@ -165,7 +208,7 @@ class LaneCurveInset(QWidget):
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
         dashed = QPen(teal, 1.2, Qt.PenStyle.DashLine)
         painter.setPen(dashed)
-        for end in (end_above, end_below):
+        for end in self.end_marks():
             x = at(end, low).x()
             painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
 
@@ -186,12 +229,19 @@ class LaneCurveInset(QWidget):
         painter.setPen(QPen(text, 1.6))
         painter.drawPath(path)
 
-        # The baseline under the band.
+        # The baseline under the band, from edge to edge of its two rows.
+        step = (line_below - line_above) / (end_below - end_above) if end_below > end_above else 0.0
+        mark_above, mark_below = self.end_marks()
+        ends = (
+            (mark_above, line_above - 0.5 * step), (mark_below, line_below + 0.5 * step),
+        )
         painter.setPen(QPen(teal, 2.0))
-        painter.drawLine(at(end_above, line_above), at(end_below, line_below))
+        painter.drawLine(at(*ends[0]), at(*ends[1]))
         painter.setBrush(QBrush(teal))
-        for row, value in ((end_above, line_above), (end_below, line_below)):
+        for row, value in ends:
             painter.drawEllipse(at(row, value), 3.0, 3.0)
+
+        painter.setClipping(False)
 
         # Which way the lane runs.
         painter.setFont(small)

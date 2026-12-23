@@ -135,6 +135,89 @@ class FaintRowTests(unittest.TestCase):
         self.assertEqual(boxed, 0)
 
 
+# Three lanes, 2 px of membrane between them, for a faint row under a strong band.
+TAIL_LANES = ((30, 60), (62, 92), (94, 124))    # first column, one past the last
+TAIL_STRONG, TAIL_FAINT = 30, 50
+TAIL_REGIONS = ((26.0, 44.0, 102.0, 13.0), (27.0, 45.0, 100.0, 11.0), (24.0, 44.0, 106.0, 12.0))
+
+
+def _under_a_strong_band(seed: int = 0) -> np.ndarray:
+    """A faint row of three bands on the smear under a strong band.
+
+    The smear runs down every lane and is highest in the middle of the lane,
+    falling to half of that at its two sides, as under bands that are
+    strongest in the middle.  The faint bands are as wide as their lanes.
+    Measured from the lines above and below the row (the smear), the sides
+    of every faint band are lower than the middle of the smear.
+    """
+    h, w = 90, 160
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float64)
+    image = np.zeros((h, w))
+    smear = ((yy >= TAIL_STRONG + 6) & (yy < TAIL_STRONG + 45)).astype(np.float64)
+    for left, right in TAIL_LANES:
+        inside = ((xx >= left) & (xx < right)).astype(np.float64)
+        middle, half = (left + right - 1) / 2.0, (right - left) / 2.0
+        dome = 0.5 + 0.5 * np.cos(0.5 * np.pi * np.clip((xx - middle) / half, -1.0, 1.0))
+        image += 50000.0 * inside * np.exp(-0.5 * ((yy - TAIL_STRONG) / 2.5) ** 2)
+        image += 8000.0 * dome * inside * smear
+        image += 1500.0 * inside * np.exp(-0.5 * ((yy - TAIL_FAINT) / 2.2) ** 2)
+    image = 6000.0 + gaussian_filter(image, (0.9, 1.2))
+    image += np.random.default_rng(seed).normal(0.0, 700.0, size=(h, w))
+    return np.clip(image, 0, 65535).astype(np.uint16)
+
+
+class FaintRowUnderAStrongBandTests(unittest.TestCase):
+    def test_each_box_covers_its_band_from_side_to_side(self) -> None:
+        # Read from the lines above and below the row, the bands lost their
+        # sides: the boxes were 26 wide and left 4 px of each 30 px band out.
+        for region in TAIL_REGIONS:
+            for seed in range(6):
+                result = detect_lanes_in_roi(
+                    _under_a_strong_band(seed), region, 3, light_on_dark=True, drawn_by_hand=True,
+                )
+                rects = _rects(result)
+                self.assertEqual(len(rects), 3, (region, seed))
+                for (x, _y, width, _height), (left, right) in zip(rects, TAIL_LANES):
+                    self.assertLessEqual(x, left + 1, (region, seed, rects))
+                    self.assertGreaterEqual(x + width, right - 1, (region, seed, rects))
+                # Still one box per lane: equally wide, beside each other,
+                # and none much wider than its lane with the gap beside it.
+                self.assertEqual(len({rect[2] for rect in rects}), 1, (region, seed, rects))
+                self.assertLessEqual(rects[0][2], 34.0, (region, seed, rects))
+                for one, other in zip(rects, rects[1:]):
+                    self.assertLessEqual(one[0] + one[2], other[0] + 1e-6, (region, seed, rects))
+
+    def test_the_sides_are_read_across_the_lanes_and_only_for_a_faint_row(self) -> None:
+        image = _under_a_strong_band(0).astype(np.float64)
+        x, y, w, h = (int(value) for value in TAIL_REGIONS[0])
+        region = image[y:y + h, x:x + w]
+        across = lane_auto_detect._faint_row_across_the_lanes(region, True, 2, h - 2)
+        faint = lane_auto_detect._faint_row_signal(region, True)
+        self.assertIsNotNone(faint)
+        along_the_row = faint.sum(axis=0)
+        for left, right in TAIL_LANES:
+            lane = slice(left - x + 1, right - x - 1)
+            # Across the lanes the band stands above its foot from side to
+            # side; measured from the smear, its sides are gone.
+            self.assertGreater(
+                across[lane].min(), lane_auto_detect._BAND_FOOT * across[lane].max(), (left, right),
+            )
+            self.assertLess(
+                along_the_row[lane].min(), lane_auto_detect._BAND_FOOT * along_the_row[lane].max(),
+                (left, right),
+            )
+        # Outside the lanes there is nothing.
+        self.assertLess(across[:2].max(), lane_auto_detect._BAND_FOOT * across.max())
+        # A row that stands out pixel by pixel is boxed as before, without it.
+        with patch.object(
+            lane_auto_detect, "_faint_row_across_the_lanes", side_effect=AssertionError("not for this row"),
+        ):
+            result = detect_lanes_in_roi(
+                _close_bands(0), CLOSE_REGIONS[0], 3, light_on_dark=True, drawn_by_hand=True,
+            )
+        self.assertEqual(len(_rects(result)), 3)
+
+
 class ClosePackedRegionTests(unittest.TestCase):
     """A region drawn closely round strong bands has no membrane of its own."""
 

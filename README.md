@@ -47,7 +47,10 @@ The app has two workspaces and one Export button.
    - wrong number of boxes: change **Lanes** (the lanes in one row of boxes;
      give the total to keep side-by-side groups in one row);
    - wrong place: drag a box round the row of bands yourself (the boxes of a
-     row share one width, wide enough for the widest band from end to end);
+     row share one width, wide enough for the widest band from end to end;
+     for a faint row on the smear under a strong band the ends of the bands
+     are read across the lanes, where the columns fall to the gaps between
+     the lanes);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete;
    - changed your mind: **Undo** (or Ctrl+Z / ⌘Z) puts the boxes back as they
@@ -132,7 +135,7 @@ only: nothing outside the box is counted. So:
   row gets the same rows added above and the same rows below, until a box
   holds 80% of its band: of what stands above the baseline between its two
   ends (the median of the lanes in which a band is seen and that do not stand
-  on the tail of a stronger band). The boxes of a row keep one height. A box
+  on the tail of a stronger band). A box
   is not made to reach past a valley of a lane profile of its row, into
   another box, or out of the region that was dragged for it, and a row whose
   boxes were ended between two bands stays as it is. Boxes drawn or resized by
@@ -140,6 +143,31 @@ only: nothing outside the box is counted. So:
   taller (10 of 60 rows, by one to seven rows); they read 10% higher (median),
   and up to 60% higher on a double band whose box had ended inside the lower
   band. Every other box reads what it read before.
+- A box of **Detect Band** does not begin on the flank of a stronger band.
+  Where the strongest row of a box is its first or last one, the box is
+  measured as a band that leans on a stronger one (cut off at that edge, over
+  a level baseline); placed one row lower, the same band is measured from
+  valley to valley, and on a faint band under a strong one the two readings
+  can differ several times over. So rows are taken off that edge, one at a
+  time, until the strongest row of the box is neither its first nor its last
+  one. The shorter box is kept where a band is left in it that stands out
+  (its top five times the noise of a row of the box above its baseline):
+  the band is then measured from the valley. Where no such box is left (the
+  profile only falls from that edge), the box stays as it is. The value of a
+  box that was shortened in this way is the valley-to-valley reading, lower
+  than the reading it replaces (Known limits); no other box changes, and no
+  box of the 24 sample blots is touched by this rule.
+- A box of **Detect Band** ends where counting ends. Rows of a box that lie
+  beyond an end of its baseline are not counted, so a box that reached past
+  that end framed more than was measured. Such a box is cut back to the end
+  of its baseline, box by box: the boxes of a row may then differ by a row or
+  two, as their bands do, and the two teal lines of a clicked box lie on its
+  top and bottom edge. No value changes by this (a cut that would change the
+  net volume of any box is not made); the raw volume, the area and the
+  robustness range are those of the shorter box. On the 24 sample blots 7 of
+  234 boxes are cut back, by one or two rows, and every net volume is what
+  it was. Boxes drawn or resized by hand, and boxes ended between two bands,
+  are not cut.
 - A box that was ended between two bands keeps the baseline of the box as it
   was: the two ends are found on the uncut box, under the whole group of
   bands, and the rows of the cut box are summed over that line. The same holds
@@ -172,7 +200,10 @@ The workbook names for every box how each end of the baseline was found
 (**Background from**). With **Baseline marks** ticked above the image, a box
 that is clicked shows the two ends of its baseline as teal dashed lines, and
 its lane curve with the baseline, the edges of the box and the part that is
-counted in a corner of the image (hovering a box says so).
+counted in a corner of the image (hovering a box says so). The curve is drawn
+to the scale of the band of the box: what lies beside it (the flank of a
+strong band next to a faint one) is shown for a few rows and runs off the
+card where it is much higher.
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -283,7 +314,8 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   outside: boxes 8, 10, 14 and 20 pixels high held 75, 81, 88 and 94% of these
   bands and read 28, 24, 18 and 12% low. So the value depends on the height of
   the box (15% between 8 and 20 pixels, median): keep all boxes of a row at
-  one height, as Detect Band places them, and compare lanes within a row. With
+  one height, as Detect Band places them (the rows it then takes off a box
+  are rows that were not counted), and compare lanes within a row. With
   one height the ratios hold (an 8-fold step is read within 1%); where the
   strong bands of a row are taller than the weak ones, a low box cuts more of
   them and an 8-fold step read 9% too small at 8 pixels, 4% at 20.
@@ -332,6 +364,27 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.
+- A faint row under a strong band, boxed by dragging a region round it, is
+  read low and not exactly. On the 60 test images (region dragged at four
+  heights one pixel apart, 1056 boxes) the 68 boxes that began on the flank
+  of the strong band and held a band beyond the valley read, cut off at the
+  box edge, between 19% low and 539% high with 10 pixels between the rows,
+  between 10% low and 109% high with 12, between 5% low and 39% high with 15,
+  as the region happened to lie. Taken off the flank they read 42 to 88%, 19
+  to 40% and 10 to 30% low: low, as every weak band close to a strong one,
+  but within a narrower range. With 12 pixels between the rows the same band
+  then read the same at all four heights (1%
+  between the highest and the lowest reading, median of 12 bands; 70%
+  before). With 10 pixels it did not: most boxes there keep the flank
+  reading, because no band that stands out is left beyond the valley, and
+  neither reading is right. On such rows report ratios within one detection
+  only, and say that the amounts are too low.
+- Values of a faint row under a strong band from builds before these rules
+  are not comparable with later ones: the boxes are wider (they hold the band
+  from side to side) and may be measured from the valley and not from the
+  box edge. On one scan of this kind (two groups of three lanes, eleven
+  regions dragged round them) the same lane read up to 2.7 times differently
+  from region to region before, and within 7% after.
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.

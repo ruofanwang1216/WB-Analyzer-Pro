@@ -260,6 +260,25 @@ def test_the_lane_curve_shows_what_was_measured():
     assert measure.lane_curve(image, {"rect": (5000.0, 5000.0, 20.0, 10.0)}) is None
 
 
+def test_the_lane_curve_shows_no_more_beside_the_band_than_its_margin():
+    # A box on the upper flank of its band: the baseline begins far above the
+    # box and ends at its last row.
+    image, boxes, _truth = known_blot(band_sigma=4.0, noise=20.0)
+    x, y, width, _height = boxes[-1]
+    spec = {"rect": (x, y - 2.0, width, 8.0), "reach": 16}
+    curve = measure.lane_curve(image, spec)
+    (box_first, box_last), (end_above, end_below) = curve["box"], curve["ends"]
+    assert box_first - end_above > 10 and end_below == box_last
+    # Four rows (half the box) beyond the box and the baseline on either
+    # side, and not as many rows below the box as the baseline reaches above.
+    first, last = curve["first_row"], curve["first_row"] + len(curve["values"]) - 1
+    assert (first, last) == (end_above - 4, box_last + 4)
+    wider = measure.lane_curve(image, spec, margin=6)
+    assert (wider["first_row"], wider["first_row"] + len(wider["values"]) - 1) == (first - 2, last + 2)
+    # The values are those of the same rows.
+    assert wider["values"][2:-2] == curve["values"]
+
+
 def test_a_band_that_fits_its_box_is_not_flagged():
     for kwargs in ({}, {"slope": 20.0}, {"noise": 300.0}):
         image, boxes, _truth = known_blot(**kwargs)

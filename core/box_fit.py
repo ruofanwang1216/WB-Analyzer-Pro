@@ -22,6 +22,18 @@ A box is never made to run into what is not its band:
 Lanes without a band that is seen, and lanes whose band stands on the tail of
 a stronger band, do not count for the height (their profile says nothing
 about how tall the band is), but their boxes are resized with the row.
+
+Then a box is taken off the flank of a stronger band (``off_the_flank``).  A
+box whose first or last row is its strongest is measured as a band that leans
+on a stronger one, with a level baseline from its other end; one row up or
+down the same band is measured from valley to valley, and the two readings
+can differ several times over.  Where a valley lies inside such a box, with a
+band that stands out beyond it, the box begins at that valley.
+
+Last, a box ends where counting ends (``end_where_counting_ends``).  Rows of a
+box beyond an end of its baseline are not counted, so a box that reaches past
+that end shows more than was measured.  Such a box is cut back to the end of
+its baseline, box by box, and only where every value stays what it was.
 """
 from __future__ import annotations
 
@@ -29,13 +41,23 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from core.measure import ANCHOR_VALLEY, lane_curve, profile_background, set_baseline_reach
+from core.measure import (
+    ANCHOR_SHOULDER, ANCHOR_VALLEY, lane_curve, profile_background, set_baseline_reach,
+)
 
 #: The share of its band that a box of Detect Band holds, where nothing is in the way.
 TARGET_SHARE = 0.80
 #: How often the boxes are measured again after they were made taller (the
 #: baseline of a taller box can end a little further out).
 ROUNDS = 3
+
+#: A box is never cut back to fewer rows than this.
+FEWEST_ROWS = 3
+#: A band beyond a valley inside a box stands out when its top is this many
+#: times the noise of a row of the box above its baseline.
+STANDS_OUT = 5.0
+#: Values are the same when they differ by less than this share (rounding).
+SAME_VALUE = 1e-9
 
 Rect = tuple[float, float, float, float]
 
@@ -198,5 +220,182 @@ def fit_boxes_to_bands(
                 grown[index] = (x, y - add_above, width, height + add_above + add_below)
         boxes = grown
         if not changed:
+            break
+    return boxes
+
+
+def _measured(
+    raw_image: np.ndarray, boxes: Sequence[Rect], rows_of: Sequence[Any], *,
+    noise: float, light_on_dark: bool, to_canvas: Any,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Every box measured as the window measures it; the specs that were measured."""
+    rois = [
+        {
+            "profile": {"rect": box, "to_canvas": to_canvas},
+            "band": row, "light_on_dark": bool(light_on_dark),
+        }
+        for box, row in zip(boxes, rows_of)
+    ]
+    set_baseline_reach(raw_image, rois, noise=noise)
+    found = [
+        profile_background(raw_image, roi["profile"], light_on_dark=light_on_dark)
+        for roi in rois
+    ]
+    return found, [roi["profile"] for roi in rois]
+
+
+def off_the_flank(
+    raw_image: np.ndarray,
+    rects: Sequence[Rect],
+    rows_of: Sequence[Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+    to_canvas: Any = None,
+    fixed_rows: Sequence[Any] = (),
+) -> list[Rect]:
+    """The boxes of Detect Band, none beginning on the flank of a stronger band.
+
+    Where the strongest row of a box is its first or last one, the box is
+    measured as a band that leans on a stronger band beside it: cut off at
+    that edge, over a level baseline at the height of its other end
+    (``measure.ANCHOR_SHOULDER``).  A box placed one row lower is measured
+    from valley to valley instead, and on a faint band under a strong one the
+    two readings differ several times over.  Which of the two it is should
+    not hang on one row of margin that Detect Band gave the box.
+
+    So rows are taken off that edge, one at a time, until the strongest row
+    of the box is neither its first nor its last (a band between two
+    stronger ones loses rows at both edges).  The shorter box is taken where
+    a band is left in it that stands out (its top ``STANDS_OUT`` times the
+    noise of a row of the box above its baseline): the band is then measured
+    from the valley.  Where no such box is left (the profile only falls from
+    that edge: a band that truly leans on the stronger one, or a box that
+    ends inside its band) the box stays as it is, and so do the band rows in
+    ``fixed_rows``.  Arguments as for ``fit_boxes_to_bands``.
+
+    Returns the boxes in the same order; their sides are unchanged.  The
+    value of a box that was changed is that of the valley-to-valley reading.
+    """
+    boxes: list[Rect] = [tuple(float(value) for value in rect) for rect in rects]
+    if not boxes:
+        return boxes
+    fixed = set(fixed_rows)
+    measure = dict(noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas)
+    found, specs = _measured(raw_image, boxes, rows_of, **measure)
+    for index in range(len(boxes)):
+        kinds = found[index]["kinds"]
+        if rows_of[index] in fixed or kinds is None or ANCHOR_SHOULDER not in kinds:
+            continue
+        trial, found_trial = list(boxes), found
+        while True:
+            one = found_trial[index]
+            if one["kinds"] is None or one["net"] is None:
+                break
+            if ANCHOR_SHOULDER not in one["kinds"]:
+                # Off both flanks: taken, where a band is left that stands out.
+                if one["net"] > 0 and _stands_out(raw_image, specs[index], noise, light_on_dark):
+                    boxes, found = trial, found_trial
+                break
+            x, y, width, height = trial[index]
+            if int(np.ceil(y + height)) - int(np.floor(y)) - 1 < FEWEST_ROWS:
+                break       # no valley inside: the box stays on the flank
+            trial = list(trial)
+            trial[index] = (
+                (x, y + 1.0, width, height - 1.0) if one["kinds"][0] == ANCHOR_SHOULDER
+                else (x, y, width, height - 1.0)
+            )
+            found_trial, specs = _measured(raw_image, trial, rows_of, **measure)
+        if boxes is not trial:
+            # Not taken: the specs are those of the boxes as they stand.
+            found, specs = _measured(raw_image, boxes, rows_of, **measure)
+    return boxes
+
+
+def _stands_out(raw_image: np.ndarray, spec: dict[str, Any], noise: float, light_on_dark: bool) -> bool:
+    """Whether the band of a box rises clearly above its baseline (``STANDS_OUT``)."""
+    curve = lane_curve(raw_image, spec, light_on_dark=light_on_dark, margin=0)
+    if curve is None:
+        return False
+    _rows, above = _above_the_baseline(curve)
+    width = max(1.0, float(spec["rect"][2]))
+    return float(above.max(initial=0.0)) >= STANDS_OUT * float(noise) / np.sqrt(width)
+
+
+def end_where_counting_ends(
+    raw_image: np.ndarray,
+    rects: Sequence[Rect],
+    rows_of: Sequence[Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+    to_canvas: Any = None,
+    fixed_rows: Sequence[Any] = (),
+) -> list[Rect]:
+    """The boxes of Detect Band, none reaching past the rows that are counted.
+
+    The net volume of a box is summed over the rows of the box between the two
+    ends of its baseline.  Where an end lies inside the box, the rows of the
+    box beyond it are not counted, and the box is cut back to that end: what
+    the box frames is then what was measured.  Box by box, so the boxes of a
+    row may end on different rows, as their bands do.
+
+    No value changes by this: every box is measured again with the boxes cut
+    back, and a cut that would change the net volume of any box is undone.
+    A box with nothing above its baseline is left as it is, and so are the
+    band rows in ``fixed_rows``.  Arguments as for ``fit_boxes_to_bands``.
+
+    Returns the boxes in the same order; their sides are unchanged.
+    """
+    boxes: list[Rect] = [tuple(float(value) for value in rect) for rect in rects]
+    if not boxes:
+        return boxes
+    fixed = set(fixed_rows)
+
+    def measured(candidates: Sequence[Rect]) -> list[dict[str, Any]]:
+        return _measured(
+            raw_image, candidates, rows_of,
+            noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas,
+        )[0]
+
+    def same(one: dict[str, Any], other: dict[str, Any]) -> bool:
+        a, b = one["net"], other["net"]
+        if a is None or b is None:
+            return a is None and b is None
+        return abs(float(a) - float(b)) <= SAME_VALUE * max(abs(float(a)), abs(float(b)), 1.0)
+
+    before = measured(boxes)
+    cut = list(boxes)
+    for index, (box, found) in enumerate(zip(boxes, before)):
+        if rows_of[index] in fixed:
+            continue
+        if found["net"] is None or found["net"] <= 0 or found["rows"] is None:
+            continue
+        x, y, width, height = box
+        first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
+        end_above, end_below = (int(row) for row in found["rows"])
+        off_top = max(0, end_above - first)
+        off_bottom = max(0, last - end_below)
+        if not off_top and not off_bottom:
+            continue
+        if (last - first + 1) - off_top - off_bottom < FEWEST_ROWS:
+            continue
+        cut[index] = (x, y + off_top, width, height - off_top - off_bottom)
+    if cut == boxes:
+        return boxes
+    # Only cuts that leave every value what it was.  (How far a baseline may
+    # reach goes by the height of its box and by the boxes near it, so a cut
+    # can move the baseline of its own box or of a neighbour.)
+    for _attempt in range(len(boxes)):
+        after = measured(cut)
+        moved = [index for index in range(len(boxes)) if not same(before[index], after[index])]
+        if not moved:
+            return cut
+        undo = [index for index in moved if cut[index] != boxes[index]]
+        if not undo:
+            break
+        for index in undo:
+            cut[index] = boxes[index]
+        if cut == boxes:
             break
     return boxes

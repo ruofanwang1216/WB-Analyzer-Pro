@@ -891,10 +891,10 @@ def lane_curve(
 
     What ``profile_background`` measured, as the curve a user of ImageJ's gel
     plot knows: the mean of every row across the width of the box, from
-    ``margin`` rows above the upper end of the baseline to ``margin`` rows
-    below its lower end (half the box height when not given, three rows at
-    least), and the straight baseline between its two ends.  Nothing is
-    measured here.
+    ``margin`` rows above the box and the upper end of the baseline to
+    ``margin`` rows below the box and its lower end (half the box height when
+    not given, three rows at least), and the straight baseline between its two
+    ends.  Nothing is measured here.
 
     Returns None for a box that could not be measured, or else::
 
@@ -921,6 +921,13 @@ def lane_curve(
         sign * float(total) / float(count) if count > 0 else None
         for total, count in zip(sums, counts)
     ]
+    # No further on either side than the margin: one end of a baseline can lie
+    # far from the box, and as many rows on the other side would show what
+    # lies beside the band (a strong band there dwarfs the curve of this one).
+    shown_first = max(int(first), min(box_first, end_above) - int(margin))
+    shown_last = min(int(first) + len(values) - 1, max(box_last, end_below) + int(margin))
+    values = values[shown_first - int(first):shown_last - int(first) + 1]
+    first = shown_first
     return {
         "first_row": int(first),
         "values": values,
