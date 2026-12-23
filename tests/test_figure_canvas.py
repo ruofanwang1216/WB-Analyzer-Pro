@@ -1617,15 +1617,11 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertTrue(window._auto_disclosure.is_expanded())
         self.assertEqual(window._auto_disclosure._header.height(), 30)
         self.assertTrue(window._same_size_check.isHidden())
-        self.assertTrue(window._selected_slot_lbl.isHidden())
-        self.assertTrue(window._auto_fit_alignment.isHidden())
-        self.assertEqual(window._auto_fit_alignment.currentData(), "auto")
         # The how-to sits behind a "?" next to the Fill heading, not as text.
-        fill_labels = [label.text() for label in window._fill_group.findChildren(QLabel)]
+        fill_labels = [label.text() for label in window.findChildren(QLabel)]
         self.assertNotIn("select then hit Enter/Return", fill_labels)
         self.assertNotIn("Detection", fill_labels)
-        self.assertTrue(window._step_desc_lbl.isHidden())
-        self.assertFalse(window._step_pages[1].isAncestorOf(window._step_desc_lbl))
+        self.assertFalse(any(text.startswith("How to fill") for text in fill_labels))
         self.assertTrue(window._step_pages[1].isAncestorOf(window._fill_help_btn))
         self.assertEqual(window._fill_help_btn.text(), "?")
         self.assertIn("Press Enter/Return", window._fill_help_btn.toolTip())
@@ -4718,10 +4714,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertIsInstance(added_blot, BlotPlaceholderItem)
         self.assertEqual(added_blot.lane_count, 6)
         self.assertEqual(added_blot.image_path, None)
-        self.assertEqual(
-            window._selected_slot_lbl.text(),
-            "Selected target: added blot frame",
-        )
+        self.assertIsNone(window._active_slot_ref)
         self.assertEqual(len(window._project.panels[0].blot_slots), 2)
         self.assertEqual(window._layout_result.canvas_height_pt, original_canvas_height)
 

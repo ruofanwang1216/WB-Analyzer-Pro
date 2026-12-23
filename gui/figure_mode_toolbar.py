@@ -27,7 +27,6 @@ from gui.figure_mode_widgets import _FlowLayout
 from gui.figure_mode_styles import (
     _SAVE_BTN_STYLE,
 )
-from utils.i18n import tr
 
 
 # The strip above the preview is sized like a word-processor ribbon: small
@@ -521,9 +520,8 @@ class CanvasToolbarMixin:
         has_floating_blot = bool(self._canvas.selected_overlay_blot_items())
         if has_floating_blot:
             self._active_slot_ref = None
-            self._selected_slot_lbl.setText(tr("Selected target: added blot frame", self._language))
         elif not has_blot and self._active_slot_ref is None:
-            self._refresh_selected_slot_label()
+            self._update_roi_step_visibility()
         can_align_or_size = has_text or has_blot or has_floating_blot
         for w in (self._toolbar_font_family_combo, self._toolbar_font_menu_btn,
                   self._toolbar_font_size_combo,
