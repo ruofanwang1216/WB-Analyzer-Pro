@@ -366,6 +366,7 @@ class QuantifyMixin:
         from core import band_clarity
         from core.box_fit import (
             end_where_counting_ends, fit_boxes_to_bands, meet_in_the_valley, off_the_flank,
+            one_band_in_the_box,
         )
 
         canvas = self._image_panels[slot_index].canvas
@@ -407,6 +408,8 @@ class QuantifyMixin:
                 to_canvas=self._quant_to_canvas(slot_index), fixed_rows=fixed,
             )
             fitted = off_the_flank(raw, fitted, rows_of, **placed)
+            # A box that reaches onto the next band ends at the foot of its own.
+            fitted = one_band_in_the_box(raw, fitted, rows_of, seen=has_band, **placed)
             fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
         except Exception:  # placing boxes must never take the window down
             log.exception("Making the boxes hold their bands failed")
@@ -1509,7 +1512,10 @@ class QuantifyMixin:
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
             ("Background from", "how each end of the baseline was found. valley: the lowest "
-                                "point between the band and what lies beside it; foot: no valley, "
+                                "point between the band and what lies beside it; step: beside a "
+                                "stronger band, the row where the fall of the profile stops and "
+                                "then goes on, at the same distance from the band in the lanes of "
+                                "its row (a second band follows with no dip); foot: no valley, "
                                 "the point where a line from the other end touches the profile; "
                                 "box edge: the band leans on a stronger band and is cut off at "
                                 "the edge of its box, or the top or bottom of the box was set by "

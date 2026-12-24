@@ -471,8 +471,39 @@ PROFILE_REACH_MIN_PX = 3
 
 # How each end of the baseline was found (the "Background from" column).
 ANCHOR_VALLEY = "valley"       # the lowest point between the band and what lies beside it
-ANCHOR_TANGENT = "foot"        # no valley: where a line from the other end touches the profile
+ANCHOR_STEP = "step"           # no dip, but the fall almost stops there: another band follows
+ANCHOR_TANGENT = "foot"        # neither: where a line from the other end touches the profile
 ANCHOR_SHOULDER = "box edge"    # the band leans on a stronger one: cut off at the box edge
+# The ends that lie on the lane curve itself, at the foot of the band.
+ON_THE_CURVE = (ANCHOR_VALLEY, ANCHOR_STEP)
+# A step (looked for beside a stronger band only, see ``profile_background``):
+# on the way down from the top of a band the fall slows to under this share of
+# the falls before it and after it ...
+STEP_SHARE = 0.5
+# ... and both of those are larger than it by this many times the grain of the
+# profile (the noise that smoothing over three rows leaves).  A dip inside a
+# box is clear of the grain when the top after it rises as far above it.
+STEP_GRAIN = 3.0
+# ... and the fall does stop there: on the lane curve itself (the row means,
+# not smoothed) one row is no lower than the row before it, or lower by no
+# more than this share of the noise of a row mean.  That is a dip or a flat
+# stretch too small to be left after smoothing.  A fall that only slows is
+# the shoulder of the band itself and is not a step.
+STEP_STOPS = 0.5
+# ... and another band does follow: this share of the whole fall from the top
+# of the band, or more, is still to come after the step.  (Where a fall slows
+# near its end, that is the skirt of the band itself.)
+STEP_FALLS_ON = 0.25
+# A dip inside a box ends the band there when the top after it is a smaller
+# one: it rises above the dip by less than this share of what the top of the
+# band stands above the dip.  Two tops of about one height are one band with
+# a notch, or twins: the box holds both, as it did.
+SMALLER_TOP_SHARE = 0.5
+# Rows read beyond those a baseline may end in, only to tell a step that lies
+# at their end (what follows a step must be seen to know it).
+LOOK_PAST_ROWS = 4
+# The noise of a row mean that is left after smoothing over three rows (1-2-1).
+SMOOTHED_NOISE = float(np.sqrt(6.0) / 4.0)
 # Two tops in one box are named to the user when the lower one stands at least
 # this share of the higher one above the baseline (less is a shoulder or grain).
 JOINED_BANDS_SHARE = 0.2
@@ -646,6 +677,61 @@ def _line_under(smooth: np.ndarray, above: int, below: int, peak: int) -> tuple[
     return above, below
 
 
+def profile_grain(
+    profile: np.ndarray, smooth: np.ndarray, *, noise: float | None = None, width: float = 1.0,
+) -> float:
+    """The noise left in a lane profile smoothed over three rows.
+
+    From the pixel ``noise`` of the image where it is known (``spec["noise"]``,
+    written by ``set_baseline_reach``): a row mean over ``width`` pixels,
+    smoothed.  Else from what the smoothing took away (its spread, by the
+    median): for plain noise that is as large as what stays in the smoothed
+    profile, and under a band it reads too high, so that less counts as a step.
+    """
+    if noise is not None:
+        return float(SMOOTHED_NOISE * max(0.0, float(noise)) / np.sqrt(max(1.0, float(width))))
+    rest = np.asarray(profile, dtype=np.float64) - np.asarray(smooth, dtype=np.float64)
+    if rest.size < 5:
+        return 0.0
+    return float(1.4826 * np.median(np.abs(rest - np.median(rest))))
+
+
+def _steps_on_the_way_down(
+    smooth: np.ndarray, top: int, stop: int, step: int,
+) -> list[tuple[int, float, int]]:
+    """Where the fall from ``top`` to ``stop`` almost stops and then goes on.
+
+    The smoothed profile falls from ``top`` towards ``stop`` (rows ``step``
+    apart).  A step is a stretch where the fall from row to row is under
+    ``STEP_SHARE`` of the largest fall of the three rows before it and of the
+    three after it: the band ends there, and what goes on falling beyond is
+    another band without a dip between the two.
+
+    Returns ``(row, clear, until)`` for every such place, nearest the top
+    first: the first row of the slow stretch, where the steep fall of the band
+    ends; by how much the smaller of the falls before and after is larger than
+    the slowest fall (to be held against the grain of the profile); and the
+    row after the slowest fall, where the slow stretch ends.
+    """
+    rows = np.arange(top, stop + step, step)
+    found: list[tuple[int, float]] = []
+    if rows.size < 4:
+        return found
+    falls = smooth[rows[:-1]] - smooth[rows[1:]]
+    for k in range(1, falls.size - 1):
+        if falls[k] > falls[k - 1] or falls[k] > falls[k + 1]:
+            continue
+        before = float(falls[max(0, k - 3):k].max())
+        after = float(falls[k + 1:k + 4].max())
+        if falls[k] >= STEP_SHARE * before or falls[k] >= STEP_SHARE * after:
+            continue
+        first = k
+        while first > 1 and falls[first - 1] < STEP_SHARE * float(falls[:first - 1].max()):
+            first -= 1
+        found.append((int(rows[first]), min(before, after) - float(falls[k]), int(rows[k + 1])))
+    return found
+
+
 def profile_background(
     raw_image: np.ndarray,
     spec: dict[str, Any],
@@ -661,6 +747,15 @@ def profile_background(
     single noisy rows do not stop it):
 
     - to the first valley, the lowest point before the profile rises again;
+    - or, sooner, for a band beside a stronger band
+      (``spec["beside_stronger"]``), to a step: a low too shallow to be left
+      after the smoothing.  The fall of the profile almost stops and then
+      goes on for a good part of the whole fall (``STEP_SHARE``,
+      ``STEP_FALLS_ON``), on the lane curve itself it does stop
+      (``STEP_STOPS``), and the lanes of the band row show the same at the
+      same distance from their tops (``spec["step_near"]``).  The baseline
+      ends on the row where the lane curve stops falling, at the level of
+      the smoothed profile there, as at a valley;
     - where it keeps falling to the end of the rows looked at (the band sits
       on a slope, such as the tail of a stronger band), the baseline ends
       where a straight line from the other end touches the profile from
@@ -671,9 +766,22 @@ def profile_background(
       end.
 
     A dip inside the box does not end the band when another top follows it
-    inside the box: both are measured together, and ``joined`` says so when
-    the lower top stands ``JOINED_BANDS_SHARE`` of the higher one above the
-    baseline.  With ``spec["limited"]`` (the user set the top or bottom of the
+    inside the box, and neither does a step inside the box: the box holds
+    both, they are measured together, and ``joined`` says so when the lower
+    top stands ``JOINED_BANDS_SHARE`` of the higher one above the baseline.
+
+    ``inner`` names, for a band beside a stronger band only, the nearest
+    place inside the box on each side of the top where the band ends (rows
+    on the image as shown, None where there is none): a step, or a dip with
+    a smaller top after it (``SMALLER_TOP_SHARE``; the dip clear of the
+    grain, ``STEP_GRAIN``).  A box of Detect Band is ended there
+    (``box_fit.one_band_in_the_box``), so that it holds one band and its
+    baseline ends at the foot of that band: a small band on the tail of a
+    large one is measured between the two lows nearest to it.  A band that
+    is not beside a stronger one keeps the line under all that its box
+    holds.
+
+    With ``spec["limited"]`` (the user set the top or bottom of the
     box) the ends are looked for inside the box only: a valley, or else the
     profile at that edge of the box, with a straight line between the two.
 
@@ -689,11 +797,14 @@ def profile_background(
     the user framed, as with a box drawn by hand in ImageJ.  A band that
     reaches past its box is therefore read low by the part outside.
 
-    Returns ``{"net", "level", "source", "rows", "area", "joined", "kinds"}``:
-    the net volume (positive for a band, whatever the polarity), the mean
-    baseline per pixel in image values, how each end was found, the first
-    and last row of the baseline on the image as shown, and the pixels
-    summed.  ``net`` is None when the box lies outside the image.
+    Returns ``{"net", "level", "source", "rows", "area", "joined", "kinds",
+    "inner", "steps"}``: the net volume (positive for a band, whatever the
+    polarity), the mean baseline per pixel in image values, how each end was
+    found, the first and last row of the baseline on the image as shown, and
+    the pixels summed; ``steps`` is how many rows from the top of the band a
+    step stands clear of the grain by itself, above and below (for
+    ``_set_steps_of_the_rows``).  ``net`` is None when the box lies outside
+    the image.
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
@@ -710,10 +821,19 @@ def profile_background(
             int(np.floor(rect[1])) - given_above,
             given_below + 1 - int(np.ceil(rect[1] + rect[3])),
         )
-    sums, counts, first = lane_profile(raw_image, rect, spec.get("to_canvas"), reach=reach)
+    # Read a few rows further than the baseline may end, to tell a step at
+    # the end of the rows; everything else goes by the rows of the reach.
+    reach = profile_reach(rect[3]) if reach is None else int(reach)
+    sums_long, counts_long, first_long = lane_profile(
+        raw_image, rect, spec.get("to_canvas"), reach=reach + LOOK_PAST_ROWS,
+    )
+    sums = sums_long[LOOK_PAST_ROWS:len(sums_long) - LOOK_PAST_ROWS]
+    counts = counts_long[LOOK_PAST_ROWS:len(counts_long) - LOOK_PAST_ROWS]
+    first = first_long + LOOK_PAST_ROWS
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
-        "kinds": None, "levels": None, "line": None,
+        "kinds": None, "levels": None, "line": None, "inner": (None, None),
+        "steps": (None, None),
     }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
@@ -749,6 +869,77 @@ def profile_background(
     kinds: dict[int, str] = {}
     ends: dict[int, int] = {}
     passed_tops: list[int] = []
+    grain = profile_grain(
+        profile, smooth, noise=spec.get("noise"), width=float(np.median(weights)),
+    )
+    # The same rows and up to ``LOOK_PAST_ROWS`` more on either side, where the
+    # rows of the reach are not cut short by the edge of the image.
+    more_above = more_below = 0
+    if low == 0:
+        while (
+            more_above < LOOK_PAST_ROWS
+            and counts_long[LOOK_PAST_ROWS + low - more_above - 1] > 0
+        ):
+            more_above += 1
+    if high == len(counts) - 1:
+        while (
+            more_below < LOOK_PAST_ROWS
+            and counts_long[LOOK_PAST_ROWS + high + more_below + 1] > 0
+        ):
+            more_below += 1
+    long_first = LOOK_PAST_ROWS + low - more_above
+    long_last = LOOK_PAST_ROWS + high + more_below
+    profile_long = sign * sums_long[long_first:long_last + 1] / counts_long[long_first:long_last + 1]
+    smooth_long = _smoothed(profile_long)
+    row_noise = grain / SMOOTHED_NOISE
+
+    # ``spec["step_near"]``: how many rows from their tops the bands of this
+    # band row end in a step, above and below (None where they do not; see
+    # ``_set_steps_of_the_rows``).  Only a step of this box within a row of
+    # that ends its band: one lane alone does not tell a second band from
+    # the skirt of the first, the lanes of a row together do.
+    near = spec.get("step_near") or (None, None)
+    # ``spec["beside_stronger"]``: the bands of this band row stand beside a
+    # stronger band (``set_baseline_reach``).  Only such a band is ended at a
+    # step, or at a dip inside its box: a small band on the tail of a large
+    # one is measured between the two lows nearest to it.  A band that is
+    # the larger of two keeps the line under both, and its box parts them.
+    beside_stronger = bool(spec.get("beside_stronger"))
+    steps_seen: dict[int, tuple[int, bool] | None] = {-1: None, 1: None}
+
+    def step_from(top: int, step: int) -> int | None:
+        """The first step on the way down from ``top``, as a row of the reach, or None."""
+        last = top + more_above
+        end = len(smooth_long) - 1 if step > 0 else 0
+        while last != end and smooth_long[last + step] < smooth_long[last]:
+            last += step
+        expected = near[0 if step < 0 else 1]
+        whole = float(smooth_long[top + more_above] - smooth_long[last])
+        for row, clear, until in _steps_on_the_way_down(
+            smooth_long, top + more_above, last, step
+        ):
+            # The row of the slow stretch where the lane curve itself stops
+            # falling: the bottom of a dip, or the start of a flat stretch.
+            if until != last:
+                until += step
+            while row != until and (
+                profile_long[row] - profile_long[row + step] > STEP_STOPS * row_noise
+            ):
+                row += step
+            if row == until:
+                continue
+            still = float(smooth_long[row] - smooth_long[last])
+            row -= more_above
+            if not 0 <= row < count or top != peak or still < STEP_FALLS_ON * whole:
+                continue
+            if steps_seen[step] is None and clear >= STEP_GRAIN * grain:
+                steps_seen[step] = (abs(row - peak), True)
+            if expected is not None and abs(abs(row - peak) - expected) <= 1:
+                return row
+        return None
+
+    # The nearest dip or step inside the box that parts two bands, each side.
+    inner: dict[int, int | None] = {-1: None, 1: None}
     # ``spec["ends"]``: the baseline of another box is laid under these
     # columns (rows on the image as shown, and how each end was found); the
     # ends are not looked for again.  Used for the sideways range.
@@ -773,9 +964,22 @@ def profile_background(
         if limited:
             limit = edge
         index = peak
+        stepped = None
         while True:
+            start = index
             while index != limit and smooth[index + step] < smooth[index]:
                 index += step
+            # On the way down the fall may stop and go on: a band follows
+            # with no dip left on the smoothed profile.  Beside a stronger
+            # band, at the edge of the box or beyond it the band ends there;
+            # inside the box, the box holds both.
+            found = step_from(start, step) if beside_stronger and not limited else None
+            if found is not None and (index - found) * step >= 0:
+                if (edge - found) * step <= 0:
+                    stepped = found
+                    break
+                if inner[step] is None:
+                    inner[step] = found
             if index == limit or (edge - index) * step <= 0:
                 break
             # A dip inside the box does not end the band when another top
@@ -787,8 +991,18 @@ def profile_background(
             if top == edge and (top == limit or smooth[top + step] >= smooth[top]):
                 # Still rising where the box ends: the skirt of a band beside it.
                 break
+            rise = float(smooth[top] - smooth[index])
+            if (
+                inner[step] is None and beside_stronger
+                and rise > 0 and rise >= STEP_GRAIN * grain
+                and rise < SMALLER_TOP_SHARE * float(smooth[peak] - smooth[index])
+            ):
+                inner[step] = index
             passed_tops.append(top)
             index = top
+        if stepped is not None:
+            kinds[step], ends[step] = ANCHOR_STEP, stepped
+            continue
         if limited and index == limit:
             kinds[step] = ANCHOR_SHOULDER
         else:
@@ -876,6 +1090,12 @@ def profile_background(
         # The baseline as it was drawn, at its first and last row (the band
         # pointing up): for showing it, see ``lane_curve``.
         line=(float(baseline[0]), float(baseline[-1])) if len(span) else None,
+        inner=tuple(
+            None if inner[side] is None else first + low + int(inner[side]) for side in (-1, 1)
+        ),
+        # Rows from the top of the band to a step that stands clear of the
+        # grain by itself, above and below (None where there is none).
+        steps=tuple(None if steps_seen[side] is None else steps_seen[side][0] for side in (-1, 1)),
     )
     return result
 
@@ -901,9 +1121,14 @@ def lane_curve(
         {"first_row": row of values[0] on the image as shown,
          "values":    the lane profile, the band pointing up (None for rows
                       outside the image),
+         "smooth":    the same, smoothed over three rows: the curve on which
+                      the top and the ends of the baseline were found, and
+                      on which the ends of the baseline lie,
          "box":       (first, last) row of the box,
          "ends":      (first, last) row of the baseline,
-         "line":      the baseline at those two rows}
+         "line":      the baseline at those two rows,
+         "kinds":     how each end was found (a valley or a step lies on the
+                      smoothed curve itself, at the middle of its row)}
     """
     found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
     if found["net"] is None or found["rows"] is None or found["line"] is None:
@@ -921,19 +1146,29 @@ def lane_curve(
         sign * float(total) / float(count) if count > 0 else None
         for total, count in zip(sums, counts)
     ]
+    # Smoothed as ``profile_background`` smooths it, over the rows of the image.
+    inside = np.flatnonzero(np.asarray(counts) > 0)
+    smooth: list[float | None] = [None] * len(values)
+    if inside.size:
+        low, high = int(inside[0]), int(inside[-1])
+        for offset, value in enumerate(_smoothed(np.array(values[low:high + 1], dtype=np.float64))):
+            smooth[low + offset] = float(value)
     # No further on either side than the margin: one end of a baseline can lie
     # far from the box, and as many rows on the other side would show what
     # lies beside the band (a strong band there dwarfs the curve of this one).
     shown_first = max(int(first), min(box_first, end_above) - int(margin))
     shown_last = min(int(first) + len(values) - 1, max(box_last, end_below) + int(margin))
     values = values[shown_first - int(first):shown_last - int(first) + 1]
+    smooth = smooth[shown_first - int(first):shown_last - int(first) + 1]
     first = shown_first
     return {
         "first_row": int(first),
         "values": values,
+        "smooth": smooth,
         "box": (box_first, box_last),
         "ends": (end_above, end_below),
         "line": tuple(float(value) for value in found["line"]),
+        "kinds": tuple(found["kinds"]) if found.get("kinds") else None,
     }
 
 
@@ -1007,7 +1242,10 @@ def _over_the_group_baseline(
     light_on_dark: bool,
 ) -> dict[str, Any]:
     """Net volume of a shortened box over the baseline of the box it was cut from."""
-    plain = {key: value for key, value in spec.items() if key != "group"}
+    plain = {
+        key: value for key, value in spec.items()
+        if key not in ("group", "beside_stronger", "step_near")
+    }
     found = profile_background(raw_image, {**plain, "rect": whole}, light_on_dark=light_on_dark)
     if found["rows"] is None or found["net"] is None:
         return profile_background(
@@ -1113,11 +1351,20 @@ def set_baseline_reach(
     (``group_box``): its baseline is found there.
 
     Writes ``spec["reach"]`` into the lane-profile spec of the box and of its
-    moved boxes (the robustness range), and ``near_stronger`` and
-    ``band_width`` into the box itself.
+    moved boxes (the robustness range), ``spec["noise"]`` (the pixel noise of
+    the image, for telling a step of the profile from grain) into all of
+    them, and ``near_stronger`` and ``band_width`` into the box itself.
     """
     specs = [roi.get("profile") or roi.get("compare_profile") for roi in band_rois]
     rects = [tuple(float(v) for v in spec["rect"]) if spec else None for spec in specs]
+    # The pixel noise of the image, by which a step of the lane profile is told from grain.
+    for roi, spec in zip(band_rois, specs):
+        if spec is None:
+            continue
+        spec["noise"] = float(noise)
+        for variant in roi.get("robustness") or ():
+            if isinstance(variant, dict) and "profile" in variant:
+                variant["profile"]["noise"] = float(noise)
     widths: dict[Any, list[float]] = {}
     for roi, spec in zip(band_rois, specs):
         if spec is None:
@@ -1129,6 +1376,28 @@ def set_baseline_reach(
         width = band_width(raw_image, spec, light_on_dark=light)
         if width:
             widths.setdefault(roi.get("band"), []).append(width)
+    # A band row stands beside a stronger band when at least ``ROW_STEP_SHARE``
+    # of its boxes do: its lanes are then all measured alike.
+    beside: dict[Any, list[bool]] = {}
+    for roi, spec in zip(band_rois, specs):
+        if spec is not None:
+            beside.setdefault(roi.get("band"), []).append(bool(roi["near_stronger"]))
+    for roi, spec in zip(band_rois, specs):
+        if spec is None:
+            continue
+        marks = beside[roi.get("band")]
+        every = [spec] + [
+            variant["profile"] for variant in roi.get("robustness") or ()
+            if isinstance(variant, dict) and "profile" in variant
+        ]
+        # Not a box cut from a taller one or shortened by hand: it keeps the
+        # baseline of the box it was cut from, found as for any other box.
+        apart = spec.get("limited") or spec.get("group")
+        for one in every:
+            if sum(marks) >= ROW_STEP_SHARE * len(marks) and not apart:
+                one["beside_stronger"] = True
+            else:
+                one.pop("beside_stronger", None)
     for position, (roi, spec) in enumerate(zip(band_rois, specs)):
         if spec is None:
             continue
@@ -1151,6 +1420,61 @@ def set_baseline_reach(
         for variant in roi.get("robustness") or ():
             if isinstance(variant, dict) and "profile" in variant:
                 widen(variant["profile"])
+    _set_steps_of_the_rows(raw_image, band_rois, specs)
+
+
+# The bands of a band row end in a step where at least this many of its lanes,
+# and at least this share of them, show one that stands clear of the grain.
+ROW_STEP_LANES = 2
+ROW_STEP_SHARE = 0.5
+
+
+def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: list) -> None:
+    """Say for every box where the bands of its band row end in a step.
+
+    Only for band rows beside a stronger band (``spec["beside_stronger"]``).
+    The lanes of a band row hold the same bands at the same height.  Where
+    ``ROW_STEP_LANES`` of them or more, and ``ROW_STEP_SHARE`` of those with
+    a band, each show a step that stands clear of the grain (the same side
+    of the band), every lane of the row may end at its own step within a row
+    of the median distance from its top: in a faint lane the step is there
+    as well, but does not stand clear of the grain by itself.  One lane
+    alone never ends at a step.
+
+    Writes ``spec["step_near"] = (rows above, rows below)`` (None for a side
+    without) into the lane-profile spec of the box and of its moved boxes.
+    """
+    rows: dict[Any, list[int]] = {}
+    for position, (roi, spec) in enumerate(zip(band_rois, specs)):
+        if spec is None:
+            continue
+        spec.pop("step_near", None)
+        for variant in roi.get("robustness") or ():
+            if isinstance(variant, dict) and "profile" in variant:
+                variant["profile"].pop("step_near", None)
+        if spec.get("beside_stronger") and not spec.get("limited"):
+            rows.setdefault(roi.get("band"), []).append(position)
+    for members in rows.values():
+        if len(members) < ROW_STEP_LANES:
+            continue
+        seen: list[tuple] = []
+        for position in members:
+            light = bool(band_rois[position].get("light_on_dark", True))
+            found = profile_background(raw_image, specs[position], light_on_dark=light)
+            if found["net"] is not None and found["net"] > 0:
+                seen.append(found["steps"])
+        near: list[int | None] = []
+        for side in (0, 1):
+            clear = [steps[side] for steps in seen if steps[side] is not None]
+            enough = len(clear) >= ROW_STEP_LANES and len(clear) >= ROW_STEP_SHARE * len(seen)
+            near.append(int(round(float(np.median(clear)))) if enough else None)
+        if near == [None, None]:
+            continue
+        for position in members:
+            specs[position]["step_near"] = tuple(near)
+            for variant in band_rois[position].get("robustness") or ():
+                if isinstance(variant, dict) and "profile" in variant:
+                    variant["profile"]["step_near"] = tuple(near)
 
 
 # Robustness range: the box is measured again a little moved and a little

@@ -35,7 +35,7 @@ from typing import Sequence
 
 import numpy as np
 
-from core.measure import ANCHOR_VALLEY, background_strips, lane_curve, profile_background
+from core.measure import ON_THE_CURVE, background_strips, lane_curve, profile_background
 
 Box = tuple[float, float, float, float]
 
@@ -205,7 +205,8 @@ def peak_of_its_own(
     if noise <= 0:
         return False
     found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
-    if found["net"] is None or tuple(found["kinds"] or ()) != (ANCHOR_VALLEY, ANCHOR_VALLEY):
+    kinds = tuple(found["kinds"] or ())
+    if found["net"] is None or len(kinds) != 2 or any(kind not in ON_THE_CURVE for kind in kinds):
         return False
     curve = lane_curve(raw_image, spec, light_on_dark=light_on_dark, margin=0)
     if curve is None:

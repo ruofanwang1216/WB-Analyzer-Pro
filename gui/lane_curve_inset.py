@@ -13,6 +13,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import QWidget
 
 from config.settings import COLOR_BORDER, COLOR_SURFACE, COLOR_TEXT, COLOR_TEXT_MUTED
+from core.measure import ANCHOR_SHOULDER
 from gui import theming
 
 BOX_COLOR = "#D9773C"            # a selected band box on the image
@@ -91,20 +92,67 @@ class LaneCurveInset(QWidget):
         if self._curve is None:
             return None
         box_first, box_last = self._curve["box"]
-        end_above, end_below = self._curve["ends"]
-        low, high = max(box_first, end_above), min(box_last, end_below)
-        return (low - 0.5, high + 0.5) if high >= low else None
+        mark_above, mark_below = self.end_marks()
+        low, high = max(box_first - 0.5, mark_above), min(box_last + 0.5, mark_below)
+        return (low, high) if high > low else None
+
+    @staticmethod
+    def _drawn(curve: dict) -> list:
+        """The curve that is drawn: the lane profile smoothed over three rows.
+
+        That is the curve on which the app finds the top of a band and the
+        valleys beside it, so the ends of the baseline lie on it.  (A curve
+        without it, from an older caller, is drawn as it is.)
+        """
+        return curve.get("smooth") or curve["values"]
+
+    def _on_the_curve(self) -> tuple[bool, bool]:
+        """Whether each end of the baseline lies on the curve.
+
+        A valley, a step and a foot do: the baseline ends at the point of the
+        curve for that row.  Not an end at the edge of the box (the band
+        leans on a stronger one and is cut off there), and not a curve that
+        does not say how its ends were found.
+        """
+        kinds = (self._curve or {}).get("kinds")
+        if not kinds:
+            return (False, False)
+        return (kinds[0] != ANCHOR_SHOULDER, kinds[1] != ANCHOR_SHOULDER)
 
     def end_marks(self) -> tuple[float, float] | None:
-        """Where the baseline begins and ends along the lane, edge to edge of its two rows.
+        """Where the baseline begins and ends along the lane.
 
-        As the two lines on the image: a box that ends where counting ends
-        has its edges on them.
+        At a valley, a step or a foot the baseline ends on the curve itself,
+        at the point of the curve for that row: nothing of that row stands
+        above it.  An end at the edge of the box is drawn out to the edge of
+        its row, as the line on the image is.
         """
         if self._curve is None:
             return None
         end_above, end_below = self._curve["ends"]
-        return (float(end_above) - 0.5, float(end_below) + 0.5)
+        on_above, on_below = self._on_the_curve()
+        return (
+            float(end_above) - (0.0 if on_above else 0.5),
+            float(end_below) + (0.0 if on_below else 0.5),
+        )
+
+    def box_marks(self) -> tuple[float, float] | None:
+        """Where the two edges of the box are drawn along the lane.
+
+        At the outer edge of its first and last row; and where that row is
+        the one the baseline ends on (on the curve), on that end: the row
+        holds nothing above the baseline, and the box ends where the band
+        does.
+        """
+        if self._curve is None:
+            return None
+        box_first, box_last = self._curve["box"]
+        end_above, end_below = self._curve["ends"]
+        on_above, on_below = self._on_the_curve()
+        return (
+            float(end_above) if on_above and box_first == end_above else box_first - 0.5,
+            float(end_below) if on_below and box_last == end_below else box_last + 0.5,
+        )
 
     #: How far beyond the band's own height the card shows what lies beside it.
     BESIDE_THE_BAND = 0.35
@@ -122,7 +170,7 @@ class LaneCurveInset(QWidget):
         if curve is None:
             return None
         values = np.array(
-            [np.nan if value is None else float(value) for value in curve["values"]], dtype=float
+            [np.nan if value is None else float(value) for value in self._drawn(curve)], dtype=float
         )
         rows = int(curve["first_row"]) + np.arange(len(values))
         finite = np.isfinite(values)
@@ -169,7 +217,7 @@ class LaneCurveInset(QWidget):
         plot = QRectF(14, 30, self.width() - 28, self.height() - 30 - 44)
         curve = self._curve
         values = np.array(
-            [np.nan if value is None else float(value) for value in curve["values"]], dtype=float
+            [np.nan if value is None else float(value) for value in self._drawn(curve)], dtype=float
         )
         rows = float(curve["first_row"]) + np.arange(len(values), dtype=float)
         finite = np.isfinite(values)
@@ -207,8 +255,7 @@ class LaneCurveInset(QWidget):
 
         # The edges of the box, and the two ends of the baseline as on the image.
         painter.setPen(QPen(box, 1.2))
-        box_first, box_last = curve["box"]
-        for edge in (box_first - 0.5, box_last + 0.5):
+        for edge in self.box_marks():
             if first_x <= edge <= last_x:
                 x = at(edge, low).x()
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()))
@@ -235,11 +282,12 @@ class LaneCurveInset(QWidget):
         painter.setPen(QPen(text, 1.6))
         painter.drawPath(path)
 
-        # The baseline under the band, from edge to edge of its two rows.
+        # The baseline under the band, between its two ends.
         step = (line_below - line_above) / (end_below - end_above) if end_below > end_above else 0.0
         mark_above, mark_below = self.end_marks()
         ends = (
-            (mark_above, line_above - 0.5 * step), (mark_below, line_below + 0.5 * step),
+            (mark_above, line_above + (mark_above - end_above) * step),
+            (mark_below, line_below + (mark_below - end_below) * step),
         )
         painter.setPen(QPen(teal, 2.0))
         painter.drawLine(at(*ends[0]), at(*ends[1]))

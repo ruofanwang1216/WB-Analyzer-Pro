@@ -35,6 +35,8 @@ BACKGROUND_METHOD_TEXT = {
         "close); a straight baseline is drawn under "
         "the band from the valley above it to the valley below it (where the profile keeps "
         "falling instead, to the point at which the line touches the profile from below; "
+        "for a band beside a stronger band, to the step where its fall stops and then goes "
+        "on, at the same distance from the band in the lanes of its row; "
         "where the band leans on a stronger band with no dip between them, a level line from "
         "the other end, cut off at the box edge) and the net volume is what stands above it"
     ),

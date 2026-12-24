@@ -253,8 +253,27 @@ class CanvasScientificIntegrityTests(unittest.TestCase):
             # What the measuring step adds to a box (how far its baseline may
             # reach) is no geometry: the boxes themselves are the mapped ones.
             added = ("near_stronger", "band_width")
+            # ... and what it notes in the lane-profile spec of a box and of
+            # its moved boxes (the noise of the image, by which a step of
+            # the profile is told from grain; whether the band row stands
+            # beside a stronger band; where its bands end in a step).
+            noted = ("noise", "beside_stronger", "step_near")
+
+            def as_mapped(value):
+                if isinstance(value, dict):
+                    return {
+                        key: as_mapped(item) for key, item in value.items()
+                        if key not in noted
+                    }
+                if isinstance(value, list):
+                    return [as_mapped(item) for item in value]
+                return value
+
             self.assertEqual(
-                [{key: value for key, value in roi.items() if key not in added} for roi in rois],
+                [
+                    as_mapped({key: value for key, value in roi.items() if key not in added})
+                    for roi in rois
+                ],
                 expected,
             )
             window.close()
