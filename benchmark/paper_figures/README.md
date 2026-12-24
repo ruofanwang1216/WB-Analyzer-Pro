@@ -1,0 +1,52 @@
+# Draft Results figures (Scientific Reports paper)
+
+`make_figures.py` draws the Results figures that can be made from data already in
+this repository. **All of them are drafts**: every PNG carries the stamp
+"DRAFT 草图 — 数字来自 commit XXX，tag 之后要重跑", with the app commit that measured the
+numbers, the commit of the tables and the commit of this script.
+
+```
+QT_QPA_PLATFORM=offscreen python benchmark/paper_figures/make_figures.py   # writes out/*.png
+```
+
+Figure numbers and panels follow the storyline doc of Dec 24 2026 (seven figures and
+Table 1). Panels whose data do not exist yet are drawn as red dashed boxes naming
+what is missing; no number is made up for them.
+
+## Source of the numbers
+
+Only `benchmark/results/imagej_three_ways/{syn,under,real,added}.csv` (made by
+`benchmark/three_ways.py`, app at `40caedc`: lane-profile baseline **without** the
+nearest-low baseline ends of the Dec 24 build and **without** the dropped blank
+correction). Scores are computed with `three_ways.ratio_errors`, so they are the
+same as `tables.md`. `../results/summary_numbers.md` is **not** used: it was made
+with the dropped blank correction and the old Fiji macro.
+
+Fig. 4a is not read from a table: it measures four made-up lanes with
+`core.measure.lane_curve` of the checked-out code.
+
+No pixel of a real blot is drawn or committed here.
+
+## After the v1.1.0 tag
+
+1. Re-run the benchmark on the tag: `python benchmark/three_ways.py WORK --ij ij.jar --scn FOLDER_OF_SCN`
+   (see `../results/imagej_three_ways/README.md`).
+2. Write the new app commit into that README ("at `xxxxxxx`"), or pass `--numbers-commit`.
+3. Run this script again and replace the stamp's "DRAFT" once the numbers are final.
+
+## What is drawn and what is missing
+
+| Figure | Drawn now | Missing (red box or not drawn) |
+|---|---|---|
+| Fig. 1 One application replaces three programs | – | Screens of the frozen version; manual route counted under the ImageJ protocol |
+| Fig. 2 Analysis choices change the fold change | a error by procedure, made-up blots (760 bands); b signed error vs band strength, bands added on real membrane; c lane-ratio difference from the app on 21 raw scans; d one real row measured every way; e saturated band | Raw scan vs contrast-stretched exported picture (not measured) |
+| Fig. 3 Detect Band | – | Test set of 40–60 unseen scans scored by two people; Image Lab (and BandQuant) auto detection; boxes drawn by several people; example pictures from the frozen version (real blots: not for this public repo) |
+| Fig. 4 Baseline by rule as accurate as a careful hand baseline | a lane profile and the four kinds of baseline end (made-up lanes); b error per made-up scenario; c median abs error vs band strength (added bands) | d B1 lysate dilution + B3 BSA series; e Image Lab on the same blots |
+| Fig. 5 Reliability outputs | b weak band under a strong one (60 made-up blots) | a blank limit on the tag (batch on the 24 scans, no new experiment); c robustness range vs true error (made-up blots, can be computed on the tag); d B4 exposure series (saturation flag) |
+| Fig. 6 Figure built from the measured boxes | – | A real experiment that may be published; hand-made figure from the operator study |
+| Fig. 7 Operators | – | Operator study; the runs / three systems panel needs a run on the tag |
+
+Caveats to keep in the legends: `gel_dips` is a macro rule standing in for a person
+drawing the baseline in ImageJ Gels; every way was given the app's boxes (or the known
+places); Fig. 2d's row is the six-lane row where the ways differ most, chosen by the script
+(set another with `--example IMAGE:ROW`).
