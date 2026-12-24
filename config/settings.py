@@ -7,6 +7,18 @@ VERSION = "1.1.0"
 # Where the source code and the installers are published; written into the
 # methods text and the analysis record of every export.
 APP_URL = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
+# Where newer versions are listed (the About window opens it in the browser).
+RELEASES_URL = APP_URL + "/releases"
+APP_LICENSE = "MIT License"
+# The archived release to cite.  CITATION.cff and "How to cite" in the README
+# say the same (tests/test_about_dialog.py compares them): change all three
+# when a release is archived.
+CITED_VERSION = "1.0.0"
+CITED_DOI = "10.5281/zenodo.24988538"
+CITATION = (
+    f"Wang, R. (2026). {APP_NAME} (v{CITED_VERSION}). Zenodo. "
+    f"https://doi.org/{CITED_DOI}"
+)
 
 PROJECT_FOLDER_NAME = APP_FOLDER_NAME
 # App-managed settings belong in the platform's per-user application-data

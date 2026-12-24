@@ -166,6 +166,26 @@ def _crisp_icon(size: int, draw) -> QIcon:
     return icon
 
 
+def _about_icon(size: int = 16) -> QIcon:
+    """A lower-case "i" in a ring: which version is running and how to cite it."""
+    color = theming.color("#3B4A43")
+
+    def draw(painter: QPainter) -> None:
+        painter.scale(size / 16.0, size / 16.0)
+        painter.setPen(QPen(color, 1.3))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(1.9, 1.9, 12.2, 12.2))
+        stem = QPen(color, 1.6)
+        stem.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(stem)
+        painter.drawLine(QPointF(8.0, 7.5), QPointF(8.0, 11.2))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(QPointF(8.0, 4.9), 0.95, 0.95)
+
+    return _crisp_icon(size, draw)
+
+
 def _theme_toggle_icon(*, dark: bool, size: int = 16) -> QIcon:
     """Sun while the dark theme is on, moon while the light theme is on."""
     import math

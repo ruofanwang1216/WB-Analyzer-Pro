@@ -59,6 +59,7 @@ from gui import theming
 from gui.icons import (
     _folder_open_icon,
     _panel_arrow_icon,
+    _about_icon,
     _theme_toggle_icon,
 )
 from gui.workers import UploadConversionWorker
@@ -265,13 +266,13 @@ class MainWindow(
             QToolBar QToolButton#experiment_btn::menu-indicator {{
                 image: none;
             }}
-            QToolBar QToolButton#theme_toggle_btn {{
+            QToolBar QToolButton#theme_toggle_btn, QToolBar QToolButton#about_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 15px; /* exact */
                 padding: 0px;
             }}
-            QToolBar QToolButton#theme_toggle_btn:hover {{
+            QToolBar QToolButton#theme_toggle_btn:hover, QToolBar QToolButton#about_btn:hover {{
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
@@ -395,6 +396,16 @@ class MainWindow(
         self._tutorial_btn.setObjectName("tutorial_btn")
         self._tutorial_btn.setFixedHeight(30)
         self._tutorial_toolbar_action = tb.addWidget(self._tutorial_btn)
+
+        # Which version is running, how to cite it, where newer versions are.
+        self._about_btn = QToolButton()
+        self._about_btn.setObjectName("about_btn")
+        self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._about_btn.setIconSize(QSize(16, 16))
+        self._about_btn.setFixedSize(30, 30)
+        self._about_btn.clicked.connect(self._show_about)
+        self._about_toolbar_action = tb.addWidget(self._about_btn)
+        self._refresh_about_button()
 
         self._language_combo = QComboBox()
         self._language_combo.setObjectName("language_selector")
@@ -883,6 +894,19 @@ class MainWindow(
         )
         self._theme_toggle_btn.setAccessibleName(self._theme_toggle_btn.toolTip())
 
+    def _refresh_about_button(self) -> None:
+        language = getattr(self, "_language", LANG_EN)
+        self._about_btn.setIcon(_about_icon())
+        self._about_btn.setToolTip(
+            tr("About this app: version, how to cite, newer versions", language)
+        )
+        self._about_btn.setAccessibleName(self._about_btn.toolTip())
+
+    def _show_about(self) -> None:
+        from gui.about_dialog import AboutDialog
+
+        AboutDialog(self, self._language).exec()
+
     def _toggle_theme(self) -> None:
         self._set_theme(
             theming.THEME_LIGHT if self._theme == theming.THEME_DARK else theming.THEME_DARK
@@ -893,6 +917,7 @@ class MainWindow(
         self._theme = theming.set_theme(theme)
         self._act_open.setIcon(_folder_open_icon())
         self._refresh_theme_toggle()
+        self._refresh_about_button()
         self._refresh_empty_state_text()
         if hasattr(self, "_files_toggle_btn"):
             self._set_files_toggle_arrow(self._files_toggle_btn.property("arrow") or "left")
@@ -913,6 +938,7 @@ class MainWindow(
 
         self._language_combo.setToolTip(tr("Language", language))
         self._refresh_theme_toggle()
+        self._refresh_about_button()
         self._act_open.setText(tr("Import Images", language))
         self._experiment_btn.setText(tr("Experiment", language) + " ▾")
         self._experiment_btn.setToolTip(tr(

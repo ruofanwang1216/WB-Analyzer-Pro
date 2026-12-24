@@ -17,6 +17,41 @@ message that the developer cannot be verified. Open **System Settings →
 Privacy & Security** and click **Open Anyway** (on macOS 14 and earlier you
 can also Control-click the app and choose **Open**). This is asked once.
 
+## System requirements
+
+| | Installer | From source |
+| --- | --- | --- |
+| Windows | 64-bit Windows (x64) | Python 3.10 or newer |
+| macOS | Mac with Apple silicon (M1 or later), macOS 14 or newer | Python 3.10 or newer; this is also the way on a Mac with an Intel processor |
+| Linux | none | Python 3.10 or newer |
+
+Nothing else has to be installed, and no account, internet connection or
+special hardware is needed. The batch runner used at most about 410 MB of
+memory on the test set named below.
+
+Every change is tested automatically on Windows Server 2025, macOS 26 (Apple
+silicon) and Ubuntu 26.04 (state of December 2026), with Python 3.11 and the
+library versions fixed in `requirements-lock.txt`: PySide6 6.12.1, numpy
+2.4.6, scipy 1.17.1, pandas 3.1.2, Pillow 13.0.0, openpyxl 3.1.5 and
+python-pptx 1.0.2. The installers are built on the same Windows and macOS
+systems, with the same versions.
+
+**Install time.** The installer is one download of about 90 MB (Windows) or
+105 MB (macOS) and holds everything the app needs. From source, installing the
+libraries into an empty Python environment took 13 seconds on a 4-core Linux
+computer with a fast connection, downloads included; they take about 1 GB on
+disk.
+
+**Run time.** On that computer the app, started from source, showed its window
+in under a second. The batch runner
+(see [Run many analyses without the window](#run-many-analyses-without-the-window))
+measured the two example blots that come with the app in 6 seconds
+(`python3 main.py --batch --out demo_out assets/tutorial`), and a set of 24 raw
+16-bit scans (0.2 to 0.7 MB each) in 43 seconds, about 2 seconds a
+blot; both times include writing the export folder of every blot. The test
+suite takes about 10 minutes on Linux and macOS and about 22 minutes on
+Windows.
+
 ## How it works
 
 The app has two workspaces and one Export button.
@@ -546,6 +581,11 @@ raw volume, loading control, baseline, number of replicates, saturation, gamma).
 The top bar switches between English and Chinese and between a light and a
 dark theme. **User Tutorial** plays a short video and can open a built-in
 example blot.
+
+The **i** button beside it opens the About window: the version and build that
+are running, the system and library versions (for a problem report), how to
+cite the app, and a button to the Releases page, where newer versions are
+listed. The app does not go online by itself; the page opens in your browser.
 
 ## Where the app keeps its files
 
