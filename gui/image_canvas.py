@@ -780,8 +780,13 @@ class ImageCanvas(QGraphicsView):
         worker.finished.connect(self._on_image_load_finished)
         worker.error.connect(self._on_image_load_error)
         worker.cancelled.connect(self._on_image_load_cancelled)
+        # The worker is not deleted in its own thread (no ``deleteLater``): it
+        # is let go in ``_on_image_load_thread_destroyed``, in the thread of
+        # the window, once its thread has ended.  Deleted in its own thread it
+        # held one of Qt's signal locks while it waited for Python's lock; the
+        # window, holding Python's lock, at times waited for that same signal
+        # lock, and the app stood still for good.
         for terminal_signal in (worker.finished, worker.error, worker.cancelled):
-            terminal_signal.connect(worker.deleteLater)
             terminal_signal.connect(thread.quit, Qt.ConnectionType.DirectConnection)
         thread.finished.connect(thread.deleteLater)
         thread.destroyed.connect(self._on_image_load_thread_destroyed)

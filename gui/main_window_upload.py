@@ -358,8 +358,8 @@ class UploadMixin:
         worker.progress.connect(self._on_upload_progress)
         worker.finished.connect(self._on_upload_conversion_done)
         worker.error.connect(self._on_upload_conversion_error)
-        worker.finished.connect(worker.deleteLater)
-        worker.error.connect(worker.deleteLater)
+        # The worker is let go in ``_on_upload_thread_finished``, in the thread
+        # of the window (see ``ImageCanvas.load_image`` for why not in its own).
         worker.finished.connect(thread.quit)
         worker.error.connect(thread.quit)
         thread.finished.connect(self._on_upload_thread_finished)
@@ -414,6 +414,11 @@ class UploadMixin:
 
     def _on_upload_thread_finished(self) -> None:
         self._act_open.setEnabled(True)
+        thread = self._upload_thread
+        if thread is not None:
+            # "finished" is said a moment before the thread has ended; the
+            # worker is let go only after that.
+            thread.wait()
         self._upload_worker = None
         self._upload_thread = None
 
