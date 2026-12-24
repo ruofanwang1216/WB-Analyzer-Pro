@@ -15,3 +15,6 @@ sample_images/
 
 # Written by the installer build (see core/provenance.py)
 config/build_commit.txt
+
+# Written by a test run with coverage
+.coverage
