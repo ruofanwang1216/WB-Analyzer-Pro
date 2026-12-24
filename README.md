@@ -674,7 +674,14 @@ the tests run on (Python 3.11), so that two builds of one version calculate
 with the same libraries. The tests (`python -m pytest tests`) run on GitHub on
 every push, on Linux, Windows and macOS; `tests/test_known_answer.py` measures
 made-up blots whose band amounts are known and states how far the result may
-be from them.
+be from them. `tests/test_same_numbers_on_every_system.py` takes four blots
+(the two example blots of the app, a made-up 16-bit blot, and one loaded
+tilted and straightened) through import and Detect Band on each of the three
+systems and compares every box and every number with stored values: the box
+positions, the rows of the baseline and all whole numbers must be equal, the
+volumes may differ by one in their third decimal. When a change moves numbers
+on purpose, the stored values are written again with
+`python tests/test_same_numbers_on_every_system.py --store`.
 
 ```
 main.py        entry point
