@@ -142,7 +142,8 @@ class ExportPackageTests(FlowCase):
             names = [name for name, _what in written]
             self.assertEqual(
                 names,
-                ["results.xlsx", "chart.pdf", "uncropped_blots.pdf", "analysis_record.json", "methods.txt"],
+                ["results.xlsx", "chart.pdf", "uncropped_blots.pdf", "band_audit.pdf",
+                 "analysis_record.json", "methods.txt"],
             )
             for name in names:
                 self.assertGreater((folder / name).stat().st_size, 0, name)

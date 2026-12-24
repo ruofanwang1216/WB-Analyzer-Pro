@@ -1544,6 +1544,10 @@ class ImageCanvas(QGraphicsView):
         self._auto_band_curves = curves
         self._refresh_lane_curve_inset()
 
+    def auto_band_curves(self) -> dict[tuple, dict]:
+        """The lane curve of every measured box, by its box as (x, y, width, height), rounded."""
+        return dict(self._auto_band_curves)
+
     def lane_curve_inset(self) -> LaneCurveInset:
         """The card that shows the lane curve of the selected box."""
         return self._lane_curve_inset

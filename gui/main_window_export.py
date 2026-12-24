@@ -30,6 +30,7 @@ from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
 from utils.logger import get_logger
+from gui.band_audit import AUDIT_FILE
 from gui.localization import MessageBox
 
 log = get_logger(__name__)
@@ -483,6 +484,42 @@ class ExportMixin:
             painter.end()
         return len(pages)
 
+    def _write_band_audit(self, path: Path) -> int:
+        """Every measured box with its lane curve and baseline.  Pages written."""
+        from gui.band_audit import AuditImage, box_from_record, write_band_audit
+        from gui.image_canvas import BACKGROUND_STRIP_RGB
+
+        session = self._quant_session
+        rows = session.rows()
+        records = session.records()
+        labels = [str(m.get("band") or "") for row in rows for m in row.measurements]
+        keys = [row.image_key for row in rows for _m in row.measurements]
+        images: list = []
+        for index, state in self._export_slots():
+            canvas = self._image_panels[index].canvas
+            pixels = canvas.current_display_pixels()
+            scene = canvas.image_scene_size()
+            if pixels is None or scene is None or scene.width() <= 0:
+                continue
+            curves = canvas.auto_band_curves()
+            boxes = []
+            for key, label, record in zip(keys, labels, records):
+                if key != state["path"]:
+                    continue
+                rect = tuple(
+                    round(float(record.get(name) or 0.0))
+                    for name in ("Box x", "Box y", "Box width", "Box height")
+                )
+                boxes.append(box_from_record(label, record, curves.get(rect)))
+            if boxes:
+                images.append(AuditImage(
+                    name=str(records[keys.index(state["path"])]["Image"]),
+                    image=_gray_qimage(pixels), scene_size=scene, boxes=boxes,
+                ))
+        return write_band_audit(
+            path, images, line_rgb=BACKGROUND_STRIP_RGB, software=f"{APP_NAME} {VERSION}",
+        )
+
     @staticmethod
     def _paint_uncropped_page(painter, page, point, image_info, image, scene, regions) -> None:
         from core.report_text import display_settings_lines
@@ -636,6 +673,14 @@ class ExportMixin:
             else:
                 skipped.append(tr("Uncropped blots: no image is open.", language))
         attempt(UNCROPPED_FILE, write_uncropped)
+
+        if self._quant_session.has_rows():
+            def write_audit() -> None:
+                if self._write_band_audit(folder / AUDIT_FILE):
+                    written.append((
+                        AUDIT_FILE, "every measured box with its lane curve, baseline and numbers",
+                    ))
+            attempt(AUDIT_FILE, write_audit)
 
         def write_record() -> None:
             record = self._analysis_record(info)

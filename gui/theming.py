@@ -413,6 +413,18 @@ def color(value) -> QColor:
     return themed
 
 
+def paper_color(value) -> QColor:
+    """The light-theme ``QColor`` for a source-palette colour, whatever theme is shown.
+
+    For what goes on paper (a page of the export): there the window's dark
+    theme must not turn a card black.
+    """
+    source = QColor(value)
+    themed = QColor(*_themed_rgb(THEME_LIGHT, source.red(), source.green(), source.blue()))
+    themed.setAlpha(source.alpha())
+    return themed
+
+
 def retint_items(table) -> None:
     """Re-colour the item backgrounds / foregrounds of a table for the theme.
 
