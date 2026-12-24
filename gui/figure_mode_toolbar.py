@@ -282,7 +282,7 @@ class CanvasToolbarMixin:
         flow.addWidget(self._align_text_boxes_combo)
 
         self._match_size_btn = QToolButton()
-        self._match_size_btn.setText("Same Size")
+        self._match_size_btn.setText("Match Size")
         self._match_size_btn.setToolTip("Make selected text boxes or Blot Frames the same size")
         self._match_size_btn.setFixedHeight(_RIBBON_H)
         self._match_size_btn.setEnabled(False)

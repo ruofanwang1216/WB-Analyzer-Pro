@@ -108,10 +108,10 @@ class ChineseLocalizationTests(unittest.TestCase):
         QTimer.singleShot(0, inspect_dialog)
         workspace._on_create_template()
 
-        self.assertEqual(inspected[0], "创建印迹图框模板")
-        self.assertIn("创建新布局", inspected[1])
+        self.assertEqual(inspected[0], "新建印迹图框")
+        self.assertIn("版面、图框和泳道", inspected[1])
         self.assertIn("印迹图框数：", inspected[1])
-        self.assertIn("应用图框", inspected[2])
+        self.assertIn("创建", inspected[2])
         self.assertIn("取消", inspected[2])
 
     def test_densitometry_table_workflow_refreshes_in_place(self) -> None:

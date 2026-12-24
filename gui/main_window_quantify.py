@@ -1503,7 +1503,7 @@ class QuantifyMixin:
                  if session.describe(protein.id)["reference"] else "not divided")
                 for protein in session.proteins(ROLE_TARGET) if protein.name
             ],
-            ("Chart", "Ratio ÷ mean ratio of the baseline group; bars show the mean, error bars the "
+            ("Chart", "Ratio ÷ mean ratio of the control group; bars show the mean, error bars the "
                       + error_label(table.error_kind() if table is not None else "sd")
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "

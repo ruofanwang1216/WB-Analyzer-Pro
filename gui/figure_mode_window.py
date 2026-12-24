@@ -856,7 +856,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _on_create_template(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("Create Blot Frame Template")
+        dialog.setWindowTitle("New Blot Frames")
         dialog.setModal(True)
         dialog.setMinimumSize(420, 420)
 
@@ -864,7 +864,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         outer.setContentsMargins(20, 18, 20, 16)
         outer.setSpacing(14)
 
-        heading = QLabel("Create a new layout")
+        heading = QLabel("Panels, frames and lanes")
         heading.setStyleSheet("font-size:14px; font-weight:600; color:#1E3D2F;")
         outer.addWidget(heading)
 
@@ -909,7 +909,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             QDialogButtonBox.StandardButton.Cancel
         )
         apply_btn = buttons.addButton(
-            "Apply Frame", QDialogButtonBox.ButtonRole.AcceptRole
+            "Create", QDialogButtonBox.ButtonRole.AcceptRole
         )
         apply_btn.setObjectName("frameTemplateApplyButton")
         apply_btn.setStyleSheet(_APPLY_BTN_STYLE)

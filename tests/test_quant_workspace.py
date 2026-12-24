@@ -312,6 +312,33 @@ class DataTableTests(unittest.TestCase):
         )
         self.assertEqual(list(summary["Normalized Mean"]), [1.0, 2.0, 3.0])
 
+    def test_the_workbook_uses_the_names_shown_on_screen(self) -> None:
+        # One name per thing: the second column is "Role" and the third row
+        # "Ratio" as in the data table, and the group everything is divided by
+        # is the "Control group" as on the chart.
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
+        table._auto_figure_timer.stop()
+        self.assertTrue(table.auto_generate_figure())
+
+        self.assertEqual(table._table.horizontalHeaderItem(1).text(), "Role")
+        self.assertEqual(table._negative_btn.text(), "Choose control group")
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "out.xlsx"
+            table.export_table_xlsx(path)
+            data = pd.read_excel(path, sheet_name="Data table")
+            calculations = pd.read_excel(path, sheet_name="Figure Calculations")
+
+        self.assertEqual(list(data.columns[:2]), ["Replicate", "Role"])
+        self.assertEqual(
+            list(data["Role"]), ["Target band", "Loading control", "Ratio"]
+        )
+        self.assertIn("Control group", calculations.columns)
+        self.assertIn("Control group mean (Target/Loading)", calculations.columns)
+        for old_name in ("Band Type", "Negative Control Group", "Baseline Mean (Target/Loading)"):
+            self.assertNotIn(old_name, list(data.columns) + list(calculations.columns))
+
 
 class MainWindowFactory:
     @staticmethod

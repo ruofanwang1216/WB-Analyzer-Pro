@@ -2122,7 +2122,7 @@ class ColumnTableWindow(QMainWindow):
     def _refresh_table_language(self) -> None:
         if self._table is None:
             return
-        headers = [tr("Replicate", self._language), tr("Band Type", self._language)]
+        headers = [tr("Replicate", self._language), tr("Role", self._language)]
         headers.extend(self._display_group_name(name) for name in self._group_names)
         self._table.setHorizontalHeaderLabels(headers)
         for rep_index in range(self._replicates):
@@ -2231,7 +2231,7 @@ class ColumnTableWindow(QMainWindow):
         metric_combo.setFixedHeight(samples_spin.sizeHint().height())
         protein_combo.setFixedHeight(samples_spin.sizeHint().height())
 
-        self._negative_btn = QPushButton("Choose baseline group")
+        self._negative_btn = QPushButton("Choose control group")
         self._negative_btn.setObjectName("selectNegativeControlButton")
         self._negative_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
         self._negative_btn.clicked.connect(self._on_select_negative_control_clicked)
@@ -2268,7 +2268,7 @@ class ColumnTableWindow(QMainWindow):
             "}"
         )
 
-        headers = ["Replicate", "Band Type"] + list(self._group_names)
+        headers = ["Replicate", "Role"] + list(self._group_names)
         table.setHorizontalHeaderLabels(headers)
         header = _GroupHeaderView(Qt.Orientation.Horizontal, table)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
@@ -2283,7 +2283,7 @@ class ColumnTableWindow(QMainWindow):
             bottom_row = top_row + 1
             normalized_row = top_row + 2
 
-            # Replicate label spans Target, Loading, and Normalized result.
+            # Replicate label spans Target, Loading, and Ratio.
             table.setSpan(top_row, 0, self._ROWS_PER_REPLICATE, 1)
             replicate_item = QTableWidgetItem(f"Replicate {rep_index + 1}")
             replicate_item.setFlags(replicate_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -2443,8 +2443,8 @@ class ColumnTableWindow(QMainWindow):
         control_name = self._group_names[self._negative_control_group_index] if self._negative_control_group_index is not None else "N/A"
         note = QLabel(
             tr(
-                "Baseline group: {name} (mean target ÷ loading = {value})"
-                if self._divided else "Baseline group: {name} (mean = {value})",
+                "Control group: {name} (mean target ÷ loading = {value})"
+                if self._divided else "Control group: {name} (mean = {value})",
                 self._language,
                 name=self._display_group_name(control_name),
                 value=f"{baseline_mean:.4g}",
@@ -2980,8 +2980,15 @@ class ColumnTableWindow(QMainWindow):
             normalized_row = top_row + 2
             rep_name = f"Replicate {rep_index + 1}"
             for row_idx in (top_row, bottom_row, normalized_row):
-                default_type = "Target band" if row_idx == top_row else ("Loading control" if row_idx == bottom_row else "Normalized result")
-                # The table shows short row labels; exports keep the full wording.
+                if row_idx == top_row:
+                    default_type = "Target band"
+                elif row_idx == bottom_row:
+                    default_type = "Loading control"
+                else:
+                    # The same word as on screen; "normalized" is kept for values
+                    # divided by the mean of the control group.
+                    default_type = "Ratio" if self._divided else "Relative"
+                # The table shows short labels for the bands; exports keep the full wording.
                 band_type = tr(default_type, self._language)
                 if row_idx == top_row and self._target_name:
                     band_type = f"{band_type} ({self._target_name})"
@@ -2991,7 +2998,7 @@ class ColumnTableWindow(QMainWindow):
                     band_type = f"{tr('Divided by', self._language)} ({self._reference_name})"
                 row_data: dict[str, str] = {
                     "Replicate": rep_name,
-                    "Band Type": band_type,
+                    "Role": band_type,
                 }
                 for g in range(self._samples):
                     col = 2 + g
@@ -3054,7 +3061,7 @@ class ColumnTableWindow(QMainWindow):
                             {
                                 "Status": (
                                     "Figure calculation data is unavailable. "
-                                    "Select a valid negative control and ensure Target/Loading values are filled in."
+                                    "Choose a control group and fill in the Target and Loading values."
                                 )
                             }
                         ]
@@ -3232,7 +3239,7 @@ class ColumnTableWindow(QMainWindow):
             self._negative_control_group_index = group_index
             self._negative_control_selection_mode = False
             if self._negative_btn is not None:
-                self._negative_btn.setText("Choose baseline group")
+                self._negative_btn.setText("Choose control group")
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
             self.auto_generate_figure()
@@ -3368,7 +3375,7 @@ class ColumnTableWindow(QMainWindow):
         item.setData(Qt.ItemDataRole.BackgroundRole, color if color is not None else None)
 
     def _refresh_row_and_column_highlights(self) -> None:
-        """Tint the column of the baseline group."""
+        """Tint the column of the control group."""
         if self._table is None:
             return
         col_color = theming.color(QColor(253, 236, 240))
@@ -3494,8 +3501,8 @@ class ColumnTableWindow(QMainWindow):
             return None
 
         detail_df = pd.DataFrame(detail_rows)
-        detail_df["Negative Control Group"] = control_group_name
-        detail_df["Baseline Mean (Target/Loading)"] = baseline_mean
+        detail_df["Control group"] = control_group_name
+        detail_df["Control group mean (Target/Loading)"] = baseline_mean
         detail_df["Normalized Value"] = detail_df["Target/Loading Ratio"] / baseline_mean
 
         shown = normalization.error_label(self._figure_style_config.error_kind)
@@ -3513,8 +3520,8 @@ class ColumnTableWindow(QMainWindow):
                 "95% CI half-width": stats["ci95"],
                 "Valid Replicates": int(stats["n"] or 0),
                 "Error bars on the chart": shown,
-                "Negative Control Group": control_group_name,
-                "Baseline Mean (Target/Loading)": baseline_mean,
+                "Control group": control_group_name,
+                "Control group mean (Target/Loading)": baseline_mean,
             })
             summary_rows.append(row)
 
