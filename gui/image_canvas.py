@@ -1359,10 +1359,13 @@ class ImageCanvas(QGraphicsView):
         Draw lane frames (blue) and band boxes (orange) from auto_detect_all()
         results. Clears any previous overlays first.
 
-        ``quiet_lanes`` (densitometry auto review) keeps everything except the
-        band boxes out of the way: lane borders become hairlines with no fill
-        and no "L" label, and the "#N" labels keep a constant on-screen size
-        above their box, so nothing is drawn over the band being measured.
+        ``quiet_lanes`` (Quantify & Plot) draws the band boxes only: no lane
+        frame and no "L" label, and the "#N" labels keep a constant on-screen
+        size above their box, so nothing is drawn over or round the band being
+        measured.  The lanes are still kept (``_auto_lane_frames``): a box
+        belongs to its lane whether or not the lane is drawn.  Nothing is
+        measured from a lane frame, and once the boxes of a row meet at the
+        lowest point between two bands a frame no longer lies on their sides.
         """
         self.clear_auto_overlays()
         if quiet_lanes is None:
@@ -1381,14 +1384,7 @@ class ImageCanvas(QGraphicsView):
         for lane in detections:
             lane_rect = lane["lane_rect"]
 
-            if quiet_lanes:
-                pen = QPen(QColor(90, 130, 160, 150), 1.0, Qt.PenStyle.DotLine)
-                pen.setCosmetic(True)
-                item = self._scene.addRect(lane_rect, pen, QBrush(Qt.BrushStyle.NoBrush))
-                item.setZValue(8)
-                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-                self._lane_items.append(item)
-            else:
+            if not quiet_lanes:
                 pen = QPen(QColor(COLOR_BAND_ROI), 1.5, Qt.PenStyle.DashLine)
                 item = self._scene.addRect(
                     lane_rect,
@@ -1398,16 +1394,15 @@ class ImageCanvas(QGraphicsView):
                 item.setZValue(8)
                 self._lane_items.append(item)
 
-            label = self._scene.addText(f"L{lane['lane_index']}")
-            label.setVisible(not quiet_lanes)
-            label.setDefaultTextColor(QColor(COLOR_ACCENT_TEXT))
-            font = label.font()
-            font.setPointSize(8)
-            font.setBold(True)
-            label.setFont(font)
-            label.setPos(lane_rect.x() + 3, lane_rect.y() + 3)
-            label.setZValue(9)
-            self._lane_items.append(label)
+                label = self._scene.addText(f"L{lane['lane_index']}")
+                label.setDefaultTextColor(QColor(COLOR_ACCENT_TEXT))
+                font = label.font()
+                font.setPointSize(8)
+                font.setBold(True)
+                label.setFont(font)
+                label.setPos(lane_rect.x() + 3, lane_rect.y() + 3)
+                label.setZValue(9)
+                self._lane_items.append(label)
 
             for band in lane["bands"]:
                 item = EditableBandRectItem(
