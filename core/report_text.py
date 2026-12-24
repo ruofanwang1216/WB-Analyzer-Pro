@@ -104,6 +104,140 @@ def _named_pairs(info: dict[str, Any]) -> list[tuple[str, str | None]]:
     ]
 
 
+def _charts(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """The numbers of each chart as the workbook holds them (none in an older caller)."""
+    return [entry for entry in info.get("chart") or [] if isinstance(entry, dict)]
+
+
+def _of_protein(entry: dict[str, Any], several: bool) -> str:
+    return f" ({entry['protein']})" if several and entry.get("protein") else ""
+
+
+def _valid_counts(info: dict[str, Any]) -> list[int] | None:
+    """The n of every group of every chart, or None when no chart was made."""
+    counts = [
+        int(row.get("n") or 0)
+        for entry in _charts(info) for row in entry.get("summary") or []
+    ]
+    return counts or None
+
+
+def _smallest_and_largest_n(info: dict[str, Any]) -> tuple[int, int]:
+    """Fewest and most valid ratios a group with any has.
+
+    Counted per group from the chart, not from the number of band rows: a
+    row whose loading box holds no band gives its group no ratio.  Without
+    chart numbers, the number of band rows of the protein with most.
+    """
+    counts = [count for count in _valid_counts(info) or [] if count > 0]
+    if not counts:
+        rows = int(info.get("replicates") or 0)
+        return rows, rows
+    return min(counts), max(counts)
+
+
+def _control_text(info: dict[str, Any]) -> str:
+    """The control group as the text names it ("" when there is none)."""
+    named = [
+        (entry.get("protein") or "", entry["control_group"])
+        for entry in _charts(info) if entry.get("control_group")
+    ]
+    groups = {group for _protein, group in named}
+    if len(groups) > 1:
+        # Each protein has its own: the first group with a valid ratio for it.
+        return "the control group of each protein (" + "; ".join(
+            f"{protein or 'target'}: {group}" for protein, group in named
+        ) + ")"
+    if groups:
+        return groups.pop()
+    return str(info.get("baseline") or "")
+
+
+def _control_notes(info: dict[str, Any]) -> list[str]:
+    """Why a control group is not the first or the chosen group, chart by chart."""
+    charts = _charts(info)
+    several = len(charts) > 1
+    out: list[str] = []
+    for entry in charts:
+        note = entry.get("control_group_note")
+        if note:
+            line = f"{note[:-1] if note.endswith('.') else note}{_of_protein(entry, several)}."
+            if line not in out:
+                out.append(line)
+    return out
+
+
+def _empty_groups(info: dict[str, Any]) -> list[str]:
+    """Groups without a single valid ratio, chart by chart."""
+    charts = _charts(info)
+    several = len(charts) > 1
+    out: list[str] = []
+    for entry in charts:
+        names = [
+            str(row.get("group")) for row in entry.get("summary") or []
+            if not int(row.get("n") or 0)
+        ]
+        if names:
+            out.append(join_names(names) + _of_protein(entry, several))
+    return out
+
+
+def _typed_sentences(info: dict[str, Any]) -> list[str]:
+    """Values of the chart that are not the values measured on the images."""
+    charts = _charts(info)
+    out: list[str] = []
+    if any(str(entry.get("values_from", "")).startswith("typed") for entry in charts):
+        out.append(
+            "The values of the data table were typed by hand: the chart and the workbook "
+            "show these values, not the values measured on the images (analysis_record.json "
+            "holds both, under chart and data_table)."
+        )
+    typed = sum(len(entry.get("typed_over") or []) for entry in charts)
+    if typed:
+        out.append(
+            f"{typed} value{'s' if typed > 1 else ''} of the data table "
+            f"{'were' if typed > 1 else 'was'} typed over the measured "
+            f"value{'s' if typed > 1 else ''} and used for the chart and the workbook "
+            "(analysis_record.json lists each with the measured value, under chart, typed_over)."
+        )
+    return out
+
+
+def chart_facts(charts: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """Rows for the workbook sheet Method: what the charts of this export were made from."""
+    info = {"chart": charts}
+    charts = _charts(info)
+    several = len(charts) > 1
+    out: list[tuple[str, str]] = []
+    named = [
+        f"{(entry.get('protein') or 'target') + ': ' if several else ''}"
+        f"{entry['control_group']} ({entry.get('control_group_is') or ''})"
+        for entry in charts if entry.get("control_group")
+    ]
+    if named:
+        out.append(("Control group", "; ".join(named) + ". " + " ".join(_control_notes(info))))
+    empty = _empty_groups(info)
+    if empty:
+        out.append((
+            "Groups without a valid ratio",
+            "; ".join(empty) + ": no replicate has both a target value and a value above "
+            "zero to divide it by. No mean is given (the cell is empty, not 0) and the "
+            "chart shows NA in place of a bar",
+        ))
+    typed = _typed_sentences(info)
+    if typed:
+        out.append(("Values typed by hand", " ".join(typed)))
+    for entry in charts:
+        for cell in entry.get("typed_over") or []:
+            out.append((
+                "Typed over" + _of_protein(entry, several),
+                f"Replicate {cell['replicate']}, {cell['group']}, {cell['row']}: measured "
+                f"{'nothing' if cell['measured'] is None else cell['measured']}, used "
+                f"{'nothing' if cell['used'] is None else cell['used']}",
+            ))
+    return [(item, value.strip()) for item, value in out]
+
+
 def _division_sentences(info: dict[str, Any], volume: str) -> list[str]:
     """Which protein was divided by which, protein by protein."""
     pairs = _named_pairs(info)
@@ -122,7 +256,7 @@ def _division_sentences(info: dict[str, Any], volume: str) -> list[str]:
                 f"For each lane, {volume}s were divided within the same lane: "
                 + join_names(divided)
             )
-        baseline = info.get("baseline")
+        baseline = _control_text(info)
         if baseline:
             sentence += f", and the ratios were expressed relative to the mean ratio of {baseline}"
         out.append(sentence + ".")
@@ -190,7 +324,6 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     loadings = join_names(info.get("loadings", [])) or "the loading control"
     volume = _volume(info)
     net = info.get("metric") == METRIC_NET
-    replicates = int(info.get("replicates") or 0)
 
     box = "A rectangular box of the same size" if info.get("equal_boxes") else "A rectangular box"
     software = info.get("software", "WB Analyzer Pro")
@@ -241,7 +374,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             f"For each lane, the {volume} of {targets} was divided by the {volume} of "
             f"{loadings} measured in the same lane"
         )
-        baseline = info.get("baseline")
+        baseline = _control_text(info)
         if baseline:
             sentence += f", and the ratios were expressed relative to the mean ratio of {baseline}"
         parts.append(sentence + ".")
@@ -249,16 +382,33 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         parts.append(
             f"The {volume} of {targets} is reported without normalization to a loading control."
         )
+    parts.extend(_control_notes(info))
     for sentence in (_no_ratio_sentence(info),):
         if sentence:
             parts.append(sentence)
-    if replicates > 1:
+    fewest, most = _smallest_and_largest_n(info)
+    if most > 1 and fewest == most:
         parts.append(
-            f"Values are the {_spread(info)} of {replicates} replicates. "
+            f"Values are the {_spread(info)} of {most} replicates. "
             "No statistical test was applied by the software."
         )
-    elif replicates == 1:
+    elif most > 1:
+        # The groups do not all have the same number of valid ratios.
+        parts.append(
+            f"Values are the {_spread(info)} of {fewest} to {most} replicates, depending on "
+            "the group (the workbook gives the n of each group, sheet Figure Summary"
+            + ("; a group with one replicate has no error bar" if fewest == 1 else "")
+            + "). No statistical test was applied by the software."
+        )
+    elif most == 1:
         parts.append("Values are from a single replicate (n = 1); no statistics were calculated.")
+    empty = _empty_groups(info)
+    if empty:
+        parts.append(
+            "No valid ratio was obtained for " + "; ".join(empty) + ": no mean is given for "
+            "such a group, and the chart shows NA in its place."
+        )
+    parts.extend(_typed_sentences(info))
     parts.append(
         "Brightness, contrast, rotation and flips were applied to the displayed image only "
         "and did not change the pixel values used for quantification."
@@ -274,7 +424,7 @@ def figure_legend(info: dict[str, Any]) -> str:
     targets = join_names(info.get("targets", [])) or "[target protein]"
     loadings = join_names(info.get("loadings", []))
     lane_names = list(info.get("lane_names", []))
-    replicates = int(info.get("replicates") or 0)
+    fewest, most = _smallest_and_largest_n(info)
 
     first = f"Figure X. Western blot of {targets}"
     if loadings:
@@ -297,14 +447,21 @@ def figure_legend(info: dict[str, Any]) -> str:
     else:
         chart = ""
     if chart:
-        if info.get("baseline"):
-            chart += f" relative to {info['baseline']}"
-        if replicates > 1:
+        if _control_text(info):
+            chart += f" relative to {_control_text(info)}"
+        if most > 1:
             points = "; points are the single replicates" if info.get("data_points") else ""
-            chart += f" ({_spread(info)}, n = {replicates} replicates{points})"
-        elif replicates == 1:
+            count = f"{most}" if fewest == most else f"{fewest} to {most}"
+            per_group = "" if fewest == most else " per group"
+            chart += f" ({_spread(info)}, n = {count} replicates{per_group}{points})"
+        elif most == 1:
             chart += " (n = 1)"
         parts.append(chart + ".")
+        if _empty_groups(info):
+            parts.append(
+                "NA marks a group for which no valid ratio was obtained ("
+                + "; ".join(_empty_groups(info)) + ")."
+            )
         if (info.get("blank") or {}).get("marked_in_chart"):
             parts.append(
                 "A dagger (†) marks a lane that was not above blank: its value cannot be told "
@@ -356,9 +513,13 @@ def before_you_submit(info: dict[str, Any]) -> list[str]:
     """What the package does not contain yet and the journal will ask for."""
     notes = [
         "Add molecular weight markers to the figure and to the uncropped blots.",
-        "State the number of independent experiments and the statistical test in the legend.",
+        "State the number of independent experiments and the statistical test in the legend. "
+        "The n given above counts the band rows that gave a valid ratio; the software cannot "
+        "tell whether they are independent experiments, separate membranes or several "
+        "exposures of one membrane, so check that each row counted is a replicate of the "
+        "kind you report.",
     ]
-    if int(info.get("replicates") or 0) < 3:
+    if _smallest_and_largest_n(info)[0] < 3:
         notes.append(
             "Fewer than three replicates were quantified: add replicates before reporting "
             f"{_spread(info)} or a statistical comparison."

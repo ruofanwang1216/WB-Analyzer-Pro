@@ -398,6 +398,12 @@ class ExportMixin:
             "box_coordinates": "pixels of the image as shown (after rotation or flip)",
             "lane_names": info["lane_names"],
             "baseline": info["baseline"],
+            # Per target protein: the values the chart was made from (measured,
+            # or typed where "typed_over" or "values_from" says so), the control
+            # group and how it was arrived at, every point and every group with
+            # its n, mean and spread, as in the workbook.  "data_table" below
+            # always holds what was measured on the images.
+            "chart": list(info.get("chart", [])),
             "error_bars": error_label(info["error_bars"]),
             "data_points": bool(info.get("data_points")),
             "proteins": [
@@ -638,6 +644,9 @@ class ExportMixin:
                 table.export_table_xlsx(folder / RESULTS_FILE)
                 written.append((RESULTS_FILE, "data table, calculations, every measured box, method"))
             attempt(RESULTS_FILE, write_results)
+            # The numbers of each chart exactly as the workbook holds them: the
+            # record, the methods text and the legend are written from these.
+            info["chart"] = table.last_chart_records()
 
             def write_chart() -> None:
                 charts = table.export_figure_pdfs(folder, Path(CHART_FILE).stem)

@@ -95,12 +95,14 @@ class DataTableTests(unittest.TestCase):
         table = self._table()
         table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
         table._group_names[1] = "Drug"
-        table._negative_control_group_index = 1
+        table._negative_btn.click()            # Choose control group, then its header
+        table._on_group_header_clicked(1)
 
         table.set_measured_rows(_measured([[10, 20, 30, 40]], [[5, 5, 5, 5]]))
 
         self.assertEqual(table.group_names()[:2], ["Group A", "Drug"])
         self.assertEqual(table._negative_control_group_index, 1)
+        self.assertTrue(table.control_group_chosen())
         self.assertEqual(_cell(table, 2, 1), "1")
 
     def test_renaming_a_lane_is_announced(self) -> None:

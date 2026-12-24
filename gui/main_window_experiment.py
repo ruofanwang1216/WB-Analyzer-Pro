@@ -28,6 +28,7 @@ from config.settings import APP_NAME, VERSION
 from core import experiment_file
 from core.experiment_file import ExperimentFileError
 from core.measure import BACKGROUND_METHODS, METHOD_PROFILE, METHOD_STRIPS
+from core.quant_session import METRIC_NET
 from core.image_transform import (
     geometry_transform_from_dict,
     geometry_transform_to_dict,
@@ -410,6 +411,12 @@ class ExperimentMixin:
         self._quant_session.clear()
         # New work is measured the default way, whatever the closed experiment used.
         self._set_background_method(METHOD_PROFILE, measure=False)
+        # The same for the data table: the control group, the group names, values
+        # typed by hand and the net-or-raw choice of the closed experiment must
+        # not reach the next blot (in a batch, each input stands by itself).
+        self._quant_session.metric = METRIC_NET
+        if self._embedded_column_table is not None:
+            self._embedded_column_table.start_fresh()
         if self._figure_mode_window is not None:
             # The figure belonged to those blots.
             self._figure_mode_window.restore_saved_state(None)

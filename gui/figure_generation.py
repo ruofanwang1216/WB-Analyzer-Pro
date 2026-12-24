@@ -971,7 +971,7 @@ class _PrismBarPlotWidget(QWidget):
         *,
         group_names: list[str],
         grouped_values: list[list[float]],
-        means: list[float],
+        means: list[float | None],
         errors: list[float],
         blank_marks: list[str] | None = None,
         blank_note: str = "",
@@ -980,6 +980,8 @@ class _PrismBarPlotWidget(QWidget):
         parent=None,
     ) -> None:
         super().__init__(parent)
+        # A mean of None is a group without a single value: it gets no bar
+        # (a bar of height 0 would read as "no signal"), only NO_VALUE_MARK.
         # Per group "all" / "some" / "": target values that are not above blank.
         self._blank_marks = list(blank_marks or [])
         self._blank_note = blank_note
@@ -1369,6 +1371,8 @@ class _PrismBarPlotWidget(QWidget):
         cfg = self._style_config
         values: list[float] = [0.0]
         for mean, err in zip(self._means, self.shown_errors()):
+            if mean is None:
+                continue
             values.append(float(mean))
             if cfg.show_error:
                 values.extend((float(mean) + float(err), float(mean) - float(err)))
@@ -1710,7 +1714,21 @@ class _PrismBarPlotWidget(QWidget):
         for idx in range(n_groups):
             cx = left + (idx + 0.5) * slot_w
             centers.append(cx)
-            mean = float(self._means[idx]) if idx < len(self._means) else 0.0
+            given = self._means[idx] if idx < len(self._means) else 0.0
+            if given is None:
+                # Nothing was measured for this group: no bar, no error bar,
+                # and a mark in the place of the bar so that it is not read
+                # as a value of zero.
+                self._bar_hit_rects.append(QRect())
+                painter.setPen(QPen(ink, 1.0))
+                painter.setFont(self._font(cfg.tick_label_font_size, cfg.tick_label_bold))
+                painter.drawText(
+                    QRectF(cx - slot_w / 2.0, baseline - 44.0, slot_w, 40.0),
+                    Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
+                    NO_VALUE_MARK,
+                )
+                continue
+            mean = float(given)
             err = float(errors[idx]) if idx < len(errors) else 0.0
             bar_top = y_to_px(mean)
             rect = QRectF(cx - bar_w / 2.0, min(bar_top, baseline), bar_w, abs(baseline - bar_top))
@@ -2017,6 +2035,44 @@ _VALUES_COMBO_STYLE = (
 # Set after the value of a target lane that is not above blank (it cannot be
 # told from empty membrane), and above its bar in the chart.
 BLANK_MARK = "†"
+# The largest table the size fields offer for values typed by hand.  A table
+# that follows the images is as large as what was measured.
+TYPED_GROUPS_MAX = 24
+TYPED_REPLICATES_MAX = 12
+_TABLE_SIDE_BELIEVED = 2000
+
+
+def _table_side(saved, current: int) -> int:
+    """A saved number of groups or replicates, or ``current`` when it cannot be one."""
+    try:
+        side = int(saved or current)
+    except (TypeError, ValueError):
+        return max(1, int(current))
+    if not 1 <= side <= _TABLE_SIDE_BELIEVED:
+        return max(1, int(current))
+    return side
+
+
+# How the control group in use was arrived at (workbook, analysis record).
+CONTROL_CHOSEN = "chosen by the user"
+CONTROL_AUTOMATIC = "automatic: the first group with a valid ratio"
+
+
+def join_group_names(names: list[str]) -> str:
+    """"A", "A and B", "A, B and C"."""
+    names = [str(name) for name in names]
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# Stands in the chart where a group has no valid ratio at all (n = 0).
+NO_VALUE_MARK = "NA"
+# The same in the workbook (sheet Figure Summary) and the analysis record.
+NO_VALID_RATIO_NOTE = (
+    "No valid ratio (n = 0): no replicate of this group has both a target value and a "
+    "value above zero to divide it by. No mean is given; the chart shows NA, not a bar."
+)
 BLANK_MARK_NOTE = "† not above blank (cannot be told from empty membrane)"
 
 
@@ -2050,7 +2106,15 @@ class ColumnTableWindow(QMainWindow):
         self._table: QTableWidget | None = None
         self._content_widget: QWidget | None = None
         self._group_names: list[str] = [f"Group {_index_to_group_label(i)}" for i in range(samples)]
+        # The control group in use, and the one the user chose (None: nobody
+        # chose, and the first group with a valid ratio is the control group).
         self._negative_control_group_index: int | None = None
+        self._control_choice: int | None = None
+        # What was measured for each data cell of a table that follows the
+        # images: (replicate, 0 target / 1 divided by, group) → value.
+        self._measured_cells: dict[tuple[int, int, int], float | None] = {}
+        # The numbers of every chart of the last workbook export (see chart_record).
+        self._last_chart_records: list[dict] = []
         self._negative_control_selection_mode = False
         self._figure_preview_host: QWidget | None = None
         self._negative_btn: QPushButton | None = None
@@ -2208,7 +2272,10 @@ class ColumnTableWindow(QMainWindow):
         top_row.addWidget(groups_label)
         samples_spin = QSpinBox()
         samples_spin.setObjectName("columnTableGroupsSpin")
-        samples_spin.setRange(1, 24)
+        # The fields offer up to 24 groups and 12 replicates for a table typed
+        # by hand.  A table that holds more measured rows than that shows its
+        # real size: no measured row or lane is ever left out to fit the field.
+        samples_spin.setRange(1, max(TYPED_GROUPS_MAX, self._samples))
         samples_spin.setValue(self._samples)
         samples_spin.setStyleSheet(_SIZE_SPIN_STYLE)
         samples_spin.setToolTip("Number of sample groups (columns)")
@@ -2220,7 +2287,7 @@ class ColumnTableWindow(QMainWindow):
         top_row.addWidget(replicates_label)
         replicates_spin = QSpinBox()
         replicates_spin.setObjectName("columnTableReplicatesSpin")
-        replicates_spin.setRange(1, 12)
+        replicates_spin.setRange(1, max(TYPED_REPLICATES_MAX, self._replicates))
         replicates_spin.setValue(self._replicates)
         replicates_spin.setStyleSheet(_SIZE_SPIN_STYLE)
         replicates_spin.setToolTip("Number of replicates (row blocks)")
@@ -2430,7 +2497,7 @@ class ColumnTableWindow(QMainWindow):
         self,
         *,
         grouped_values: list[list[float]],
-        means: list[float],
+        means: list[float | None],
         errors: list[float],
         baseline_mean: float,
     ) -> QWidget:
@@ -2452,6 +2519,16 @@ class ColumnTableWindow(QMainWindow):
         )
         note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
         root.addWidget(note)
+        why = self.control_group_note(self._language)
+        if why:
+            # The control group is not the first group, or not the chosen one: say why.
+            why_label = QLabel(why)
+            why_label.setObjectName("controlGroupNote")
+            why_label.setWordWrap(True)
+            why_label.setStyleSheet(
+                f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;"
+            )
+            root.addWidget(why_label)
         # The choices for this chart on a line of their own, so none is cut short.
         note_row = QHBoxLayout()
         note_row.setContentsMargins(0, 0, 0, 0)
@@ -3013,19 +3090,157 @@ class ColumnTableWindow(QMainWindow):
         A table typed by hand, or a session with one target protein, is one
         section.  With several proteins each is shown in turn (the chooser
         ends where it was), so what is written is what the screen showed.
+        The numbers of each chart are kept at the same moment as plain data
+        (``last_chart_records``), so the analysis record says exactly what
+        the workbook says.
         """
+        self._last_chart_records = []
         if not self._auto_fill_checked or len(self._proteins) <= 1:
-            return [(self._target_name, self.table_to_dataframe(), self._build_figure_export_frames())]
+            frames = self._build_figure_export_frames()
+            self._last_chart_records.append(self.chart_record(frames))
+            return [(self._target_name, self.table_to_dataframe(), frames)]
         shown = self._protein_id
+        # Showing another protein writes the measured values back; a value
+        # typed over one of the shown protein is put back when its turn comes
+        # and at the end, so the export changes nothing on screen.
+        typed = self._typed_cells()
         sections = []
         for key, name in self._proteins:
             self.select_protein(key)
-            sections.append(
-                (self._target_name or name, self.table_to_dataframe(), self._build_figure_export_frames())
-            )
+            if key == shown:
+                self._retype(typed)
+            frames = self._build_figure_export_frames()
+            self._last_chart_records.append(self.chart_record(frames, name=name))
+            sections.append((self._target_name or name, self.table_to_dataframe(), frames))
         if shown is not None:
             self.select_protein(shown)
+            self._retype(typed)
         return sections
+
+    def last_chart_records(self) -> list[dict]:
+        """The numbers of every chart as the last workbook export wrote them."""
+        return list(self._last_chart_records)
+
+    def typed_over(self) -> list[dict]:
+        """Cells of a table that follows the images whose value is not the measured one.
+
+        A value typed into such a table changes the chart and the workbook
+        until the next measurement writes the measured value back.  Each one
+        is listed with what was measured and what was used.
+        """
+        return [
+            {
+                "replicate": rep_index + 1,
+                "group": self._group_names[group],
+                "row": "target" if kind == 0 else "divided by",
+                "measured": measured,
+                "used": used,
+            }
+            for rep_index, kind, group, measured, used, _text in self._typed_cells()
+        ]
+
+    def _typed_cells(self) -> list[tuple[int, int, int, float | None, float | None, str]]:
+        """(replicate, 0 target / 1 divided by, group, measured, used, cell text) of typed-over cells."""
+        if self._table is None or not self._auto_fill_checked:
+            return []
+        out = []
+        for (rep_index, kind, group), measured in sorted(self._measured_cells.items()):
+            if rep_index >= self._replicates or group >= self._samples:
+                continue
+            item = self._table.item(rep_index * self._ROWS_PER_REPLICATE + kind, 2 + group)
+            used = self._parse_float_from_item(item)
+            shown = None if measured is None else float(_format_value(measured))
+            if used != shown:
+                out.append((rep_index, kind, group, measured, used, item.text() if item else ""))
+        return out
+
+    def _retype(self, cells: list[tuple[int, int, int, float | None, float | None, str]]) -> None:
+        """Put typed-over values back after the measured ones were written again."""
+        if not cells or self._table is None:
+            return
+        self._suppress_item_changed = True
+        try:
+            for rep_index, kind, group, _measured, _used, text in cells:
+                item = self._table.item(rep_index * self._ROWS_PER_REPLICATE + kind, 2 + group)
+                if item is not None:
+                    item.setText(text)
+        finally:
+            self._suppress_item_changed = False
+        self._auto_figure_timer.stop()
+        self.auto_generate_figure()
+
+    def chart_record(
+        self, frames: tuple[pd.DataFrame, pd.DataFrame] | None = None, *, name: str = "",
+    ) -> dict:
+        """The table and the chart as shown now, as plain data for the analysis record.
+
+        The values the chart was made from (measured or typed), each point
+        and each group with its n, mean and spread: the same numbers as the
+        workbook sheets Figure Calculations and Figure Summary, so every
+        number of the chart can be worked out again from the record alone.
+        ``frames`` is ``_build_figure_export_frames()`` when the caller has it.
+        """
+        if frames is None:
+            frames = self._build_figure_export_frames()
+        target, reference = self._table_lines()
+
+        def plain(value):
+            if value is None or (isinstance(value, float) and math.isnan(value)):
+                return None
+            if isinstance(value, (np.floating, np.integer)):
+                value = value.item()
+                return None if isinstance(value, float) and math.isnan(value) else value
+            return value
+
+        points: list[dict] = []
+        summary: list[dict] = []
+        control_mean = None
+        if frames is not None:
+            detail_df, summary_df = frames
+            for row in detail_df.to_dict("records"):
+                control_mean = plain(row.get("Control group mean (Target/Loading)"))
+                points.append({
+                    "group": row.get("Group"),
+                    "replicate": plain(row.get("Replicate")),
+                    "target": plain(row.get("Target Band Intensity")),
+                    "divided_by": plain(row.get("Loading Control Intensity")),
+                    "ratio": plain(row.get("Target/Loading Ratio")),
+                    "relative_to_control": plain(row.get("Normalized Value")),
+                })
+            for row in summary_df.to_dict("records"):
+                summary.append({
+                    "group": row.get("Group"),
+                    "n": plain(row.get("Valid Replicates")),
+                    # None without a valid ratio (n = 0): see "note".
+                    "mean": plain(row.get("Normalized Mean")),
+                    "sd": plain(row.get("Normalized SD")),
+                    "sem": plain(row.get("Normalized SEM")),
+                    "ci95_half_width": plain(row.get("95% CI half-width")),
+                    "note": row.get("Note") or None,
+                })
+        following = self._auto_fill_checked
+        return {
+            "protein": self._target_name or name,
+            "divided_by": (self._reference_name or None) if self._divided else None,
+            "divided": bool(self._divided),
+            "values_from": (
+                "the images (the table follows the boxes)" if following
+                else "typed by hand (the table does not follow the images)"
+            ),
+            # Only for a table that follows the images: the cells whose value
+            # was typed over the measured one.
+            "typed_over": self.typed_over(),
+            "groups": list(self._group_names),
+            # As used for the chart: per replicate, one value per group.
+            "target": target,
+            "divided_by_values": reference,
+            "control_group": self.baseline_group_name() if frames is not None else None,
+            "control_group_is": self.control_group_source() if frames is not None else None,
+            "control_group_note": (self.control_group_note() or None) if frames is not None else None,
+            "control_group_mean_ratio": control_mean,
+            "points": points,
+            "summary": summary,
+        }
 
     @staticmethod
     def _sheet_name(base: str, protein: str, used: set[str]) -> str:
@@ -3095,10 +3310,13 @@ class ColumnTableWindow(QMainWindow):
             path = Path(folder) / f"{stem}.pdf"
             return [path] if self.export_current_figure_pdf(path) else []
         shown = self._protein_id
+        typed = self._typed_cells()   # as in export_sections
         written: list[Path] = []
         names: set[str] = set()
         for position, (key, name) in enumerate(self._proteins, start=1):
             self.select_protein(key)
+            if key == shown:
+                self._retype(typed)
             safe = re.sub(r"[^\w.+-]+", "_", name, flags=re.UNICODE).strip("_") or f"target_{position}"
             candidate, counter = safe, 2
             while candidate.casefold() in names:
@@ -3110,6 +3328,7 @@ class ColumnTableWindow(QMainWindow):
                 written.append(path)
         if shown is not None:
             self.select_protein(shown)
+            self._retype(typed)
         return written
 
     def set_export_sheets_provider(self, provider) -> None:
@@ -3122,6 +3341,62 @@ class ColumnTableWindow(QMainWindow):
         if index is None or not 0 <= index < len(self._group_names):
             return ""
         return self._group_names[index]
+
+    def control_group_chosen(self) -> bool:
+        """True when the user chose the control group in use."""
+        return (
+            self._control_choice is not None
+            and self._control_choice == self._negative_control_group_index
+        )
+
+    def control_group_source(self) -> str:
+        """How the control group in use was arrived at, for the exports."""
+        if self._negative_control_group_index is None:
+            return ""
+        if self.control_group_chosen():
+            return CONTROL_CHOSEN
+        return CONTROL_AUTOMATIC
+
+    def control_group_note(self, language: str = LANG_EN) -> str:
+        """Why the control group is not the expected one ("" when it is).
+
+        Nobody chose and the first group has no valid ratio, or the chosen
+        group has none: the first group that has one is used, and said (under
+        the chart in ``language``, in English in the exports).
+        """
+        used = self._negative_control_group_index
+        if used is None or not 0 <= used < len(self._group_names):
+            return ""
+        choice = self._control_choice
+        if choice is not None and choice != used and 0 <= choice < len(self._group_names):
+            return tr(
+                "No valid ratio in the chosen control group ({chosen}): {name}, the first "
+                "group that has one, is used instead.",
+                language,
+                chosen=self._display_group_name(self._group_names[choice]),
+                name=self._display_group_name(self._group_names[used]),
+            )
+        if choice is None and used > 0:
+            return tr(
+                "No valid ratio in {skipped}: {name}, the first group that has one, is the "
+                "control group.",
+                language,
+                skipped=join_group_names(
+                    [self._display_group_name(name) for name in self._group_names[:used]]
+                ),
+                name=self._display_group_name(self._group_names[used]),
+            )
+        return ""
+
+    def start_fresh(self) -> None:
+        """The table of a new experiment: nothing of the one before is kept.
+
+        Group names, the control group, values typed by hand, the value
+        choice and the chart style all go back to how a new window has them,
+        so that what one blot or experiment left behind cannot change the
+        numbers or the labels of the next.
+        """
+        self.restore_state({"follow_images": True, "metric": METRIC_NET})
 
     def has_data(self) -> bool:
         return self._table is not None and self._table_has_data()
@@ -3200,6 +3475,8 @@ class ColumnTableWindow(QMainWindow):
         self._table = None
         self._group_names = [f"Group {_index_to_group_label(i)}" for i in range(self._samples)]
         self._negative_control_group_index = None
+        self._control_choice = None
+        self._measured_cells = {}
         self._negative_control_selection_mode = False
         self._negative_btn = None
         self._header_view = None
@@ -3236,6 +3513,8 @@ class ColumnTableWindow(QMainWindow):
         else:
             if group_index < 0 or group_index >= self._samples:
                 return
+            # The user's choice: kept until another group is chosen.
+            self._control_choice = group_index
             self._negative_control_group_index = group_index
             self._negative_control_selection_mode = False
             if self._negative_btn is not None:
@@ -3502,6 +3781,7 @@ class ColumnTableWindow(QMainWindow):
 
         detail_df = pd.DataFrame(detail_rows)
         detail_df["Control group"] = control_group_name
+        detail_df["Control group is"] = self.control_group_source()
         detail_df["Control group mean (Target/Loading)"] = baseline_mean
         detail_df["Normalized Value"] = detail_df["Target/Loading Ratio"] / baseline_mean
 
@@ -3513,7 +3793,9 @@ class ColumnTableWindow(QMainWindow):
             row = {"Protein": self._target_name} if self._target_name else {}
             row.update({
                 "Group": group_name,
-                "Normalized Mean": stats["mean"] if stats["mean"] is not None else 0.0,
+                # Empty without a valid ratio (n = 0): there is no mean, and 0
+                # would be read as "no signal".
+                "Normalized Mean": stats["mean"],
                 # Empty with one replicate: a spread cannot be calculated from one value.
                 "Normalized SD": stats["sd"],
                 "Normalized SEM": stats["sem"],
@@ -3521,7 +3803,9 @@ class ColumnTableWindow(QMainWindow):
                 "Valid Replicates": int(stats["n"] or 0),
                 "Error bars on the chart": shown,
                 "Control group": control_group_name,
+                "Control group is": self.control_group_source(),
                 "Control group mean (Target/Loading)": baseline_mean,
+                "Note": "" if stats["n"] else NO_VALID_RATIO_NOTE,
             })
             summary_rows.append(row)
 
@@ -3558,7 +3842,14 @@ class ColumnTableWindow(QMainWindow):
             "groups": self._samples,
             "replicates": self._replicates,
             "group_names": list(self._group_names),
-            "baseline": self._negative_control_group_index,
+            # The group the user chose, else the one in use; "baseline_chosen"
+            # tells the two apart, so that a control group nobody chose is
+            # worked out again from the data when the file is opened.
+            "baseline": (
+                self._control_choice if self._control_choice is not None
+                else self._negative_control_group_index
+            ),
+            "baseline_chosen": self._control_choice is not None,
             "follow_images": self._auto_fill_checked,
             "metric": self._metric,
             "style": style_config_to_dict(cfg),
@@ -3575,8 +3866,11 @@ class ColumnTableWindow(QMainWindow):
         self._auto_fill_checked = bool(state.get("follow_images", True))
         if state.get("metric") in (METRIC_NET, METRIC_RAW):
             self._metric = state["metric"]
-        samples = max(1, min(24, int(state.get("groups") or self._samples)))
-        replicates = max(1, min(12, int(state.get("replicates") or self._replicates)))
+        # The size the table had, whatever it was: cutting it to the size of
+        # the fields would drop the values beyond it without a word.  (A size
+        # no table of this app can have is not believed.)
+        samples = _table_side(state.get("groups"), self._samples)
+        replicates = _table_side(state.get("replicates"), self._replicates)
         # Builds the table again at this size, with the choosers showing the
         # values set above.
         self._reset_to_column_table(samples, replicates)
@@ -3584,8 +3878,12 @@ class ColumnTableWindow(QMainWindow):
             if str(name).strip():
                 self._group_names[index] = str(name).strip()
         baseline = state.get("baseline")
-        if isinstance(baseline, int) and 0 <= baseline < self._samples:
+        if isinstance(baseline, int) and not isinstance(baseline, bool) and 0 <= baseline < self._samples:
             self._negative_control_group_index = baseline
+            # A file saved before "baseline_chosen" existed keeps its control
+            # group, as it did then.
+            if state.get("baseline_chosen", True):
+                self._control_choice = baseline
         _copy_style_config_into(
             self._figure_style_config, style_config_from_dict(state.get("style"))
         )
@@ -3678,7 +3976,11 @@ class ColumnTableWindow(QMainWindow):
         lanes = int(measured.get("lanes") or 0)
         replicates = int(measured.get("replicates") or 0)
         if lanes and replicates:
-            self.resize_table(min(lanes, 24), min(replicates, 12), redraw=False)
+            # Every measured row and lane: the mean of a group is taken over
+            # all its replicates, also when there are more than the size
+            # fields offer for a table typed by hand.
+            self.resize_table(lanes, replicates, redraw=False)
+        self._measured_cells = {}
         self._suppress_item_changed = True
         try:
             for rep_index in range(self._replicates):
@@ -3688,6 +3990,9 @@ class ColumnTableWindow(QMainWindow):
                     row = rep_index * self._ROWS_PER_REPLICATE + kind
                     for group in range(self._samples):
                         value = line[group] if line is not None and group < len(line) else None
+                        self._measured_cells[(rep_index, kind, group)] = (
+                            None if value is None else float(value)
+                        )
                         item = self._table.item(row, 2 + group)
                         if item is not None:
                             item.setText("" if value is None else _format_value(value))
@@ -3772,6 +4077,7 @@ class ColumnTableWindow(QMainWindow):
                         kept[(rep_index, kind, group)] = text
         names = list(self._group_names)
         negative = self._negative_control_group_index
+        choice = self._control_choice
         style = _clone_style_config(self._figure_style_config)
         auto_y_title = self._auto_y_title
 
@@ -3784,6 +4090,8 @@ class ColumnTableWindow(QMainWindow):
             self._group_names[index] = name
         if negative is not None and negative < self._samples:
             self._negative_control_group_index = negative
+        if choice is not None and choice < self._samples:
+            self._control_choice = choice
         self._suppress_item_changed = True
         try:
             for (rep_index, kind, group), text in kept.items():
@@ -3823,10 +4131,15 @@ class ColumnTableWindow(QMainWindow):
         ratios_by_group = self._collect_target_loading_ratios()
         if not any(ratios_by_group):
             return False
-        baseline = self._negative_control_group_index
+        # The group the user chose; without a choice, or while that group has
+        # no valid ratio, the first group that has one.  This is worked out
+        # from the values each time, so a group that stood in for an empty
+        # first group on one blot is not carried over to the next, and a
+        # choice of the user comes back as soon as its group has a ratio again.
+        baseline = self._control_choice
         if baseline is None or baseline >= len(ratios_by_group) or not ratios_by_group[baseline]:
-            # Until the user chooses otherwise, the first lane with data is the baseline.
             baseline = next(index for index, values in enumerate(ratios_by_group) if values)
+        if baseline != self._negative_control_group_index:
             self._negative_control_group_index = baseline
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
@@ -3843,11 +4156,13 @@ class ColumnTableWindow(QMainWindow):
         normalized_by_group = [
             [float(value / baseline_mean) for value in values] for values in ratios_by_group
         ]
-        means: list[float] = []
+        means: list[float | None] = []
         errors: list[float] = []
         for values in normalized_by_group:
             if not values:
-                means.append(0.0)
+                # No replicate of this group has a valid ratio: there is no
+                # mean, and 0 would be read as "no signal".
+                means.append(None)
                 errors.append(0.0)
                 continue
             means.append(float(np.mean(np.array(values, dtype=np.float64))))

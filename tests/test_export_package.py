@@ -11,8 +11,8 @@ import pandas as pd
 from PySide6.QtWidgets import QPushButton
 
 from core.report_text import (
-    before_you_submit, figure_legend, join_names, lanes_are_named, methods_document,
-    methods_paragraph,
+    before_you_submit, chart_facts, figure_legend, join_names, lanes_are_named,
+    methods_document, methods_paragraph,
 )
 from test_quantify_flow import FlowCase
 
@@ -112,6 +112,133 @@ class ReportTextTests(unittest.TestCase):
         self.assertEqual(join_names(["a"]), "a")
         self.assertFalse(lanes_are_named(["Group A", "Group B"]))
         self.assertTrue(lanes_are_named(["Group A", "Drug"]))
+
+
+def _chart(groups: list[tuple[str, int]], **changes) -> dict:
+    """The numbers of one chart as the export hands them to the text: (group, n) pairs."""
+    control = next((name for name, count in groups if count), None)
+    entry = {
+        "protein": "pERK",
+        "values_from": "the images (the table follows the boxes)",
+        "typed_over": [],
+        "control_group": control,
+        "control_group_is": "automatic: the first group with a valid ratio",
+        "control_group_note": None,
+        "summary": [
+            {"group": name, "n": count, "mean": 1.0 if count else None} for name, count in groups
+        ],
+    }
+    entry.update(changes)
+    return entry
+
+
+class ChartFactsInTheTextTests(unittest.TestCase):
+    """The text states the n, the control group and the typed values of the chart itself."""
+
+    def test_n_counts_the_valid_ratios_not_the_band_rows(self) -> None:
+        # Four band rows of the target; one loading box holds no band, so no group has four ratios.
+        info = _info(replicates=4, chart=[_chart([("Ctrl", 3), ("Drug", 3)])])
+
+        self.assertIn("mean ± SD of 3 replicates.", methods_paragraph(info))
+        self.assertIn("(mean ± SD, n = 3 replicates)", figure_legend(info))
+
+    def test_groups_with_different_n_are_said_to_differ(self) -> None:
+        info = _info(replicates=4, chart=[_chart([("Ctrl", 3), ("Drug", 3), ("KO", 2)])])
+
+        methods = methods_paragraph(info)
+        self.assertIn(
+            "mean ± SD of 2 to 3 replicates, depending on the group (the workbook gives the n "
+            "of each group, sheet Figure Summary).", methods,
+        )
+        self.assertNotIn("of 4 replicates", methods)
+        self.assertIn("(mean ± SD, n = 2 to 3 replicates per group)", figure_legend(info))
+        self.assertTrue(any("Fewer than three" in note for note in before_you_submit(info)))
+
+    def test_a_group_of_one_is_said_to_have_no_error_bar(self) -> None:
+        info = _info(chart=[_chart([("Ctrl", 3), ("Drug", 1)])])
+
+        self.assertIn("a group with one replicate has no error bar", methods_paragraph(info))
+
+    def test_a_group_without_a_valid_ratio_is_named(self) -> None:
+        info = _info(chart=[_chart([("Ctrl", 3), ("Drug", 0), ("KO", 3)])])
+
+        methods = methods_paragraph(info)
+        self.assertIn("mean ± SD of 3 replicates.", methods)       # of the groups that have any
+        self.assertIn(
+            "No valid ratio was obtained for Drug: no mean is given for such a group, and the "
+            "chart shows NA in its place.", methods,
+        )
+        self.assertIn(
+            "NA marks a group for which no valid ratio was obtained (Drug).", figure_legend(info)
+        )
+
+    def test_a_control_group_that_is_not_the_first_is_explained(self) -> None:
+        note = "No valid ratio in Ctrl: Drug, the first group that has one, is the control group."
+        info = _info(chart=[_chart([("Ctrl", 0), ("Drug", 3)], control_group_note=note)])
+
+        methods = methods_paragraph(info)
+        self.assertIn("relative to the mean ratio of Drug.", methods)   # not info["baseline"]
+        self.assertIn(note, methods)
+        self.assertIn("ratio relative to Drug (", figure_legend(info))
+
+    def test_each_protein_is_named_with_its_own_control_group(self) -> None:
+        info = _info(targets=["pERK", "ERK"], chart=[
+            _chart([("Ctrl", 3), ("Drug", 3)]),
+            _chart([("Ctrl", 0), ("Drug", 3)], protein="ERK"),
+        ])
+
+        self.assertIn(
+            "the control group of each protein (pERK: Ctrl; ERK: Drug)", methods_paragraph(info)
+        )
+        self.assertIn("No valid ratio was obtained for Ctrl (ERK)", methods_paragraph(info))
+
+    def test_values_typed_over_measured_ones_are_disclosed(self) -> None:
+        typed = [{"replicate": 1, "group": "Drug", "row": "target", "measured": 20.5, "used": 50.0}]
+        info = _info(chart=[_chart([("Ctrl", 3), ("Drug", 3)], typed_over=typed)])
+
+        self.assertIn(
+            "1 value of the data table was typed over the measured value and used for the chart "
+            "and the workbook", methods_paragraph(info),
+        )
+        self.assertNotIn("typed", methods_paragraph(_info(chart=[_chart([("Ctrl", 3)])])))
+        rows = dict(chart_facts(info["chart"]))
+        self.assertEqual(
+            rows["Typed over"], "Replicate 1, Drug, target: measured 20.5, used 50.0"
+        )
+        self.assertIn("typed over the measured value", rows["Values typed by hand"])
+
+    def test_a_table_typed_by_hand_is_disclosed(self) -> None:
+        info = _info(chart=[_chart(
+            [("Ctrl", 3), ("Drug", 3)],
+            values_from="typed by hand (the table does not follow the images)",
+        )])
+
+        self.assertIn(
+            "The values of the data table were typed by hand", methods_paragraph(info)
+        )
+
+    def test_the_workbook_method_sheet_names_control_group_and_empty_groups(self) -> None:
+        note = "No valid ratio in Ctrl: Drug, the first group that has one, is the control group."
+        rows = dict(chart_facts([
+            _chart([("Ctrl", 0), ("Drug", 3)], control_group_note=note),
+        ]))
+
+        self.assertEqual(
+            rows["Control group"],
+            f"Drug (automatic: the first group with a valid ratio). {note}",
+        )
+        self.assertTrue(rows["Groups without a valid ratio"].startswith("Ctrl: no replicate"))
+        self.assertNotIn("Values typed by hand", rows)
+        self.assertEqual(chart_facts([]), [])
+
+    def test_the_checklist_says_what_the_n_counts(self) -> None:
+        notes = before_you_submit(_info())
+
+        self.assertTrue(any(
+            "counts the band rows that gave a valid ratio" in note
+            and "independent experiments, separate membranes or several exposures" in note
+            for note in notes
+        ))
 
 
 class ExportPackageTests(FlowCase):

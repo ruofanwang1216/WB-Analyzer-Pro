@@ -129,6 +129,37 @@ protein (two rows with the same name, usually on two blots): with one, none
 is drawn and the chooser is greyed. **Data points** beside the chooser draws
 every replicate as a point on its bar.
 
+**The control group.** Every ratio is shown relative to the mean ratio of one
+group. Unless you choose one (**Choose control group**, then a click on the
+group's header), it is the first group that has a valid ratio: usually the
+first lane. It is worked out for each blot from its own values, so a blot
+opened or run after another one never takes over that one's control group.
+A group you chose is kept (also in a saved experiment); while it has no valid
+ratio, the first group that has one stands in. Whenever the control group is
+not the first or the chosen group, a line under the chart says so, and so do
+the workbook (columns **Control group** and **Control group is**), the methods
+text and the analysis record.
+
+**A group without a valid ratio** (no replicate of it has both a target value
+and a value above zero to divide it by) has no mean. The chart shows **NA**
+in its place, not a bar of height zero; in the workbook its mean is an empty
+cell with n = 0 and a note. A target that really measures zero over a good
+loading band is a mean of 0 and keeps its place on the axis.
+
+**How many replicates.** The n of a group is the number of its valid ratios,
+which can differ between groups (a lane left empty, a loading box without a
+band). The workbook gives the n of every group, and the methods text and the
+legend say "2 to 3 replicates per group" when they differ. The app counts band
+rows: it cannot know whether they are independent experiments, separate
+membranes or several exposures of one membrane, so that is yours to state.
+When a target row and its loading row are on different image files, the rows
+are paired in the order the files were opened; the export notes each such
+replicate ("the target and what it is divided by are on different images"), so
+check that pairing in the data table before you report it.
+
+The data table holds every measured row and lane, however many there are.
+(Only a table typed by hand is limited, to 24 groups and 12 replicates.)
+
 The value in the table and chart is the **net volume**: what stands above a
 baseline drawn under the band on its lane profile. **Raw volume** (the sum of
 the pixel values inside the box) can be chosen instead.
@@ -643,7 +674,24 @@ in the same file, with its labels, size marks, texts and lines.
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
 
 The methods and legend text are generated from what was actually done (net or
-raw volume, loading control, baseline, number of replicates, saturation, gamma).
+raw volume, loading control, control group, number of valid replicates per
+group, saturation, gamma).
+
+`analysis_record.json` also holds, under `chart`, the numbers of each chart as
+the workbook has them: the values the chart was made from, the control group
+and how it was arrived at, every point (target, value divided by, ratio, value
+relative to the control group) and every group (n, mean, SD, SEM, 95% CI; a
+group without a valid ratio has `null` for its mean and a note). Every number
+of a chart can be worked out again from this record alone. `data_table` holds
+what was measured on the images.
+
+**Values typed into the table.** While the table follows the images you can
+still type into a cell. The typed value is used for the chart and the workbook
+until the next measurement writes the measured value back. The export does
+not hide this: `methods.txt`, the workbook's **Method** sheet and the record
+(`chart`, `typed_over`) list each such cell with the measured value and the
+value used. A table that does not follow the images at all (the **Fill from
+the images** box is not ticked) is marked as typed by hand in the same places.
 
 `band_audit.pdf` is for whoever wants to check a number: each box with the
 blot around it (the box in orange, the two ends of its
@@ -725,7 +773,10 @@ python3 main.py --batch --out results --background strips blots/   # background 
   "nothing boxed", and boxes without a band are counted in the summary.
 
 These are the steps the window runs, so the numbers are the ones you see on
-screen. The output folder holds one export folder per input, and two tables:
+screen. Every input starts from an empty data table: the group names, the
+control group, the raw or net choice and values typed for one input do not
+reach the next, so an input gives the same numbers whatever was run before it.
+The output folder holds one export folder per input, and two tables:
 
 | File | What it is |
 | --- | --- |

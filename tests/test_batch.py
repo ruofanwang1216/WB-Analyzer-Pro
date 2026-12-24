@@ -148,6 +148,50 @@ class BatchRunTests(FlowCase):
         record = json.loads((self.out / "run one" / "analysis_record.json").read_text("utf-8"))
         self.assertEqual(record["experiment_file"], str(saved))
 
+    def test_one_input_leaves_nothing_in_the_data_table_for_the_next(self) -> None:
+        # An experiment with its own group names, control group and raw volumes,
+        # then a plain blot: the blot is worked out as if it had been run alone.
+        import pandas as pd
+
+        from core.quant_session import METRIC_RAW
+        from gui.figure_generation import CONTROL_AUTOMATIC, CONTROL_CHOSEN
+
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        table._group_names[2] = "Rescue"
+        table._negative_btn.click()
+        table._on_group_header_clicked(2)
+        window._on_quant_metric_changed(METRIC_RAW)
+        self._pump()
+        saved = window.save_experiment(self.folder / "with choices.wbexp")
+        blot = self._blot_file()
+
+        self.assertEqual(self._run(saved, blot), 0)
+
+        def chart(folder: str) -> dict:
+            record = json.loads((self.out / folder / "analysis_record.json").read_text("utf-8"))
+            return record | {"points": pd.read_excel(
+                self.out / folder / "results.xlsx", sheet_name="Figure Calculations"
+            )}
+
+        first, second = chart("with choices"), chart("blot")
+        self.assertEqual(first["chart"][0]["control_group"], "Rescue")
+        self.assertEqual(first["chart"][0]["control_group_is"], CONTROL_CHOSEN)
+        self.assertEqual(first["value_used"], "raw_volume")
+        # The blot after it: default names, the first group as control group, net volumes.
+        self.assertEqual(second["chart"][0]["control_group"], "Group A")
+        self.assertEqual(second["chart"][0]["control_group_is"], CONTROL_AUTOMATIC)
+        self.assertEqual(second["chart"][0]["groups"][2], "Group C")
+        self.assertEqual(second["value_used"], "net_volume")
+        self.assertEqual(set(second["points"]["Control group"]), {"Group A"})
+        self.assertEqual(float(second["points"]["Normalized Value"][0]), 1.0)
+        # ... and the same numbers as when it is the only input.
+        self.out = self.folder / "alone"
+        self.assertEqual(self._run(blot), 0)
+        alone = chart("blot")
+        self.assertEqual(second["chart"], alone["chart"])
+        self.assertEqual(second["data_table"], alone["data_table"])
+
     def test_lanes_are_used_for_detect_band(self) -> None:
         blot = self._blot_file()
 

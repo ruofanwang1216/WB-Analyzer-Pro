@@ -559,6 +559,8 @@ _ZH_CN: dict[str, str] = {
 
     # ── Standard dialog buttons ───────────────────────────────────────────────
     "Control group: {name} (mean = {value})": "对照组：{name}（均值 = {value}）",
+    "No valid ratio in {skipped}: {name}, the first group that has one, is the control group.": "{skipped} 没有有效比值：以第一个有有效比值的组 {name} 作为对照组。",
+    "No valid ratio in the chosen control group ({chosen}): {name}, the first group that has one, is used instead.": "所选的对照组（{chosen}）没有有效比值：暂时改用第一个有有效比值的组 {name}。",
     "Divide by": "除以",
     "Divided by": "除以",
     "Error bars": "误差线",

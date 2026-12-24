@@ -1630,6 +1630,12 @@ class QuantifyMixin:
                         "or to put right: two bands at one box, a band without a box, a band "
                         "wider than its box, a ratio that cannot be worked out"),
         ]
+        from core.report_text import chart_facts
+
+        # What the charts of this export were made from (written a moment ago
+        # with the sheets of the data table): the control group and how it was
+        # arrived at, groups without a valid ratio, values typed by hand.
+        method += chart_facts(table.last_chart_records() if table is not None else [])
         notices = notice_lines(session.warnings(), LANG_EN)
         return {
             "Band measurements": pd.DataFrame(session.records()),
