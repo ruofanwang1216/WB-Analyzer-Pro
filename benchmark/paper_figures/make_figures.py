@@ -91,7 +91,7 @@ def git(*args: str) -> str:
 
 def script_commit() -> str:
     head = git("rev-parse", "--short", "HEAD")
-    dirty = git("status", "--porcelain", "--", str(HERE.relative_to(ROOT)), "core")
+    dirty = git("status", "--porcelain", "--untracked-files=no", "--", str(HERE.relative_to(ROOT)), "core")
     return head + ("+uncommitted" if dirty and dirty != "unknown" else "")
 
 
