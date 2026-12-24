@@ -90,6 +90,27 @@ class AboutDialogTests(unittest.TestCase):
         # The citation itself is not translated: it is pasted into a paper.
         self.assertIn(CITATION, self._texts(dialog))
 
+    def test_no_line_is_cut_off_in_either_language(self) -> None:
+        for language in (LANG_EN, LANG_ZH_CN):
+            with patch("gui.about_dialog.CITED_VERSION", "0.0.1"):
+                dialog = AboutDialog(language=language)
+            dialog.show()
+            self._app.processEvents()
+            wrapped = [label for label in dialog.findChildren(QLabel) if label.wordWrap()]
+            self.assertGreaterEqual(len(wrapped), 6)
+            for label in wrapped:
+                with self.subTest(language=language, text=label.text()[:30]):
+                    self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
+                    self.assertLessEqual(
+                        label.mapTo(dialog, label.rect().bottomLeft()).y(), dialog.height()
+                    )
+            # Buttons stay inside the window too.
+            self.assertLessEqual(
+                dialog._close_btn.mapTo(dialog, dialog._close_btn.rect().bottomRight()).x(),
+                dialog.width(),
+            )
+            dialog.close()
+
     def test_close_button_closes_the_window(self) -> None:
         dialog = AboutDialog()
         dialog.show()

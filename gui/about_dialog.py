@@ -3,7 +3,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import (
+    QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton, QVBoxLayout,
+)
 
 from config.settings import (
     APP_LICENSE, APP_NAME, CITATION, CITED_VERSION, COLOR_BORDER, COLOR_TEXT_MUTED,
@@ -16,6 +18,11 @@ from utils.i18n import LANG_EN, tr
 _LIBRARY_NAMES = {"python": "Python"}
 # Written in the source palette; gui.theming gives each theme its own colours.
 _SMALL = f"font-size: 11px; color: {COLOR_TEXT_MUTED};"
+# The window has one width.  Every wrapped line is given the width between
+# the margins, so its height is that of its text at this width on any system
+# and the window is as tall as its lines: no line is ever cut off.
+_WIDTH = 460
+_MARGIN = 22
 
 
 def environment_text() -> str:
@@ -39,11 +46,11 @@ class AboutDialog(QDialog):
         self._language = language
         self.setObjectName("about_dialog")
         self.setWindowTitle(tr("About {name}", language, name=APP_NAME))
-        self.setMinimumWidth(460)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(22, 20, 22, 16)
+        root.setContentsMargins(_MARGIN, 20, _MARGIN, 16)
         root.setSpacing(6)
+        root.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
 
         self._name_lbl = QLabel(APP_NAME)
         self._name_lbl.setObjectName("about_name")
@@ -136,6 +143,7 @@ class AboutDialog(QDialog):
         """A wrapped line the user can select and copy."""
         label = QLabel(text)
         label.setWordWrap(True)
+        label.setFixedWidth(_WIDTH - 2 * _MARGIN)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         return label
 
