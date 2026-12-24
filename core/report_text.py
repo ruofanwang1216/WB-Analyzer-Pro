@@ -429,7 +429,8 @@ def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
         "DISPLAY SETTINGS",
     ]
     out.extend(display_settings_lines(info) or ["No image."])
-    out += ["", "NOTICES (as listed under Band rows at export)"]
+    out += ["", "NOTICES (everything noted at export; the list under Band rows shows only "
+                "what is left to decide)"]
     notices = list(info.get("notices", []))
     out.extend(f"{number}. {line}" for number, line in enumerate(notices, start=1))
     if not notices:

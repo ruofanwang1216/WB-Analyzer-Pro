@@ -238,7 +238,10 @@ class ResultsPanelTests(unittest.TestCase):
             if not table.isColumnHidden(column):
                 self.assertGreaterEqual(table.columnWidth(column), metrics.horizontalAdvance(title))
 
-    def test_saturated_boxes_are_marked_on_their_line_and_explained_below(self) -> None:
+    def test_saturated_boxes_are_marked_on_their_line_and_not_listed_below(self) -> None:
+        from core.notice_text import notice_lines
+        from utils.i18n import LANG_EN
+
         self.panel.show_session(self.session)
 
         table = self.panel._rows_table
@@ -246,10 +249,18 @@ class ResultsPanelTests(unittest.TestCase):
         plain = table.item(0, saturated).foreground().color()
         self.assertEqual(table.item(4, saturated).text(), "4")
         self.assertNotEqual(table.item(4, saturated).foreground().color(), plain)
-        self.assertFalse(self.panel._warning_label.isHidden())
-        self.assertIn("“<i><u>blot.tif</u></i>” row 2 (lanes 2–3)", self.panel._warning_label.text())
-        self.assertIn("<b>Saturated</b>: ", self.panel._warning_label.text())
-        self.assertIn("shorter exposure", self.panel._warning_label.toolTip())
+        # Saturation asks nothing of the user: it is not in the list under
+        # the rows, and the export still says it.
+        self.assertIn("saturated", [code for code, _details in self.session.warnings()])
+        self.assertNotIn("Saturated", self.panel._warning_label.text())
+        self.assertNotIn("shorter exposure", self.panel._warning_label.toolTip())
+        self.assertEqual(self.panel.notice_lines(), [])
+        self.assertTrue(self.panel._notice_header.isHidden())
+        exported = notice_lines(self.session.warnings(), LANG_EN)
+        self.assertTrue(any(
+            "\u201cblot.tif\u201d row 2 (lanes 2\u20133)" in line and "shorter exposure" in line
+            for line in exported
+        ), exported)
 
     def test_picking_a_role_reports_the_row(self) -> None:
         self.panel.show_session(self.session)

@@ -354,13 +354,19 @@ class QuantifyMixin:
         strongest one.  ``limits`` are the top and bottom of the region the
         boxes were asked for, which they do not leave.
 
+        Neighbouring boxes whose bands run into each other are then made to
+        meet at the lowest point between the two bands (the boxes of such a
+        row then differ in width).
+
         A box that begins on the flank of a stronger band is then moved off
         it, to the valley inside the box, and a box that reaches past the
         rows that are counted is cut back to them (no value changes by
         that), so that what a box frames is what was measured.
         """
         from core import band_clarity
-        from core.box_fit import end_where_counting_ends, fit_boxes_to_bands, off_the_flank
+        from core.box_fit import (
+            end_where_counting_ends, fit_boxes_to_bands, meet_in_the_valley, off_the_flank,
+        )
 
         canvas = self._image_panels[slot_index].canvas
         raw = canvas.raw_pixels_for_estimation()
@@ -381,14 +387,20 @@ class QuantifyMixin:
         fixed.update(rows_of[len(new):])
         try:
             noise = self._quant_pixel_noise(slot_index)
+            has_band = band_clarity.boxes_seen(
+                pixels, rects, light_on_dark=light_on_dark, noise=noise,
+            )
             fitted = fit_boxes_to_bands(
                 raw, rects, rows_of,
                 noise=noise, image_height=float(size.height()),
                 light_on_dark=light_on_dark, to_canvas=self._quant_to_canvas(slot_index),
-                counts=band_clarity.boxes_seen(
-                    pixels, rects, light_on_dark=light_on_dark, noise=noise,
-                ),
-                fixed_rows=fixed, limits=limits,
+                counts=has_band, fixed_rows=fixed, limits=limits,
+            )
+            # Then side to side: two bands that run into each other are
+            # parted at the lowest point between them.
+            fitted = meet_in_the_valley(
+                pixels, fitted, rows_of,
+                noise=noise, light_on_dark=light_on_dark, fixed_rows=fixed, seen=has_band,
             )
             placed = dict(
                 noise=noise, light_on_dark=light_on_dark,
@@ -1056,6 +1068,36 @@ class QuantifyMixin:
             log.exception("Checking the boxes for bands failed")
             return [True] * len(band_rois)
 
+    def _quant_seen_on_the_curve(
+        self, slot_index: int, raw: np.ndarray, band_rois: list[dict],
+        results: list[dict], seen: list[bool],
+    ) -> list[bool]:
+        """``seen`` with the boxes beside a stronger band judged on their lane curve.
+
+        Beside a stronger band the strips above and below a box lie on that
+        band, so ``_quant_bands_seen`` finds no band in a box whose lane curve
+        shows one (``band_clarity.seen_on_the_lane_curve``).  A box that
+        measures no more than an empty one stays without a band.
+        """
+        from core import band_clarity
+        from core.blank import TIER_NOT_ABOVE
+        from core.measure import METHOD_PROFILE
+
+        if (
+            all(seen) or len(results) != len(band_rois)
+            or self._quant_session.background_method != METHOD_PROFILE
+        ):
+            return seen
+        try:
+            return band_clarity.seen_on_the_lane_curve(
+                raw, band_rois, seen,
+                noise=self._quant_pixel_noise(slot_index),
+                never=[m.get("Blank tier") == TIER_NOT_ABOVE for m in results],
+            )
+        except Exception:  # a check must never stop the measurement
+            log.exception("Checking the lane curves for bands failed")
+            return seen
+
     def _quant_pixel_noise(self, slot_index: int) -> float:
         """The pixel noise of one image as shown (worked out once per image)."""
         from core import band_clarity
@@ -1329,6 +1371,7 @@ class QuantifyMixin:
                 results = []
             self._quant_correct_for_blank(slot_index, raw, band_rois, results)
             seen = self._quant_bands_seen(slot_index, band_rois)
+            seen = self._quant_seen_on_the_curve(slot_index, raw, band_rois, results, seen)
             canvas.set_auto_bands_seen(seen)
             canvas.baseline_tip = tr(
                 "Click the box to see its baseline: its two ends as teal dashed lines, and "
@@ -1532,7 +1575,12 @@ class QuantifyMixin:
             ("Band seen", "no: the strongest third of the box's lines stands less than 2 pixel-noise "
                           "levels above the background strips, and the box is either within the "
                           "noise of a box of its size or under a quarter of the strongest band "
-                          "of its image, so it holds no visible band"),
+                          "of its image, so it holds no visible band"
+                          + (". With a stronger band within 15 pixels (the strips then lie on "
+                             "that band) a box is yes all the same when its lane profile has a "
+                             "peak of its own: a valley on each side and the top 5 times the "
+                             "noise of a row of the box above the baseline. A box that is not "
+                             "above blank stays no" if profiled else "")),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]
@@ -1568,10 +1616,13 @@ class QuantifyMixin:
                                  "or on the surface of the lanes of its row: every three-column "
                                  "strip of every lane is read on its own, and a band is a row that "
                                  "at least 40% of the strips mark with a top or a step"),
-            ("Notices", "What was shown under Band rows when this was exported: boxes without "
-                        "a band, saturation, a band cut by its box, two bands at one box, a "
-                        "band left without a box, a value that changes by 20% or more when "
-                        "the box is redrawn a pixel or two away, lanes without a ratio"),
+            ("Notices", "Everything that was noted about the measured rows when this was "
+                        "exported: boxes without a band, saturation, a band cut by its box, two "
+                        "bands at one box, a band left without a box, a value that changes by "
+                        "20% or more when the box is redrawn a pixel or two away, lanes without "
+                        "a ratio. The list under Band rows shows only what is left to decide "
+                        "or to put right: two bands at one box, a band without a box, a band "
+                        "wider than its box, a ratio that cannot be worked out"),
         ]
         notices = notice_lines(session.warnings(), LANG_EN)
         return {

@@ -23,6 +23,15 @@ Lanes without a band that is seen, and lanes whose band stands on the tail of
 a stronger band, do not count for the height (their profile says nothing
 about how tall the band is), but their boxes are resized with the row.
 
+Then neighbouring boxes meet where their bands meet
+(``meet_in_the_valley``).  Detect Band gives the boxes of a row one width,
+and where two bands run into each other no boxes of one width hold both of
+them from side to side: the side two boxes share then lies a few columns
+off the lowest point between the two bands, and the end of one band is in the
+box of the other.  That side is put at the lowest point between the two
+bands, and the two boxes are as wide as their bands.  The tops and bottoms
+stay as they were fitted.
+
 Then a box is taken off the flank of a stronger band (``off_the_flank``).  A
 box whose first or last row is its strongest is measured as a band that leans
 on a stronger one, with a level baseline from its other end; one row up or
@@ -58,6 +67,17 @@ FEWEST_ROWS = 3
 STANDS_OUT = 5.0
 #: Values are the same when they differ by less than this share (rounding).
 SAME_VALUE = 1e-9
+#: Two neighbouring bands of a row run into each other when the line across
+#: them stays above this share of the lower of their tops: the quarter of
+#: its top above which Detect Band takes a line to lie in a band
+#: (``lane_auto_detect._row_extent``), so that neither band ends between them.
+RUN_TOGETHER = 0.25
+#: The dip between two such bands is one when both tops stand this many times
+#: the noise of a column of the boxes above its lowest point.
+DIP_NOISE = 5.0
+#: Boxes meet in the valley when no more than this share of the narrower one
+#: (two columns at least) lies between them.
+MEETING_GAP = 0.2
 
 Rect = tuple[float, float, float, float]
 
@@ -114,6 +134,114 @@ def rows_needed(curve: dict[str, Any], target: float = TARGET_SHARE) -> tuple[in
             add_below += 1
             held += down
     return add_above, add_below
+
+
+def meet_in_the_valley(
+    pixels: np.ndarray,
+    rects: Sequence[Rect],
+    rows_of: Sequence[Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+    fixed_rows: Sequence[Any] = (),
+    seen: Sequence[bool] | None = None,
+) -> list[Rect]:
+    """The boxes of Detect Band, neighbours meeting at the lowest point between their bands.
+
+    ``pixels`` is the image as shown, ``rects`` the boxes (x, y, width,
+    height) on it, ``rows_of`` the band row of each box, ``noise`` the pixel
+    noise of the image.  For every two neighbouring boxes of a row the line
+    across them is read: the mean of every column over the rows of the two
+    boxes, lightly smoothed.  The top of each band is the highest point of
+    that line in the middle of its box.  The two bands run into each other
+    when the line between the two tops stays above ``RUN_TOGETHER`` of the
+    lower top (measured from the membrane beside the row), and has a dip
+    there: both tops ``DIP_NOISE`` times the noise of a column above its
+    lowest point.  The side the two boxes share is then put at that lowest
+    point, so that each box holds its band up to where the next one begins.
+
+    Nothing is changed
+
+    - between two bands with a gap of membrane between them (each box holds
+      its band from foot to foot already);
+    - where the line has no dip (one smear: there is no place to part it);
+    - between boxes that lie apart by more than ``MEETING_GAP`` of the
+      narrower one;
+    - where a box would be left narrower than half of what it was;
+    - beside a box without a band (``seen``, one answer per box, where it is
+      given): an empty box has no band to part from its neighbour;
+    - in the band rows of ``fixed_rows``.
+
+    Returns the boxes in the same order; their tops and bottoms are
+    unchanged.  The boxes of a row may then differ in width.
+    """
+    boxes: list[Rect] = [tuple(float(value) for value in rect) for rect in rects]
+    image = np.asarray(pixels)
+    if image.ndim == 3:
+        image = image[:, :, :3].astype(np.float64).mean(axis=2)
+    if image.ndim != 2 or not boxes or noise <= 0:
+        return boxes
+    height, width = image.shape
+    fixed = set(fixed_rows)
+    sign = 1.0 if light_on_dark else -1.0
+    has_band = [True] * len(boxes) if seen is None else [bool(answer) for answer in seen]
+    by_row: dict[Any, list[int]] = {}
+    for index, row in enumerate(rows_of):
+        if row not in fixed:
+            by_row.setdefault(row, []).append(index)
+    for members in by_row.values():
+        if len(members) < 2:
+            continue
+        members = sorted(members, key=lambda index: boxes[index][0])
+        first = int(max(0, np.floor(min(boxes[index][1] for index in members))))
+        last = int(min(height, np.ceil(max(boxes[index][1] + boxes[index][3] for index in members))))
+        widest = max(boxes[index][2] for index in members)
+        left = int(max(0, np.floor(boxes[members[0]][0] - widest / 2.0)))
+        right = int(min(width, np.ceil(boxes[members[-1]][0] + boxes[members[-1]][2] + widest / 2.0)))
+        if last - first < 1 or right - left < 3:
+            continue
+        line = sign * image[first:last, left:right].astype(np.float64).mean(axis=0)
+        padded = np.concatenate([line[:1], line, line[-1:]])
+        line = (padded[:-2] + 2.0 * padded[1:-1] + padded[2:]) / 4.0
+        membrane = float(np.percentile(line, 2.0))
+        column_noise = float(noise) / np.sqrt(float(last - first))
+        # The top of each band: the highest point in the middle of its box.
+        tops: list[int | None] = []
+        for index in members:
+            x, _y, box_width, _height = boxes[index]
+            a = int(np.clip(np.floor(x + 0.2 * box_width) - left, 0, len(line) - 1))
+            b = int(np.clip(np.ceil(x + 0.8 * box_width) - left, a + 1, len(line)))
+            tops.append(a + int(np.argmax(line[a:b])) if b > a else None)
+        for position in range(len(members) - 1):
+            one, other = members[position], members[position + 1]
+            top_one, top_other = tops[position], tops[position + 1]
+            if top_one is None or top_other is None or top_other - top_one < 3:
+                continue
+            if not (has_band[one] and has_band[other]):
+                continue        # a box without a band beside it
+            ax, ay, aw, ah = boxes[one]
+            bx, by, bw, bh = boxes[other]
+            if bx - (ax + aw) > max(2.0, MEETING_GAP * min(aw, bw)):
+                continue
+            between = line[top_one:top_other + 1]
+            lowest = float(between.min())
+            lower_top = min(float(line[top_one]), float(line[top_other]))
+            if lowest - membrane <= RUN_TOGETHER * (lower_top - membrane):
+                continue        # membrane between the two bands
+            if lower_top - lowest < DIP_NOISE * column_noise:
+                continue        # no dip: nowhere to part them
+            at = np.flatnonzero(between <= lowest + 1e-9)
+            valley = top_one + int(at[len(at) // 2])
+            if valley <= top_one or valley >= top_other:
+                continue
+            # The side goes to the edge of the lowest column that lies
+            # towards its lower neighbour.
+            edge = float(left + (valley if line[valley - 1] < line[valley + 1] else valley + 1))
+            if edge - ax < max(3.0, aw / 2.0) or bx + bw - edge < max(3.0, bw / 2.0):
+                continue
+            boxes[one] = (ax, ay, edge - ax, ah)
+            boxes[other] = (edge, by, bx + bw - edge, bh)
+    return boxes
 
 
 def _free_rows(rect: Rect, others: Sequence[Rect]) -> tuple[float, float]:

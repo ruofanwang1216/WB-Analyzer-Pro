@@ -37,7 +37,7 @@ from core.quant_session import (
 from gui import theming
 from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
-from core.notice_text import notice_lines
+from core.notice_text import notice_lines, to_decide
 
 _ROLE_LABELS = (
     (ROLE_TARGET, "Target"),
@@ -270,7 +270,9 @@ class ResultsPanel(QWidget):
         self._session = session
         rows = session.rows()
         self._records = session.records()
-        self._warnings = session.warnings()
+        # Only what is left for the user to decide or to put right: the export
+        # writes every notice (``core.notice_text.TO_DECIDE``).
+        self._warnings = to_decide(session.warnings())
         self._row_keys = [row.key for row in rows]
         self._row_proteins = [row.protein for row in rows]
         self._first_lines = []
@@ -547,8 +549,9 @@ class ResultsPanel(QWidget):
         arrow = "▾" if self._notice_header.isChecked() else "▸"
         self._notice_header.setText(f"{arrow} {text}")
         self._notice_header.setToolTip(tr(
-            "What to check before trusting the numbers. Click to fold or unfold. "
-            "The same lines go into the export.", self._language,
+            "What is left for you to decide or to put right. Click to fold or unfold. "
+            "The export lists these lines and what is only good to know (saturated "
+            "pixels, a box without a band).", self._language,
         ))
 
     def _on_notices_toggled(self, shown: bool) -> None:
@@ -556,7 +559,7 @@ class ResultsPanel(QWidget):
         self._warning_label.setVisible(shown and getattr(self, "_notice_count", 0) > 0)
 
     def notice_lines(self) -> list[str]:
-        """The notices as whole sentences (the tooltip and the export), without their numbers."""
+        """The notices that are listed, as whole sentences (the tooltip), without their numbers."""
         return notice_lines(self._warnings, self._language)
 
     def _delete_button(self, index: int) -> QToolButton | None:

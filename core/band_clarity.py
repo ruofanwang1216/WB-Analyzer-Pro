@@ -18,6 +18,15 @@ well beyond what noise does to a box of its size and it is not small beside
 the strongest band of the same image; uneven background is a few percent of
 the strong bands, a faint band on a faint blot is not.
 
+Close beside a stronger band the strips above and below a box do not lie on
+background: one lies on the flank of the stronger band, the other often on
+the next band.  A faint band between them then has no contrast, although its
+lane curve shows a peak of its own and the baseline under that peak is what
+is measured.  Such a box is judged on its lane curve instead
+(``seen_on_the_lane_curve``): a band is seen when the curve has a valley on
+each side of the band and the top stands ``OWN_PEAK`` times the noise of a row
+of the box above the baseline between the two valleys.
+
 Qt-free; the boxes are (x, y, width, height) in the pixels given.
 """
 from __future__ import annotations
@@ -26,7 +35,7 @@ from typing import Sequence
 
 import numpy as np
 
-from core.measure import background_strips
+from core.measure import ANCHOR_VALLEY, background_strips, lane_curve, profile_background
 
 Box = tuple[float, float, float, float]
 
@@ -39,6 +48,9 @@ FAINT_SIGNIFICANCE = 8.0
 FAINT_SHARE = 0.25
 # Fewer boxes with a band than this share of all boxes: the detection found noise.
 MIN_SEEN_SHARE = 0.5
+# Beside a stronger band: the top of the lane curve stands this many times the
+# noise of a row of the box above the baseline between its two valleys.
+OWN_PEAK = 5.0
 
 
 def to_gray(pixels: np.ndarray) -> np.ndarray:
@@ -170,5 +182,79 @@ def boxes_seen(
         out.append(
             contrast >= SEEN_CONTRAST
             or (significance >= FAINT_SIGNIFICANCE and contrast >= FAINT_SHARE * strongest)
+        )
+    return out
+
+
+def peak_of_its_own(
+    raw_image: np.ndarray,
+    spec: dict,
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+) -> bool:
+    """Whether the lane curve of a box has a peak of its own.
+
+    ``spec`` is the box as for ``measure.profile_background``; ``noise`` the
+    pixel noise of the image.  A peak of its own: the baseline of the box
+    runs from a valley above the band to a valley below it (not from the edge
+    of the box, and not from the foot of a slope), and between the two the
+    curve rises ``OWN_PEAK`` times the noise of a row of the box above the
+    baseline.
+    """
+    if noise <= 0:
+        return False
+    found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
+    if found["net"] is None or tuple(found["kinds"] or ()) != (ANCHOR_VALLEY, ANCHOR_VALLEY):
+        return False
+    curve = lane_curve(raw_image, spec, light_on_dark=light_on_dark, margin=0)
+    if curve is None:
+        return False
+    values = np.array(
+        [np.nan if value is None else float(value) for value in curve["values"]], dtype=float
+    )
+    rows = int(curve["first_row"]) + np.arange(len(values))
+    end_above, end_below = (int(row) for row in curve["ends"])
+    if end_below <= end_above:
+        return False
+    between = (rows >= end_above) & (rows <= end_below) & np.isfinite(values)
+    if not between.any():
+        return False
+    baseline = np.interp(rows[between], (end_above, end_below), curve["line"])
+    top = float((values[between] - baseline).max())
+    width = max(1.0, float(spec["rect"][2]))
+    return top >= OWN_PEAK * float(noise) / float(np.sqrt(width))
+
+
+def seen_on_the_lane_curve(
+    raw_image: np.ndarray,
+    band_rois: Sequence[dict],
+    seen: Sequence[bool],
+    *,
+    noise: float,
+    never: Sequence[bool] | None = None,
+) -> list[bool]:
+    """``seen`` with the boxes beside a stronger band judged on their lane curve.
+
+    ``band_rois`` are the boxes as they are measured on the lane profile
+    (``roi["profile"]``, and ``roi["near_stronger"]`` as
+    ``measure.set_baseline_reach`` left it); ``seen`` what ``boxes_seen``
+    said of them.  A box in which no band was seen, with a stronger band
+    close above or below, is seen after all when its lane curve has a peak of
+    its own (``peak_of_its_own``).  ``never`` names boxes that stay as they
+    are (a box that measures no more than an empty one holds no band).  No
+    box that was seen becomes unseen.
+    """
+    out = [bool(value) for value in seen]
+    for position, roi in enumerate(band_rois):
+        if position >= len(out) or out[position]:
+            continue
+        if never is not None and position < len(never) and never[position]:
+            continue
+        spec = roi.get("profile")
+        if spec is None or not roi.get("near_stronger"):
+            continue
+        out[position] = peak_of_its_own(
+            raw_image, spec, noise=noise, light_on_dark=bool(roi.get("light_on_dark", True)),
         )
     return out

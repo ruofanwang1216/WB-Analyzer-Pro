@@ -65,22 +65,28 @@ def _pitch(row: Sequence[Box]) -> float | None:
 
 
 def _places_without_a_box(row: Sequence[Box], width: float) -> list[tuple[str, Box]]:
-    """Where a lane would fit beside or inside a row: (side, box) pairs."""
+    """Where a lane would fit beside or inside a row: (side, box) pairs.
+
+    A place is as wide as the box it lies beside, and never reaches into
+    that box: the boxes of a row may differ in width (two bands that run
+    into each other meet at the lowest point between them), and a box wider
+    than the lane spacing would otherwise cover part of the place beside it.
+    """
     pitch = _pitch(row)
     if pitch is None:
         return []
     places: list[tuple[str, Box]] = []
     first, last = row[0], row[-1]
-    left = (first[0] - pitch, first[1], first[2], first[3])
+    left = (first[0] - pitch, first[1], min(first[2], pitch), first[3])
     if left[0] >= 0:
         places.append(("left", left))
-    right = (last[0] + pitch, last[1], last[2], last[3])
+    right = (max(last[0] + pitch, last[0] + last[2]), last[1], last[2], last[3])
     if right[0] + right[2] <= width:
         places.append(("right", right))
     for a, b in zip(row, row[1:]):
         gap = (b[0] + b[2] / 2.0) - (a[0] + a[2] / 2.0)
         if gap >= GAP_PITCHES * pitch:
-            places.append(("gap", (a[0] + pitch, a[1], a[2], a[3])))
+            places.append(("gap", (max(a[0] + pitch, a[0] + a[2]), a[1], a[2], a[3])))
     return places
 
 

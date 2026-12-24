@@ -776,8 +776,11 @@ class QuantifyFlowTests(FlowCase):
         codes = [(code, details["row"], details["lanes"])
                  for code, details in window._quant_session.warnings()]
         self.assertEqual(codes, [("saturated", 1, "6")])
-        self.assertFalse(window.results_panel._warning_label.isHidden())
-        self.assertIn("lane 6", window.results_panel._warning_label.text())
+        # Saturation asks nothing of the user: the list under the rows does
+        # not name it (the image shows it in red), the export does.
+        self.assertTrue(window.results_panel._warning_label.isHidden())
+        exported = list(window._quant_export_sheets()["Notices"]["Notice"])
+        self.assertTrue(any("Saturated pixels" in line and "lane 6" in line for line in exported), exported)
         # The box itself shows how many of its pixels are saturated.
         table = window.results_panel._rows_table
         saturated = [int(table.item(line, table.columnCount() - 1).text()) for line in range(12)]
