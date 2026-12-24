@@ -498,7 +498,9 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   where the box held both bands, 9% low (43% low to 11% high: the second band
   makes up for what is lost); with no second band, 37% low (28 to 62%). The
   ratio of a lane to the first lane of its blot was off by 13% (median; 40%
-  at the 90th percentile, 62% at most), the fainter lane reading too low.
+  at the 90th percentile, 62% at most), the fainter lane reading too low,
+  and by about as much wherever the baseline ended (12%, median, in each of
+  the four cases).
   The step rule was not put to this test: on none of these blots did the
   lanes show a step clear of the grain, and every box read what it read
   before the rule. It ends a baseline at the nearer low, so it reads such a
