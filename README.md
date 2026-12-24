@@ -153,6 +153,22 @@ valley:
 - the band leans on a stronger band with no dip between them: it is cut off
   at the **box edge** on that side, over a level baseline from the other end.
 
+Beside a stronger band a band may end sooner, at a **step**. A second,
+smaller band right under a band can leave no dip on the profile, only a row
+where its fall stops and then goes on. Where two lanes or more of a band row,
+and at least half of its lanes with a band, show such a step that stands
+clear of the grain, at the same distance from their tops, the baseline of
+every lane of the row ends there (in a faint lane the step is there as well,
+but does not stand clear by itself). The band is then closed between the two
+lows nearest to it, as a small peak on the tail of a large one is closed by
+hand, and not over a line that runs on under the next band. This is done only
+in a band row that stands beside a stronger band (a stronger band within 15
+pixels of at least half of its boxes): everywhere else a band keeps the line
+described above, and the larger of two bands keeps the line under both. One
+lane alone never ends at a step. On the 24 sample blots no baseline ends at a
+step, and every value is what it was (Known limits for what the step does to
+a value).
+
 A dip inside the box does not end the band when another top follows it inside
 the box: a box that holds two bands is measured as it stands, both together,
 and the Notices name it (**Two bands in box** in the workbook). Close bands are also
@@ -180,7 +196,7 @@ only: nothing outside the box is counted. So:
   holds 80% of its band: of what stands above the baseline between its two
   ends (the median of the lanes in which a band is seen and that do not stand
   on the tail of a stronger band). A box
-  is not made to reach past a valley of a lane profile of its row, into
+  is not made to reach past a valley or a step of a lane profile of its row, into
   another box, or out of the region that was dragged for it, and a row whose
   boxes were ended between two bands stays as it is. Boxes drawn or resized by
   hand are never changed. On the 24 sample blots this makes 41 of 234 boxes
@@ -228,6 +244,15 @@ only: nothing outside the box is counted. So:
   box that was shortened in this way is the valley-to-valley reading, lower
   than the reading it replaces (Known limits); no other box changes, and no
   box of the 24 sample blots is touched by this rule.
+- A box of **Detect Band** beside a stronger band holds one band. Where the
+  profile inside such a box dips and rises again to a smaller top (less than
+  half as high above the dip as the band of the box), the box ends at the dip
+  and the smaller top is left outside. Two tops of like height stay in one
+  box, measured together and named by the notice, and so does every box that
+  is not beside a stronger band, a box whose strongest row is its first or
+  last one, a box without a band, and a box drawn or resized by hand. A cut
+  that would leave fewer than three rows, or nothing above the baseline, is
+  not made. No box of the 24 sample blots is touched by this rule.
 - A box of **Detect Band** ends where counting ends. Rows of a box that lie
   beyond an end of its baseline are not counted, so a box that reached past
   that end framed more than was measured. Such a box is cut back to the end
@@ -274,7 +299,11 @@ its lane curve with the baseline, the edges of the box and the part that is
 counted in a corner of the image (hovering a box says so). The curve is drawn
 to the scale of the band of the box: what lies beside it (the flank of a
 strong band next to a faint one) is shown for a few rows and runs off the
-card where it is much higher.
+card where it is much higher. The curve on the card is the one the ends of
+the baseline are found on, the lane profile smoothed over three rows, so the
+two ends of the baseline lie on it: a valley at its lowest point, a step or
+a foot on the point of their row. An end at the edge of the box is drawn out
+to the edge of its row, as the teal line on the image is.
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -458,6 +487,29 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   in 24 of 25 rows of the sample blots, and 2.5-fold in one. That comparison
   was not made again for rows whose boxes keep the baseline of a taller box
   (one row of the sample blots; its limits moved by -0.2 to +3.3%).
+- A faint band on the tail of a stronger band with a second band right under
+  it is read low, and how low depends on where its baseline ends. On 23
+  made-up blots with known amounts (a faint row of eight lanes 14 or 15
+  pixels under a strong band, a second band of 12 to 70% of the faint one
+  five to seven rows below it; 168 bands measured from a valley or a foot)
+  the faint band read 49% low (median). Where the baseline ended before the
+  top of the second band it read 60% low (43 to 82%); where it ran on under
+  both bands and the box held the faint band only, 46% low (12 to 71%);
+  where the box held both bands, 9% low (43% low to 11% high: the second band
+  makes up for what is lost); with no second band, 37% low (28 to 62%). The
+  ratio of a lane to the first lane of its blot was off by 13% (median; 40%
+  at the 90th percentile, 62% at most), the fainter lane reading too low.
+  The step rule was not put to this test: on none of these blots did the
+  lanes show a step clear of the grain, and every box read what it read
+  before the rule. It ends a baseline at the nearer low, so it reads such a
+  band lower, not nearer to its amount. On the scan it was written for (a
+  faint row of nine lanes under a strong band, a second small band five rows
+  below) eight of the nine baselines end at a step and the bands read 38 to
+  67% of what they read with the line under both bands; the ratio between
+  two of these lanes changes by up to 76%. The step says where one band ends
+  and the next begins. It does not give the amount of a band whose foot lies
+  under its neighbours: report such bands as ratios, with care, and say how
+  they were closed.
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.

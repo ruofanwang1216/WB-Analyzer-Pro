@@ -51,7 +51,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from core.measure import (
-    ANCHOR_SHOULDER, ANCHOR_VALLEY, lane_curve, profile_background, set_baseline_reach,
+    ANCHOR_SHOULDER, ON_THE_CURVE, lane_curve, profile_background, set_baseline_reach,
 )
 
 #: The share of its band that a box of Detect Band holds, where nothing is in the way.
@@ -321,9 +321,9 @@ def fit_boxes_to_bands(
                 if curve is None:
                     continue
                 needs.append(rows_needed(curve, target))
-                if found["kinds"][0] == ANCHOR_VALLEY:
+                if found["kinds"][0] in ON_THE_CURVE:
                     to_valley_above.append(curve["box"][0] - curve["ends"][0])
-                if found["kinds"][1] == ANCHOR_VALLEY:
+                if found["kinds"][1] in ON_THE_CURVE:
                     to_valley_below.append(curve["ends"][1] - curve["box"][1])
             if not needs:
                 continue
@@ -448,6 +448,86 @@ def _stands_out(raw_image: np.ndarray, spec: dict[str, Any], noise: float, light
     _rows, above = _above_the_baseline(curve)
     width = max(1.0, float(spec["rect"][2]))
     return float(above.max(initial=0.0)) >= STANDS_OUT * float(noise) / np.sqrt(width)
+
+
+def one_band_in_the_box(
+    raw_image: np.ndarray,
+    rects: Sequence[Rect],
+    rows_of: Sequence[Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+    to_canvas: Any = None,
+    fixed_rows: Sequence[Any] = (),
+    seen: Sequence[bool] | None = None,
+) -> list[Rect]:
+    """The boxes of Detect Band beside a stronger band, each ended where its band ends.
+
+    A box may reach past the foot of its band onto what follows: a dip of the
+    lane curve inside the box with a smaller top after it, or a step (the
+    fall stops and then goes on, in the lanes of the band row alike).  The
+    baseline of such a box runs under both, since the box holds both.  For a
+    band beside a stronger band ``measure.profile_background`` names the
+    nearest such place on each side of the top as ``inner``, and a box that
+    Detect Band placed is ended there, box by box: it then holds the band
+    with the highest top, and its baseline ends at the foot of that band.  A
+    small band on the tail of a large one is so measured between the two
+    lows nearest to it, as a rider peak is skimmed off a tail.
+
+    Boxes of band rows that are not beside a stronger band are not touched
+    (two bands of about one size in a box stay together, and the Notices
+    name them).  A box also stays as it is where fewer than ``FEWEST_ROWS``
+    rows would be left, where nothing would stand above the baseline of the
+    shorter box, where no band is seen (``seen``), where its strongest row
+    is its first or last one (it lies on the flank of the stronger band, and
+    its own band is the lower top), and in the band rows of ``fixed_rows``.
+    Arguments as for ``fit_boxes_to_bands``.
+
+    This changes values: what lay beyond the foot of the band is no longer
+    counted, and the baseline ends nearer the band.
+
+    Returns the boxes in the same order; their sides are unchanged.
+    """
+    boxes: list[Rect] = [tuple(float(value) for value in rect) for rect in rects]
+    if not boxes:
+        return boxes
+    fixed = set(fixed_rows)
+    for _round in range(ROUNDS):
+        found, _specs = _measured(
+            raw_image, boxes, rows_of, noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas,
+        )
+        cut = list(boxes)
+        for index, (box, one) in enumerate(zip(boxes, found)):
+            if rows_of[index] in fixed or (seen is not None and not seen[index]):
+                continue
+            if one["net"] is None or one["net"] <= 0:
+                continue
+            if ANCHOR_SHOULDER in (one["kinds"] or ()):
+                # The strongest row of the box is at its edge: the flank of a
+                # stronger band, not the top of the band the box is for.
+                continue
+            inner_above, inner_below = one.get("inner") or (None, None)
+            if inner_above is None and inner_below is None:
+                continue
+            x, y, width, height = box
+            first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
+            new_first = first if inner_above is None else max(first, int(inner_above))
+            new_last = last if inner_below is None else min(last, int(inner_below))
+            if new_last - new_first + 1 < FEWEST_ROWS or (new_first, new_last) == (first, last):
+                continue
+            cut[index] = (x, y + (new_first - first), width, height - (new_first - first) - (last - new_last))
+        if cut == boxes:
+            break
+        after, _specs = _measured(
+            raw_image, cut, rows_of, noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas,
+        )
+        for index, one in enumerate(after):
+            if cut[index] != boxes[index] and (one["net"] is None or one["net"] <= 0):
+                cut[index] = boxes[index]
+        if cut == boxes:
+            break
+        boxes = cut
+    return boxes
 
 
 def end_where_counting_ends(

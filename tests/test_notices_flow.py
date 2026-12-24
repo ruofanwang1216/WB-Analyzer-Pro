@@ -197,9 +197,14 @@ class NoticesFlowTests(FlowCase):
         )
         low, high = card.counted_span()
         self.assertEqual((low, high), (curve["box"][0] - 0.5, curve["box"][1] + 0.5))
-        # The two ends of the baseline are marked as the two lines on the
-        # blot are drawn: at the outer edge of its first and of its last row.
-        self.assertEqual(card.end_marks(), (curve["ends"][0] - 0.5, curve["ends"][1] + 0.5))
+        # The baseline ends on the curve, at the points of the curve for its
+        # first and its last row; the curve that is drawn is the one the ends
+        # were found on (smoothed over three rows), so they lie on it.
+        self.assertEqual(card.end_marks(), (float(curve["ends"][0]), float(curve["ends"][1])))
+        smooth = np.array(curve["smooth"], dtype=float)
+        for end, level in zip(curve["ends"], curve["line"]):
+            self.assertAlmostEqual(float(smooth[end - curve["first_row"]]), level, places=6)
+        # The two lines on the blot are at the outer edge of those two rows.
         lines = sorted(item.line().y1() for item in canvas._auto_bg_strip_items)
         self.assertEqual(lines, [curve["ends"][0], curve["ends"][1] + 1.0])
         # The card keeps clear of the box it belongs to.
@@ -256,6 +261,39 @@ class NoticesFlowTests(FlowCase):
         card.set_curve(None)
         self.assertIsNone(card.value_range())
         self.assertIsNone(card.end_marks())
+        self.assertIsNone(card.box_marks())
+
+    def test_the_lane_curve_card_ends_the_baseline_on_the_curve(self) -> None:
+        from gui.lane_curve_inset import LaneCurveInset
+
+        card = LaneCurveInset(None, line_rgb=(46, 184, 178))
+        self.addCleanup(card.deleteLater)
+        values = [1500.0, 1100.0, 1000.0, 1300.0, 1900.0, 1400.0, 1050.0, 1040.0, 900.0, 700.0]
+        smooth = [1400.0, 1175.0, 1100.0, 1375.0, 1625.0, 1437.5, 1135.0, 1007.5, 885.0, 750.0]
+        curve = {
+            "first_row": 100, "values": values, "smooth": smooth, "box": (102, 106),
+            "ends": (102, 106), "line": (1100.0, 1135.0), "kinds": ("valley", "step"),
+        }
+        card.set_curve(curve, "Lane curve of #1")
+        # A valley and a step lie on the curve, at the middle of their rows;
+        # the box ends on those rows, so its edges are drawn on the two ends.
+        self.assertEqual(card.end_marks(), (102.0, 106.0))
+        self.assertEqual(card.box_marks(), (102.0, 106.0))
+        self.assertEqual(card.counted_span(), (102.0, 106.0))
+        # The curve that is drawn is the smoothed one: the card is scaled to it.
+        low, high = card.value_range()
+        self.assertLess(high, 1900.0)
+        card.grab()
+        # A foot lies on the curve as well.  An end at the edge of the box is
+        # drawn out to the edge of its row, as the line on the image is.
+        card.set_curve(dict(curve, kinds=("box edge", "foot")), "Lane curve of #1")
+        self.assertEqual(card.end_marks(), (101.5, 106.0))
+        self.assertEqual(card.box_marks(), (101.5, 106.0))
+        # A box that reaches beyond the ends of its baseline keeps its own edges.
+        card.set_curve(dict(curve, box=(101, 107)), "Lane curve of #1")
+        self.assertEqual(card.box_marks(), (100.5, 107.5))
+        self.assertEqual(card.counted_span(), (102.0, 106.0))
+        card.grab()
 
     def test_the_lane_curve_card_takes_the_corner_that_covers_the_fewest_boxes(self) -> None:
         from PySide6.QtCore import QRectF
