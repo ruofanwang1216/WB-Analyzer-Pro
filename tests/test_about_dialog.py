@@ -203,7 +203,7 @@ class StaysOfflineTests(unittest.TestCase):
         for folder in ("gui", "core", "utils", "config", "vendor"):
             sources.extend(sorted((ROOT / folder).rglob("*.py")))
         found = [
-            str(path.relative_to(ROOT))
+            path.relative_to(ROOT).as_posix()
             for path in sources
             if self.NETWORK.search(path.read_text(encoding="utf-8"))
         ]
@@ -213,7 +213,7 @@ class StaysOfflineTests(unittest.TestCase):
         # Opening a web address is the user's click in the About window; the
         # export opens its own folder on this computer.
         users = sorted(
-            str(path.relative_to(ROOT))
+            path.relative_to(ROOT).as_posix()
             for path in (ROOT / "gui").glob("*.py")
             if "QDesktopServices.openUrl" in path.read_text(encoding="utf-8")
         )
