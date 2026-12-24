@@ -568,13 +568,19 @@ in the same file, with its labels, size marks, texts and lines.
 | --- | --- |
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, its ranges, how it stands to the blank, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
-| `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure (300 dpi image, editable slide) |
+| `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide |
 | `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
 
 The methods and legend text are generated from what was actually done (net or
 raw volume, loading control, baseline, number of replicates, saturation, gamma).
+
+The figure files are made for print: journals ask for 500 to 600 dpi for a
+figure that mixes a picture with text and lines, and 1000 to 1200 dpi for line
+art. A blot strip does not gain detail from this: its detail is that of the
+scan, and its few pixels are smoothed in the figure files as they are on
+screen. No pictures in these files are stored as JPEG.
 
 ## Language, theme, help
 

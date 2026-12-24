@@ -1,14 +1,15 @@
 """core/export_engine.py — PDF, TIFF, and PPTX figure export.
 
-PDF export: writes an exact FigureCanvas snapshot to a one-page PDF
-(QPdfWriter).
+PDF export: the figure is painted on a one-page PDF (QPdfWriter): text as
+text, lines as lines, every blot strip as its own picture.
 
 PPTX export: uses python-pptx (OPTIONAL).  If the library is unavailable the
 module still loads cleanly; only PPTX_AVAILABLE is set to False and callers
 must check it before calling PPTXExporter.export().
 
 TIFF export: writes an exact FigureCanvas snapshot as lossless LZW-compressed
-RGB TIFF with publication-resolution DPI metadata.
+RGB TIFF at 1200 dpi (600 for a figure too large for that), with the
+resolution written into the file.
 
 Image cropping for PPTX is performed in Python (via QImage) BEFORE the image
 is inserted into the presentation.  PowerPoint's crop tool is NOT used.
@@ -23,10 +24,11 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRect
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF
 from PySide6.QtGui import (
     QColor, QImage, QPainter,
 )
@@ -472,39 +474,75 @@ def _save_presentation_safely(prs, output_path: str) -> None:  # type: ignore[no
 # ── PDF exporter ──────────────────────────────────────────────────────────────
 
 class PDFExporter:
-    """Writes the figure snapshot to a one-page PDF of the figure's size."""
+    """Writes the figure to a one-page PDF of the figure's size.
 
-    def export_image(
+    The page is painted, not photographed: text stays text, lines stay lines
+    and every blot strip is put in as its own picture with the pixels it has,
+    so the page is sharp at any size and its text can be selected.
+    """
+
+    def export_painted(
         self,
-        image: QImage,
+        paint_page: Callable[[QPainter, QRectF], object],
         canvas_width_pt: float,
         canvas_height_pt: float,
         output_path: str,
     ) -> None:
-        """Write an exact raster snapshot of the figure to a one-page PDF."""
-        if image.isNull():
-            raise RuntimeError("PDF export could not render the figure snapshot.")
+        """Write a one-page PDF; ``paint_page(painter, target)`` paints the figure.
 
-        from PySide6.QtGui import QPdfWriter, QPageSize
-        from PySide6.QtCore import QSizeF, QMarginsF
+        ``target`` is the whole page in the painter's units.  Whatever
+        ``paint_page`` returns, False means that there was nothing to paint.
+        """
+        if canvas_width_pt <= 0.0 or canvas_height_pt <= 0.0:
+            raise RuntimeError("PDF export could not render the figure.")
 
-        writer = QPdfWriter(output_path)
-        writer.setResolution(int(EXPORT_DPI))
+        from PySide6.QtCore import QMarginsF, QSizeF
+        from PySide6.QtGui import QPageSize, QPdfWriter
 
-        w_mm = canvas_width_pt * 25.4 / 72.0
-        h_mm = canvas_height_pt * 25.4 / 72.0
-        writer.setPageSize(QPageSize(QSizeF(w_mm, h_mm), QPageSize.Unit.Millimeter))
-        writer.setPageMargins(QMarginsF(0.0, 0.0, 0.0, 0.0))
-
-        painter = QPainter(writer)
+        target_path = Path(output_path)
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(
+            prefix=f".{target_path.stem}-", suffix=".pdf", dir=str(target_path.parent),
+        )
+        os.close(fd)
         try:
-            target = writer.pageLayout().paintRectPixels(writer.resolution())
-            if target.width() <= 0 or target.height() <= 0:
-                target = QRect(0, 0, max(1, int(pt_to_px(canvas_width_pt, EXPORT_DPI))),
-                               max(1, int(pt_to_px(canvas_height_pt, EXPORT_DPI))))
-            painter.drawImage(target, image)
+            writer = QPdfWriter(tmp)
+            # Text is set for the dots per inch of the page it is painted on.
+            # With the dots per inch of the screen, every letter lands where
+            # it is on screen; lines and pictures do not depend on this number.
+            resolution = max(1, int(QImage(1, 1, QImage.Format.Format_RGB32).logicalDpiY()))
+            writer.setResolution(resolution)
+            writer.setPageSize(QPageSize(
+                QSizeF(canvas_width_pt, canvas_height_pt), QPageSize.Unit.Point,
+            ))
+            writer.setPageMargins(QMarginsF(0.0, 0.0, 0.0, 0.0))
+
+            painter = QPainter(writer)
+            painted: object = None
+            try:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                # Blot pictures go in as they are, never as JPEG.
+                painter.setRenderHint(QPainter.RenderHint.LosslessImageRendering, True)
+                target = QRectF(
+                    0.0, 0.0,
+                    pt_to_px(canvas_width_pt, resolution),
+                    pt_to_px(canvas_height_pt, resolution),
+                )
+                painted = paint_page(painter, target)
+            finally:
+                painter.end()
+            del writer
+            if painted is False:
+                raise RuntimeError("PDF export could not render the figure.")
+            os.replace(tmp, target_path)
         finally:
-            painter.end()
+            try:
+                if Path(tmp).exists():
+                    os.unlink(tmp)
+            except OSError:
+                pass
 
 
 # ── TIFF exporter ─────────────────────────────────────────────────────────────
@@ -513,6 +551,13 @@ class TIFFExporter:
     """Writes a lossless, publication-resolution raster snapshot as TIFF."""
 
     DEFAULT_DPI = int(EXPORT_DPI)
+    # A figure is exported at the first of these at which it has no more dots
+    # than MAX_PIXELS.  Journals ask for 500 to 600 dpi for a figure that
+    # mixes a picture with text and lines, and 1000 to 1200 for line art.
+    DPI_STEPS = (EXPORT_DPI, 600.0, 300.0)
+    # 80 million dots are 240 MB while the file is written: a figure of up
+    # to about 55 square inches (7.4 x 7.4 in) at 1200 dpi.
+    MAX_PIXELS = 80_000_000
 
     @staticmethod
     def render_scale_for_dpi(dpi: float = EXPORT_DPI) -> float:
@@ -521,6 +566,15 @@ class TIFFExporter:
         if dpi <= 0.0:
             raise ValueError("TIFF DPI must be greater than zero.")
         return dpi / (72.0 * SCREEN_SCALE)
+
+    @classmethod
+    def dpi_for_size(cls, width_pt: float, height_pt: float) -> float:
+        """The resolution a figure of this size (in points) is exported at."""
+        square_inches = max(0.0, float(width_pt)) * max(0.0, float(height_pt)) / (72.0 * 72.0)
+        for dpi in cls.DPI_STEPS:
+            if square_inches * dpi * dpi <= cls.MAX_PIXELS:
+                return float(dpi)
+        return float(cls.DPI_STEPS[-1])
 
     def export_image(
         self,
@@ -536,8 +590,13 @@ class TIFFExporter:
         if dpi <= 0.0:
             raise ValueError("TIFF DPI must be greater than zero.")
 
-        png_bytes = _qimage_to_png_bytes(image)
-        if not png_bytes:
+        # The dots go to the TIFF writer as they lie in memory: a large
+        # figure is not packed into a PNG and unpacked again on the way.
+        rgb = (
+            image if image.format() == QImage.Format.Format_RGB888
+            else image.convertToFormat(QImage.Format.Format_RGB888)
+        )
+        if rgb.isNull():
             raise RuntimeError("TIFF export could not encode the figure snapshot.")
 
         target = Path(output_path)
@@ -549,13 +608,19 @@ class TIFFExporter:
         )
         os.close(fd)
         try:
-            with Image.open(io.BytesIO(png_bytes)) as source:
-                source.convert("RGB").save(
+            source = Image.frombuffer(
+                "RGB", (rgb.width(), rgb.height()), rgb.constBits(),
+                "raw", "RGB", rgb.bytesPerLine(), 1,
+            )
+            try:
+                source.save(
                     tmp,
                     format="TIFF",
                     compression="tiff_lzw",
                     dpi=(dpi, dpi),
                 )
+            finally:
+                source.close()
             with Image.open(tmp) as check:
                 check.load()
                 if check.format != "TIFF" or check.size != (

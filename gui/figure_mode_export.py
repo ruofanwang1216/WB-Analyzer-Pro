@@ -68,25 +68,41 @@ class FigureExportMixin:
         """True once the layout holds at least one blot."""
         return bool(self._layout_result and self._layout_result.items and self.figure_crops())
 
+    def figure_tiff_dpi(self) -> float:
+        """The resolution the figure is exported at as a picture (1200 dpi unless very large)."""
+        return TIFFExporter.dpi_for_size(*self._canvas.page_size_pt(include_overflow=True))
+
+    def _write_figure_pdf(self, layout, path: str) -> None:
+        """The figure as a page with real text and lines, and the blot strips as pictures."""
+        PDFExporter().export_painted(
+            self._canvas.render_page,
+            layout.canvas_width_pt,
+            layout.canvas_height_pt,
+            path,
+        )
+
+    def _write_figure_tiff(self, path: str) -> None:
+        """The figure, with everything on and beside the page, as one picture."""
+        dpi = self.figure_tiff_dpi()
+        TIFFExporter().export_image(
+            self._canvas.render_page_image(
+                scale=TIFFExporter.render_scale_for_dpi(dpi),
+                include_overflow=True,
+                opaque=True,
+            ),
+            path,
+            dpi=dpi,
+        )
+
     def export_figure_files(self, folder: Path, stem: str = "figure") -> list[Path]:
         """Write the figure as PDF, TIFF and editable PPTX into ``folder``; the files written."""
         if not self.has_figure():
             return []
         layout = self._layout_with_annotations()
         pdf_path = folder / f"{stem}.pdf"
-        PDFExporter().export_image(
-            self._canvas.render_page_image(scale=4.0),
-            layout.canvas_width_pt,
-            layout.canvas_height_pt,
-            str(pdf_path),
-        )
+        self._write_figure_pdf(layout, str(pdf_path))
         tiff_path = folder / f"{stem}.tiff"
-        TIFFExporter().export_image(
-            self._canvas.render_page_image(
-                scale=TIFFExporter.render_scale_for_dpi(), include_overflow=True
-            ),
-            str(tiff_path),
-        )
+        self._write_figure_tiff(str(tiff_path))
         written = [pdf_path, tiff_path]
         if PPTX_AVAILABLE:
             pptx_path = folder / f"{stem}.pptx"
@@ -104,14 +120,7 @@ class FigureExportMixin:
         if not path:
             return
         try:
-            layout = self._layout_with_annotations()
-            snapshot = self._canvas.render_page_image(scale=4.0)
-            PDFExporter().export_image(
-                snapshot,
-                layout.canvas_width_pt,
-                layout.canvas_height_pt,
-                path,
-            )
+            self._write_figure_pdf(self._layout_with_annotations(), path)
             MessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
         except Exception as exc:
             MessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")
@@ -130,11 +139,7 @@ class FigureExportMixin:
         if Path(path).suffix.lower() not in {".tif", ".tiff"}:
             path = f"{path}.tiff"
         try:
-            snapshot = self._canvas.render_page_image(
-                scale=TIFFExporter.render_scale_for_dpi(),
-                include_overflow=True,
-            )
-            TIFFExporter().export_image(snapshot, path)
+            self._write_figure_tiff(path)
             MessageBox.information(self, "Export TIFF", f"Saved to:\n{path}")
         except Exception as exc:
             MessageBox.critical(self, "Export TIFF", f"Export failed:\n{exc}")

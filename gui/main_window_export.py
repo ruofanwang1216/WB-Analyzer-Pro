@@ -618,9 +618,10 @@ class ExportMixin:
         if figure is not None:
             def write_figure() -> None:
                 for path in figure.export_figure_files(folder, FIGURE_STEM):
-                    kind = {".pdf": "PDF page", ".tiff": "300 dpi image"}.get(
-                        path.suffix, "editable slide"
-                    )
+                    kind = {
+                        ".pdf": "PDF page with real text and lines",
+                        ".tiff": f"{figure.figure_tiff_dpi():.0f} dpi image",
+                    }.get(path.suffix, "editable slide")
                     written.append((path.name, f"blot figure ({kind})"))
             attempt(tr("Figure", language), write_figure)
         else:

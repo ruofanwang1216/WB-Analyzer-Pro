@@ -33,6 +33,7 @@ Overlay annotations:
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Callable
@@ -62,6 +63,8 @@ from gui.layout_editor_items import (
     BlotPlaceholderItem as _OverlayBlotItem,
     EditableTextItem as _OverlayTextItem,
     LineElementItem as _OverlayLineItem,
+    paints_a_vector_page,
+    picture_for_vector_page,
 )
 
 
@@ -422,6 +425,14 @@ class _BlotPixmapItem(QGraphicsPixmapItem):
         return path
 
     def paint(self, painter, option, widget=None) -> None:
+        if paints_a_vector_page(painter):
+            # On a PDF page: the shown part only, fine enough for print.
+            fine = picture_for_vector_page(
+                painter, self.pixmap().toImage(), self._view, self._view,
+            )
+            if fine is not None:
+                painter.drawImage(self._view, fine)
+                return
         painter.save()
         painter.setClipRect(self._view, Qt.ClipOperation.IntersectClip)
         super().paint(painter, option, widget)
@@ -1006,13 +1017,9 @@ class FigureCanvas(QGraphicsView):
         # larger condition-table scene; correct once more using final geometry.
         QTimer.singleShot(0, align_anchor)
 
-    def render_page_image(
-        self,
-        *,
-        scale: float = 2.0,
-        include_overflow: bool = False,
-    ) -> QImage:
-        """Render the figure page, optionally including items outside the page."""
+    @contextmanager
+    def _nothing_selected(self):
+        """Show the figure as it is printed: no selection frames, no handles."""
         selected_items = list(self._scene.selectedItems())
         selected_blot_keys = set(self._selected_blot_keys)
         with QSignalBlocker(self._scene):
@@ -1022,58 +1029,101 @@ class FigureCanvas(QGraphicsView):
                     item.setSelected(False)
                 for frame in self._blot_frames.values():
                     frame.set_frame_selected(False)
-
-                page_rect = (
-                    self._background_item.sceneBoundingRect()
-                    if self._background_item is not None
-                    else QRectF()
-                )
-                content_rect = self._scene.itemsBoundingRect()
-                if include_overflow and not content_rect.isNull():
-                    source = (
-                        page_rect.united(content_rect)
-                        if not page_rect.isNull()
-                        else content_rect
-                    )
-                    if page_rect.isNull() or not page_rect.contains(content_rect):
-                        # Keep antialiased line edges and rotated text safely
-                        # inside the raster even when their bounds cross the page.
-                        source = source.adjusted(-2.0, -2.0, 2.0, 2.0)
-                else:
-                    source = page_rect if not page_rect.isNull() else content_rect
-                if (
-                    source.isNull()
-                    or source.width() <= 0.0
-                    or source.height() <= 0.0
-                ):
-                    return QImage()
-
-                scale = max(1.0, float(scale))
-                image = QImage(
-                    max(1, int(round(source.width() * scale))),
-                    max(1, int(round(source.height() * scale))),
-                    QImage.Format.Format_ARGB32,
-                )
-                image.fill(QColor("#FFFFFF"))
-
-                painter = QPainter(image)
-                try:
-                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-                    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-                    self._scene.render(
-                        painter,
-                        QRectF(0.0, 0.0, image.width(), image.height()),
-                        source,
-                    )
-                finally:
-                    painter.end()
-
+                yield
             finally:
                 for item in selected_items:
                     item.setSelected(True)
                 for key, frame in self._blot_frames.items():
                     frame.set_frame_selected(key in selected_blot_keys)
                 self._syncing_blot_selection = False
+
+    def _page_source_rect(self, include_overflow: bool) -> QRectF:
+        """The part of the scene an export shows: the page, or the page and all on it."""
+        page_rect = (
+            self._background_item.sceneBoundingRect()
+            if self._background_item is not None
+            else QRectF()
+        )
+        content_rect = self._scene.itemsBoundingRect()
+        if include_overflow and not content_rect.isNull():
+            source = (
+                page_rect.united(content_rect)
+                if not page_rect.isNull()
+                else content_rect
+            )
+            if page_rect.isNull() or not page_rect.contains(content_rect):
+                # Keep antialiased line edges and rotated text safely
+                # inside the raster even when their bounds cross the page.
+                source = source.adjusted(-2.0, -2.0, 2.0, 2.0)
+        else:
+            source = page_rect if not page_rect.isNull() else content_rect
+        if source.isNull() or source.width() <= 0.0 or source.height() <= 0.0:
+            return QRectF()
+        return source
+
+    def page_size_pt(self, *, include_overflow: bool = False) -> tuple[float, float]:
+        """Width and height, in points, of what an export of the figure shows."""
+        with self._nothing_selected():
+            source = self._page_source_rect(include_overflow)
+        return scene_to_pt(source.width()), scene_to_pt(source.height())
+
+    def render_page(
+        self,
+        painter: QPainter,
+        target: QRectF,
+        *,
+        include_overflow: bool = False,
+    ) -> bool:
+        """Paint the figure page into ``target`` of ``painter``.  False: nothing to paint.
+
+        On a painter that writes a PDF the text is written as text, the lines
+        as lines and every blot strip as its own picture.
+        """
+        with self._nothing_selected():
+            source = self._page_source_rect(include_overflow)
+            if source.isNull():
+                return False
+            self._scene.render(painter, QRectF(target), source)
+        return True
+
+    def render_page_image(
+        self,
+        *,
+        scale: float = 2.0,
+        include_overflow: bool = False,
+        opaque: bool = False,
+    ) -> QImage:
+        """Render the figure page, optionally including items outside the page.
+
+        ``opaque`` gives a picture without an alpha channel (three bytes per
+        dot instead of four), which is what a large TIFF is made from.
+        """
+        with self._nothing_selected():
+            source = self._page_source_rect(include_overflow)
+            if source.isNull():
+                return QImage()
+
+            scale = max(1.0, float(scale))
+            image = QImage(
+                max(1, int(round(source.width() * scale))),
+                max(1, int(round(source.height() * scale))),
+                QImage.Format.Format_RGB888 if opaque else QImage.Format.Format_ARGB32,
+            )
+            if image.isNull():
+                return QImage()
+            image.fill(QColor("#FFFFFF"))
+
+            painter = QPainter(image)
+            try:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+                self._scene.render(
+                    painter,
+                    QRectF(0.0, 0.0, image.width(), image.height()),
+                    source,
+                )
+            finally:
+                painter.end()
         return image
 
     # ── Item factory ──────────────────────────────────────────────────────

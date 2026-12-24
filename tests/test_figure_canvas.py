@@ -1735,7 +1735,7 @@ class FigureModeStructureTests(unittest.TestCase):
         finally:
             figure_mode_module.USER_BLOT_FILES_DIR = old_dir
 
-    def test_export_tiff_action_writes_complete_300_dpi_figure(self) -> None:
+    def test_export_tiff_action_writes_complete_1200_dpi_figure(self) -> None:
         with TemporaryDirectory() as tmp:
             window = FigureModeWindow()
             window._on_apply_template()
@@ -1750,13 +1750,15 @@ class FigureModeStructureTests(unittest.TestCase):
                 window._on_export_tiff()
 
             output_path = f"{chosen_path}.tiff"
+            width_pt, height_pt = window._canvas.page_size_pt(include_overflow=True)
             with Image.open(output_path) as exported:
-                exported.load()
                 self.assertEqual(exported.format, "TIFF")
-                self.assertGreater(exported.width, 1)
-                self.assertGreater(exported.height, 1)
-                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 300.0)
-                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 300.0)
+                self.assertEqual(exported.mode, "RGB")
+                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 1200.0)
+                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 1200.0)
+                # As many dots as the figure has inches, 1200 to the inch.
+                self.assertAlmostEqual(exported.width, width_pt / 72.0 * 1200.0, delta=1.0)
+                self.assertAlmostEqual(exported.height, height_pt / 72.0 * 1200.0, delta=1.0)
 
     def test_create_template_frame_preview_tracks_structure_and_renders(self) -> None:
         preview = _FramePreviewWidget()
