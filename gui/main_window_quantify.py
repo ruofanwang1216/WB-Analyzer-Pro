@@ -302,18 +302,20 @@ class QuantifyMixin:
     @staticmethod
     def _one_band_per_box(
         frames: list[dict], pixels, light_on_dark: bool, prefer_row: float | None = None,
+        leave_rows: set | frozenset = frozenset(),
     ) -> int:
         """End the boxes of a row between two bands found in them; the rows changed.
 
         Detect Band only: every lane of the row is cut at the same row, and a
-        box holds one band (``band_surface.one_band_boxes``).
+        box holds one band (``band_surface.one_band_boxes``).  The band rows
+        in ``leave_rows`` are left as they are.
         """
         from core import band_clarity, band_surface
 
         by_row: dict[int, list[dict]] = {}
         for frame in frames:
             for band in frame["bands"]:
-                if band.get("row_index") is not None:
+                if band.get("row_index") is not None and int(band["row_index"]) not in leave_rows:
                     by_row.setdefault(int(band["row_index"]), []).append(band)
         if not by_row:
             return 0
@@ -341,9 +343,34 @@ class QuantifyMixin:
             changed += 1
         return changed
 
+    def _rows_beside_a_stronger_band(
+        self, slot_index: int, frames: list[dict], light_on_dark: bool,
+    ) -> set[int]:
+        """The band rows of ``frames`` whose bands stand beside a stronger band."""
+        from core.box_fit import beside_a_stronger_band
+
+        raw = self._image_panels[slot_index].canvas.raw_pixels_for_estimation()
+        bands = [
+            band for frame in frames for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        if raw is None or not bands:
+            return set()
+        try:
+            return beside_a_stronger_band(
+                raw, [_snapped(band["band_rect"]) for band in bands],
+                [int(band["row_index"]) for band in bands],
+                noise=self._quant_pixel_noise(slot_index), light_on_dark=light_on_dark,
+                to_canvas=self._quant_to_canvas(slot_index),
+            )
+        except Exception:  # placing boxes must never take the window down
+            log.exception("Telling the band rows beside a stronger band failed")
+            return set()
+
     def _hold_the_bands(
         self, slot_index: int, frames: list[dict], pixels, light_on_dark: bool, *,
         kept: list[dict] | None = None, limits: tuple[float, float] | None = None,
+        low_to_low: bool = False,
     ) -> int:
         """Make the boxes of each row tall enough to hold their bands; the rows changed.
 
@@ -352,7 +379,7 @@ class QuantifyMixin:
         boxes of ``kept`` lane frames stay as they are: a taller box must not
         run into them, and they count when a faint band is told from the
         strongest one.  ``limits`` are the top and bottom of the region the
-        boxes were asked for, which they do not leave.
+        boxes were asked for: a box is not made taller than that.
 
         Neighbouring boxes whose bands run into each other are then made to
         meet at the lowest point between the two bands (the boxes of such a
@@ -362,11 +389,23 @@ class QuantifyMixin:
         it, to the valley inside the box, and a box that reaches past the
         rows that are counted is cut back to them (no value changes by
         that), so that what a box frames is what was measured.
+
+        With ``low_to_low`` (a region dragged by hand) the boxes are seated
+        on their bands, so that the same band gets the same box however the
+        region was dragged round it: a box on another band than the rest of
+        its band row is put back on the line of the row, a box is made to
+        hold the top of its band where that lies a row or two outside it, and
+        boxes meet in the valley also where they stood further apart.  In a
+        band row beside a stronger band every lane is treated alike, also
+        the faintest: a box ends at the foot of its own band, and runs from
+        the low above its band to the low below it (of a flat low the row
+        nearest the band), also where that low lies outside ``limits``.
         """
         from core import band_clarity
         from core.box_fit import (
-            end_where_counting_ends, fit_boxes_to_bands, meet_in_the_valley, off_the_flank,
-            one_band_in_the_box,
+            MEETING_GAP, MEETING_GAP_BY_HAND, beside_a_stronger_band, end_where_counting_ends,
+            fit_boxes_to_bands, from_low_to_low, hold_the_top, meet_in_the_valley,
+            off_the_flank, off_the_flat, on_the_line_of_the_row, one_band_in_the_box,
         )
 
         canvas = self._image_panels[slot_index].canvas
@@ -388,11 +427,18 @@ class QuantifyMixin:
         fixed.update(rows_of[len(new):])
         try:
             noise = self._quant_pixel_noise(slot_index)
+            placed_at = list(rects)
+            if low_to_low:
+                # No box on another band than the rest of its band row.
+                placed_at = on_the_line_of_the_row(
+                    raw, rects, rows_of, noise=noise, light_on_dark=light_on_dark,
+                    to_canvas=self._quant_to_canvas(slot_index), fixed_rows=fixed,
+                )
             has_band = band_clarity.boxes_seen(
-                pixels, rects, light_on_dark=light_on_dark, noise=noise,
+                pixels, placed_at, light_on_dark=light_on_dark, noise=noise,
             )
             fitted = fit_boxes_to_bands(
-                raw, rects, rows_of,
+                raw, placed_at, rows_of,
                 noise=noise, image_height=float(size.height()),
                 light_on_dark=light_on_dark, to_canvas=self._quant_to_canvas(slot_index),
                 counts=has_band, fixed_rows=fixed, limits=limits,
@@ -402,15 +448,64 @@ class QuantifyMixin:
             fitted = meet_in_the_valley(
                 pixels, fitted, rows_of,
                 noise=noise, light_on_dark=light_on_dark, fixed_rows=fixed, seen=has_band,
+                gap=MEETING_GAP_BY_HAND if low_to_low else MEETING_GAP,
             )
             placed = dict(
                 noise=noise, light_on_dark=light_on_dark,
                 to_canvas=self._quant_to_canvas(slot_index), fixed_rows=fixed,
             )
             fitted = off_the_flank(raw, fitted, rows_of, **placed)
-            # A box that reaches onto the next band ends at the foot of its own.
-            fitted = one_band_in_the_box(raw, fitted, rows_of, seen=has_band, **placed)
-            fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
+            if low_to_low:
+                # The top of a band a row or two outside its box is taken in.
+                held = hold_the_top(
+                    raw, fitted, rows_of, image_height=float(size.height()), **placed,
+                )
+                if held != fitted:
+                    fitted = held
+                    has_band = band_clarity.boxes_seen(
+                        pixels, fitted, light_on_dark=light_on_dark, noise=noise,
+                    )
+            for _round in range(2 if low_to_low else 1):
+                # A box that reaches onto the next band ends at the foot of its own.
+                # (In a dragged region every lane of the row alike, also the
+                # faintest, and only where the lanes of the row show that foot together.)
+                fitted = one_band_in_the_box(
+                    raw, fitted, rows_of, seen=None if low_to_low else has_band,
+                    row_agrees=low_to_low, **placed,
+                )
+                fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
+                if not low_to_low:
+                    break
+                # Beside a stronger band: from the low above the band to the low
+                # below it, and of a flat low the row nearest the band.
+                fitted = off_the_flat(raw, fitted, rows_of, **placed)
+                reached = from_low_to_low(
+                    raw, fitted, rows_of, image_height=float(size.height()), **placed,
+                )
+                if reached != fitted:
+                    fitted = end_where_counting_ends(raw, reached, rows_of, **placed)
+                # The sides once more, now that every box sits on its own band
+                # (a box that began on the flank of the band above was taken
+                # for an empty one, and kept the side Detect Band gave it).
+                # Beside a stronger band every lane of the row alike: its
+                # faintest band is not told from the tail it stands on.
+                beside = beside_a_stronger_band(
+                    raw, fitted, rows_of, noise=noise, light_on_dark=light_on_dark,
+                    to_canvas=self._quant_to_canvas(slot_index),
+                )
+                has_band = [
+                    bool(seen) or row in beside
+                    for seen, row in zip(band_clarity.boxes_seen(
+                        pixels, fitted, light_on_dark=light_on_dark, noise=noise,
+                    ), rows_of)
+                ]
+                met = meet_in_the_valley(
+                    pixels, fitted, rows_of, noise=noise, light_on_dark=light_on_dark,
+                    fixed_rows=fixed, seen=has_band, gap=MEETING_GAP_BY_HAND,
+                )
+                if met == fitted:
+                    break
+                fitted = met
         except Exception:  # placing boxes must never take the window down
             log.exception("Making the boxes hold their bands failed")
             return 0
@@ -772,17 +867,14 @@ class QuantifyMixin:
             self._quant_polarity_cache[slot_index] = cached
         return cached[1]
 
-    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+    def _boxes_in_region(
+        self, slot_index: int, pixels, roi: QRectF, lane_count: int, include_adjacent: bool,
+        kept: list[dict], prefer_row: float,
+    ) -> dict:
+        """Detect Band inside one region: what was found, and its boxes fitted to their bands."""
         from core.lane_auto_detect import detect_lanes_in_roi
 
         state = self._quant_state(slot_index)
-        pixels = self._quant_pixels(slot_index)
-        if pixels is None:
-            return
-        lane_count = int(state["lane_count"] or self.param_panel.get_lane_count())
-        include_adjacent = (
-            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
-        )
         result: dict = {"lanes": [], "rows": [], "adjacent_rows": []}
         try:
             result = detect_lanes_in_roi(
@@ -799,12 +891,380 @@ class QuantifyMixin:
             log.exception("Band detection inside the drawn box failed")
         lanes = result.get("lanes") or []
         found = sum(len(lane["bands"]) for lane in lanes)
+        light_on_dark = bool(state["light_on_dark"])
         if not found:
             # Nothing recognised: still give boxes to work with, by splitting
             # the drawn box evenly into the requested lanes.
             lanes = self._equal_split_lanes(roi, lane_count)
         else:
-            state["light_on_dark"] = bool(result.get("light_on_dark", state["light_on_dark"]))
+            light_on_dark = bool(result.get("light_on_dark", light_on_dark))
+        frames = self._lane_frames(lanes, row_base=0)
+        cut_rows = 0
+        if found and not include_adjacent:
+            # One band per box: the band nearest the middle of what was dragged
+            # is kept.  Not in a band row beside a stronger band: there every
+            # box is ended at the foot of its own band, lane by lane
+            # (``_hold_the_bands``), and not all lanes at one row.
+            cut_rows = self._one_band_per_box(
+                frames, pixels, light_on_dark, prefer_row=prefer_row,
+                leave_rows=self._rows_beside_a_stronger_band(slot_index, frames, light_on_dark),
+            )
+        if found:
+            # A box holds its band, and is seated on it.
+            self._hold_the_bands(
+                slot_index, frames, pixels, light_on_dark,
+                kept=kept, limits=(float(roi.top()), float(roi.bottom())),
+                low_to_low=not include_adjacent,
+            )
+        return {
+            "result": result, "lanes": lanes, "found": found, "frames": frames,
+            "cut_rows": cut_rows, "light_on_dark": light_on_dark, "region": QRectF(roi),
+        }
+
+    # How often the boxes of a dragged region are placed again in the region
+    # that their own row gives (``_settled_on_the_row``).
+    SETTLE_PASSES = 4
+    # Columns that the region of a band row has to spare at each side.
+    ROW_SIDE_ROOM = 4.0
+    # Columns that it has to spare beyond the end of the band of an outermost
+    # lane, where that band is wider than a lane.
+    BAND_END_ROOM = 2.0
+
+    @staticmethod
+    def _region_round_the_row(
+        frames: list[dict], image_size, dragged: QRectF, *,
+        pixels=None, noise: float = 0.0, light_on_dark: bool = True,
+    ) -> QRectF | None:
+        """The region that the boxes of one band row would be dragged with, or None.
+
+        Rows: from the top of the highest box to the bottom of the lowest one
+        (the boxes as they were before any was ended between two bands), with
+        a good third of the box height to spare above and below.  In a band
+        row of four lanes or more the highest top and the lowest bottom do
+        not count, so that one box a row taller or lower than the rest does
+        not give another region.
+
+        Columns: a lane and ``ROW_SIDE_ROOM`` columns beyond the inner side
+        of the first and of the last box.  A lane is the usual distance from
+        the middle of a box to the middle of the next, among the boxes
+        between those two.  Neither the outer sides of the first and the last
+        box nor the width of the boxes count: Detect Band sets both by the
+        region it is given, and a region that went by them would not come to
+        rest.  Two boxes have no lane between them to go by: the region then
+        has that room beyond the boxes, and no more than that beyond
+        ``dragged``, what the user dragged.
+
+        With ``pixels`` (the image as shown, ``noise`` its pixel noise) the
+        region reaches further at a side where the band of the outermost
+        lane is wider than a lane, to ``BAND_END_ROOM`` columns beyond its
+        end (``box_fit.to_the_end_of_the_band``): no band of the row is cut
+        off by its region.  And it ends sooner at a side where a band of the
+        next lane begins (``box_fit.before_the_next_band``): a row dragged
+        for some of its lanes keeps to those lanes.
+
+        None when the boxes are not those of one band row.
+        """
+        bands = [band for frame in frames for band in frame["bands"]]
+        rows = {band.get("row_index") for band in bands}
+        if not bands or len(rows) != 1 or None in rows:
+            return None
+        lefts, rights, tops, bottoms, middles = [], [], [], [], []
+        for band in bands:
+            rect = band["band_rect"]
+            lefts.append(rect.left())
+            rights.append(rect.right())
+            tops.append(min(rect.top(), float(band.get("group_top", rect.top()))))
+            bottoms.append(max(rect.bottom(), float(band.get("group_bottom", rect.bottom()))))
+            middles.append(rect.center().x())
+        margin = max(3.0, float(round(0.35 * float(np.median(np.subtract(bottoms, tops))))))
+        if len(bands) >= 4:
+            tops, bottoms = sorted(tops)[1:], sorted(bottoms)[:-1]
+        top = max(0.0, float(np.floor(min(tops) + 0.5)) - margin)
+        bottom = min(float(image_size.height()), float(np.floor(max(bottoms) + 0.5)) + margin)
+        room = QuantifyMixin.ROW_SIDE_ROOM
+        order = sorted(range(len(bands)), key=lambda index: lefts[index])
+        # The outermost lanes, each from its inner side to its outer side.
+        if len(order) >= 3:
+            between = [middles[index] for index in order[1:-1]]
+            lane = (
+                float(np.median(np.diff(between))) if len(between) >= 2
+                else lefts[order[-1]] - rights[order[0]]
+            )
+            first_lane = (rights[order[0]], rights[order[0]] - lane)
+            last_lane = (lefts[order[-1]], lefts[order[-1]] + lane)
+        else:
+            first_lane = (rights[order[0]], max(float(dragged.left()), min(lefts)))
+            last_lane = (lefts[order[-1]], min(float(dragged.right()), max(rights)))
+        left = max(0.0, float(np.floor(first_lane[1] - room)))
+        right = min(float(image_size.width()), float(np.ceil(last_lane[1] + room)))
+        if pixels is not None:
+            from core.box_fit import before_the_next_band, to_the_end_of_the_band
+
+            read = dict(noise=noise, light_on_dark=light_on_dark)
+            spare = QuantifyMixin.BAND_END_ROOM
+            left = to_the_end_of_the_band(
+                pixels, (top, bottom), first_lane, left, room=spare, **read)
+            right = to_the_end_of_the_band(
+                pixels, (top, bottom), last_lane, right, room=spare, **read)
+            left = before_the_next_band(pixels, (top, bottom), first_lane, left, **read)
+            right = before_the_next_band(pixels, (top, bottom), last_lane, right, **read)
+        if right - left < 6 or bottom - top < 6:
+            return None
+        return QRectF(left, top, right - left, bottom - top)
+
+    def _settled_on_the_row(
+        self, slot_index: int, pixels, placed: dict, lane_count: int, include_adjacent: bool,
+        kept: list[dict],
+    ) -> dict:
+        """The boxes of a dragged region, placed again until they no longer depend on the drag.
+
+        Detect Band reads the dragged region itself (how bright its membrane
+        is, where its lines rise and fall), so the same row dragged a pixel
+        taller can be boxed differently.  Where the region holds one band row,
+        the boxes are therefore placed again in the region that this row
+        itself gives (``_region_round_the_row``), and again, until that
+        region stays the same: what is kept is then a result that the row
+        gives back, whichever way it was first dragged.
+
+        Where the regions do not come to rest, the boxes that are kept are
+        the last ones that the region round them gave back on the same bands.
+        Boxes whose own region gives other bands, no bands, or boxes cut off
+        at an edge, are not kept: Detect Band placed them by the region it
+        was given and not by the bands, as it does in a row too grainy to
+        tell where its bands end, and the boxes before them stay.  Where the
+        region round the boxes reaches a second row of bands, it is no longer
+        the region of one row: the boxes stay as they are.
+
+        Not boxes that are cut off at an edge (``_cut_off_at_an_edge``): they
+        hold no band of their own, the region round them is not that of a
+        band row, and placed again in it they would follow what they lean on.
+        """
+        canvas = self._image_panels[slot_index].canvas
+        size = canvas.image_scene_size()
+        if size is None or not placed["found"]:
+            return placed
+        if self._cut_off_at_an_edge(slot_index, placed, kept):
+            return placed
+        lanes_found = len(placed["frames"])
+        dragged = QRectF(placed["region"])
+        # The regions the boxes were placed in, and the boxes each gave.
+        passed: list[tuple[QRectF, dict]] = [(QRectF(placed["region"]), placed)]
+        for _pass in range(self.SETTLE_PASSES + 1):
+            region = self._region_round_the_row(
+                placed["frames"], size, dragged, pixels=pixels,
+                noise=self._quant_pixel_noise(slot_index),
+                light_on_dark=bool(placed["light_on_dark"]),
+            )
+            if region is None:
+                break
+            earlier = [index for index, (other, _boxes) in enumerate(passed) if other == region]
+            if earlier:
+                # The same region again.  The last one: its boxes give it
+                # back, and they are kept.  An earlier one: the regions go
+                # round in a ring, and the boxes of its topmost (then
+                # leftmost, then smallest) region are kept, whichever region
+                # of the ring was reached first.
+                ring = passed[earlier[0]:]
+                return min(ring, key=lambda one: (
+                    one[0].top(), one[0].left(), one[0].height(), one[0].width(),
+                ))[1]
+            if _pass == self.SETTLE_PASSES:
+                break       # still wandering, on the same bands
+            if any(
+                region.contains(band["band_rect"].center())
+                for frame in kept for band in frame["bands"]
+            ):
+                break       # it would reach into a band row that stays
+            # The band that was taken stays the one that is taken.
+            middles = [
+                band["band_rect"].center().y()
+                for frame in placed["frames"] for band in frame["bands"]
+            ]
+            again = self._boxes_in_region(
+                slot_index, pixels, region, lane_count, include_adjacent, kept,
+                float(np.median(middles)),
+            )
+            if not include_adjacent:
+                # The region round a band under a strong one begins on the
+                # tail of that band, as the dragged one may.
+                again = self._off_the_tail(slot_index, pixels, again, lane_count, kept)
+            rows = {
+                band.get("row_index") for frame in again["frames"] for band in frame["bands"]
+            }
+            if again["found"] and len(rows) > 1:
+                # The region round these boxes reaches a second row of bands:
+                # it is no longer the region of one row, and says nothing
+                # against the boxes, which stay.
+                break
+            if (
+                not again["found"] or len(again["frames"]) != lanes_found
+                or not self._same_band_row(placed["frames"], again["frames"])
+                or self._cut_off_at_an_edge(slot_index, again, kept)
+            ):
+                # The region round these boxes does not give them back: the
+                # boxes before them are the last that their region did.
+                return passed[-2][1] if len(passed) >= 2 else placed
+            if not self._same_band_row(passed[0][1]["frames"], again["frames"]):
+                break       # other bands than those that were dragged round
+            passed.append((region, again))
+            placed = again
+        return placed
+
+    def _off_the_tail(
+        self, slot_index: int, pixels, placed: dict, lane_count: int, kept: list[dict],
+    ) -> dict:
+        """The boxes of a dragged region, on the bands inside it and not on a tail it begins on.
+
+        A region dragged round a faint band under a strong one may begin on
+        the tail of the strong band, above the low between the two.  Detect
+        Band then takes the tail for a band of the region: for its main band,
+        with the faint band as an adjacent one, where the tail is the higher
+        of the two, or for a row of bands of its own above the faint row.
+        Either way boxes come to lie on the tail, cut off at the edge of the
+        region.  Such boxes hold no band: the band that was dragged round is
+        the other one.  The region is then read again from the low between
+        the two on (``box_fit.where_the_tail_ends``), and the boxes it then
+        gives are taken where they hold their bands.  The same for a region
+        that ends on the rise of a band below it.
+        """
+        from core.box_fit import where_the_tail_ends
+
+        if not placed["found"]:
+            return placed
+        adjacent = placed["result"].get("adjacent_rows") or []
+        bands = [
+            band for frame in placed["frames"] for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        rows = sorted({int(band["row_index"]) for band in bands})
+        if len(rows) == 1 and len(adjacent) == 1:
+            # The adjacent band lies below the main one: the boxes are cut
+            # off at their first rows.
+            tails = [(rows[0], 0 if adjacent[0].get("side") == "below" else 1)]
+        elif len(rows) >= 2:
+            # The topmost row of boxes may lie on a tail that the region
+            # begins on, the lowest on the rise of a band that it ends on
+            # (whether or not a faint band is seen next to one of the rows).
+            middle = {
+                row: float(np.median([
+                    band["band_rect"].center().y() for band in bands
+                    if int(band["row_index"]) == row
+                ]))
+                for row in rows
+            }
+            tails = [(min(rows, key=middle.get), 0), (max(rows, key=middle.get), 1)]
+        else:
+            return placed
+        for row, side in tails:
+            try:
+                given = self._measured_as_placed(slot_index, placed, kept)
+                if given is None:
+                    return placed
+                raw, rects, rows_of, asked, how = given
+                if ("new", row) not in asked:
+                    continue
+                low = where_the_tail_ends(
+                    raw, rects, rows_of, side=side, of_rows={("new", row)}, **how)
+            except Exception:  # placing boxes must never take the window down
+                log.exception("Telling whether the boxes lie on a tail failed")
+                return placed
+            if low is None:
+                continue
+            region = QRectF(placed["region"])
+            if side == 0:
+                region.setTop(max(region.top(), float(low)))
+            else:
+                region.setBottom(min(region.bottom(), float(low) + 1.0))
+            if region.height() < 6 or region == placed["region"]:
+                continue
+            again = self._boxes_in_region(
+                slot_index, pixels, region, lane_count, False, kept, region.center().y(),
+            )
+            left = {
+                band.get("row_index") for frame in again["frames"] for band in frame["bands"]
+            }
+            if (
+                again["found"] and len(left) == max(1, len(rows) - 1)
+                and len(again["frames"]) == len(placed["frames"])
+                and not self._cut_off_at_an_edge(slot_index, again, kept)
+            ):
+                return again
+        return placed
+
+    def _measured_as_placed(self, slot_index: int, placed: dict, kept: list[dict]):
+        """What ``core.box_fit`` needs to measure the boxes just placed, or None.
+
+        ``(raw image, boxes, band rows, the band rows just placed, how to
+        measure)``, with the boxes of ``kept`` along as in ``_hold_the_bands``.
+        """
+        raw = self._image_panels[slot_index].canvas.raw_pixels_for_estimation()
+        new = [
+            band for frame in placed["frames"] for band in frame["bands"]
+            if band.get("row_index") is not None
+        ]
+        if raw is None or not new:
+            return None
+        old = [band for frame in kept for band in frame["bands"]]
+        rects = [_snapped(band["band_rect"]) for band in new + old]
+        rows_of = [("new", int(band["row_index"])) for band in new] + [
+            ("kept", band.get("row_index")) for band in old
+        ]
+        # A row whose boxes were ended at one row for all its lanes is not asked about.
+        asked = {row for band, row in zip(new, rows_of) if "group_top" not in band}
+        how = dict(
+            noise=self._quant_pixel_noise(slot_index),
+            light_on_dark=bool(placed["light_on_dark"]),
+            to_canvas=self._quant_to_canvas(slot_index),
+        )
+        return raw, rects, rows_of, asked, how
+
+    def _cut_off_at_an_edge(self, slot_index: int, placed: dict, kept: list[dict]) -> bool:
+        """Whether the boxes just placed are cut off at an edge (``box_fit.cut_off_at_an_edge``)."""
+        from core.box_fit import cut_off_at_an_edge
+
+        try:
+            given = self._measured_as_placed(slot_index, placed, kept)
+            if given is None:
+                return False
+            raw, rects, rows_of, asked, how = given
+            return bool(asked) and cut_off_at_an_edge(raw, rects, rows_of, of_rows=asked, **how)
+        except Exception:  # placing boxes must never take the window down
+            log.exception("Telling whether the boxes are cut off at an edge failed")
+            return False
+
+    @staticmethod
+    def _same_band_row(before: list[dict], after: list[dict]) -> bool:
+        """Whether two sets of boxes, lane for lane, are on the same bands.
+
+        They are when in three of four lanes each of the two boxes holds the
+        middle column of the other, and they share at least half the rows
+        of the lower one.
+        """
+        if len(before) != len(after) or not before:
+            return False
+        same = 0
+        for one, other in zip(before, after):
+            if len(one["bands"]) != 1 or len(other["bands"]) != 1:
+                return False
+            a, b = one["bands"][0]["band_rect"], other["bands"][0]["band_rect"]
+            rows = min(a.bottom(), b.bottom()) - max(a.top(), b.top())
+            if (
+                a.left() <= b.center().x() <= a.right()
+                and b.left() <= a.center().x() <= b.right()
+                and rows >= 0.5 * min(a.height(), b.height())
+            ):
+                same += 1
+        return same >= int(np.ceil(0.75 * len(before)))
+
+    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+        state = self._quant_state(slot_index)
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return
+        lane_count = int(state["lane_count"] or self.param_panel.get_lane_count())
+        include_adjacent = (
+            slot_index == self._active_slot_index and self.param_panel.include_adjacent_band()
+        )
         # A band row the new region reaches into is replaced as a whole, so no
         # half row is left behind; rows it does not touch stay as they are.
         touched = {
@@ -822,6 +1282,28 @@ class QuantifyMixin:
             ]
             if frame["bands"]:
                 kept.append(frame)
+        placed_boxes = self._boxes_in_region(
+            slot_index, pixels, roi, lane_count, include_adjacent, kept, roi.center().y(),
+        )
+        if not include_adjacent:
+            placed_boxes = self._off_the_tail(slot_index, pixels, placed_boxes, lane_count, kept)
+        # What is said about the region (how many rows of bands it holds) is
+        # what Detect Band found in the region as it was dragged; the boxes
+        # are those that their row gives back.
+        result = placed_boxes["result"]
+        if not include_adjacent:
+            placed_boxes = self._settled_on_the_row(
+                slot_index, pixels, placed_boxes, lane_count, include_adjacent, kept,
+            )
+            # A faint band left out next to the main one is said of the boxes
+            # that are kept: of the region that gave them, so that the same
+            # row is told of the same way however it was dragged.
+            result = dict(
+                result, adjacent_rows=list(placed_boxes["result"].get("adjacent_rows") or []),
+            )
+        lanes, found = placed_boxes["lanes"], placed_boxes["found"]
+        if found:
+            state["light_on_dark"] = placed_boxes["light_on_dark"]
         # The new region takes the place of the first one it covers, so that
         # placing the boxes again (another lane count) keeps the same order.
         regions: list[QRectF] = []
@@ -836,19 +1318,8 @@ class QuantifyMixin:
         # Rows are numbered in the order they were boxed, not by where they sit
         # on the image: the rows that stay keep their numbers, a row boxed again
         # keeps its own, and a new row comes after the others.
-        new_frames = self._lane_frames(lanes, row_base=0)
-        state["cut_rows"] = 0
-        if found and not include_adjacent:
-            # One band per box: the band nearest the middle of what was dragged is kept.
-            state["cut_rows"] = self._one_band_per_box(
-                new_frames, pixels, bool(state["light_on_dark"]), prefer_row=roi.center().y(),
-            )
-        if found:
-            # A box holds its band, inside what was dragged.
-            self._hold_the_bands(
-                slot_index, new_frames, pixels, bool(state["light_on_dark"]),
-                kept=kept, limits=(float(roi.top()), float(roi.bottom())),
-            )
+        new_frames = placed_boxes["frames"]
+        state["cut_rows"] = placed_boxes["cut_rows"]
         new_rows = sorted({
             int(band["row_index"]) for frame in new_frames for band in frame["bands"]
         })

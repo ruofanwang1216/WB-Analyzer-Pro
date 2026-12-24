@@ -86,7 +86,9 @@ The app has two workspaces and one Export button.
      boxes is put at the lowest point between the bands;
      for a faint row on the smear under a strong band the ends of the bands
      are read across the lanes, where the columns fall to the gaps between
-     the lanes). The region need not be drawn closely. Where it reaches up
+     the lanes). The region need not be drawn closely, and the same row
+     gets the same boxes however the region was dragged round it, a pixel
+     higher or a few columns wider (see **One band per box**). Where it reaches up
      the flank of a strong band, or down to another row, a faint row is
      found as a top of the lane profile between two valleys: the row nearest
      the middle of the region is boxed, its boxes stay between its two
@@ -230,12 +232,57 @@ only: nothing outside the box is counted. So:
   ends (the median of the lanes in which a band is seen and that do not stand
   on the tail of a stronger band). A box
   is not made to reach past a valley or a step of a lane profile of its row, into
-  another box, or out of the region that was dragged for it, and a row whose
+  another box, or (by this rule) past the top or the bottom of the region that
+  was dragged for it, and a row whose
   boxes were ended between two bands stays as it is. Boxes drawn or resized by
   hand are never changed. On the 24 sample blots this makes 41 of 234 boxes
   taller (10 of 60 rows, by one to seven rows); they read 10% higher (median),
   and up to 60% higher on a double band whose box had ended inside the lower
   band. Every other box reads what it read before.
+- **The same band gets the same box however the region was dragged.** A
+  region dragged by hand is a little different every time, and Detect Band
+  reads the region itself (how bright its membrane is, where its lines rise
+  and fall), so its first boxes go by the region. The boxes of a dragged
+  region are therefore seated on their bands, and the row is then boxed once
+  more in the region that its own boxes give, and again, until that region
+  stays the same. That region has a good third of the box height to spare
+  above and below the boxes, and at each side a lane and four columns beyond
+  the inner side of the outermost box. It reaches further where the band of
+  an outermost lane is wider than a lane and still stands at half its height
+  there (to two columns beyond the end of that band, so that no band is cut
+  off by its region), and it ends sooner where a band of the next lane
+  begins, so that a row dragged for some of its lanes keeps to those lanes.
+  Where the regions do not come to rest (a row too grainy for Detect Band to
+  tell where its bands end is boxed by the region it is given), the boxes
+  that are kept are the last ones that the region round them gave back on
+  the same bands; boxes whose region reaches a second row of bands stay as
+  they are. Seated means: a box that lay on another band than the rest
+  of its row is put back on the line of the row; a box holds the top of its
+  band where that lay a row or two outside it; neighbouring boxes that stood
+  apart meet at the lowest point between two bands that run into each
+  other; and in a band row beside a stronger band every box runs from the
+  low above its own band to the low below it (of a flat low the row nearest
+  the band), lane by lane and not all lanes cut at one row. Such a box may
+  reach a little past a region that was dragged tightly. Where a second band
+  lies close under the band of such a row, a box is ended at the low between
+  the two only where more than half of the lanes of the row show that low,
+  at about the same distance from their tops (two rows): the lanes of one
+  row are ended alike. Boxes that are cut off at an edge of the region (the
+  strongest row of half of them or more is their first or their last row:
+  they lie on the tail of a band outside the region) are not boxed again.
+  Where the region begins on the tail of a strong band above the band that
+  was dragged round, so that Detect Band takes that tail for the main band
+  or for a row of its own, the region is read again from the low between
+  the two on, and the boxes lie on the band inside the region (a tail is
+  told by its boxes: half of them or more cut off at that edge of the
+  region, a third of those ending in a low on their other side). A region that
+  holds two rows of bands is not boxed again, and with **Include adjacent
+  band** ticked the boxes stay as the region gave them. That a region holds
+  two rows of bands is said of the region as it was dragged; that a faint
+  band next to the main one was left out of the boxes is said of the boxes
+  that are kept (of the region that gave them), so the same row is told of
+  the same way. Whole-image **Detect Band** is not changed by this. What it
+  reaches and what not: Known limits.
 - Boxes of **Detect Band** meet where their bands meet. The boxes of a row
   are placed with one width. Where two neighbouring bands run into each
   other, no boxes of one width hold both of them from side to side: the side
@@ -609,6 +656,38 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   membrane of the scan). The 24 sample blots are not affected: regions
   dragged round each of their 60 rows at three sizes gave the same boxes
   and the same values as before.
+- The same row dragged again gives the same boxes in most cases, not in
+  all. On one scan with a faint row under a strong band (nine lanes), 270
+  regions were dragged in the app round that row (tops over 15 rows, from
+  inside the strong band to inside the faint one, heights from 7 to 24
+  rows): they gave 130 different sets of boxes before, the most frequent
+  one 15 times and the same lane reading up to several times differently.
+  Now the 182 regions that begin on the lower edge of the strong band or
+  under it and hold the whole faint band give one set of boxes, values and
+  notice; the 72 that begin inside the strong band box that band (two
+  sets); the other 16 end, or begin, inside the faint band itself. With all four sides moved (120
+  regions) 119 give that one set (74 different sets before). On the 24
+  sample blots each of the 60 band rows was dragged 33 times (top and
+  bottom moved by up to two rows, the sides by three columns): 2 rows gave
+  the same boxes and values every time before, 39 do now, and the largest
+  difference of one box within a row is over 5% in 8 rows (25 before) and
+  over 20% in 6 (10 before). On 23 made-up blots with known amounts (a
+  faint row on the tail of a strong band, eight lanes) the lanes of a row
+  are read more alike: measured over true differs between the lanes of a
+  blot by a factor of 1.7 (median; 1.9 before), by more than 3 in none (5
+  before; the worst 2.5 against 19), by more than 2 in 8 (9 before). What
+  still differs from one region to the next: a region that ends inside the
+  band, or takes in a speck beside the row; rows of the uneven, tilted or
+  many-banded sample blots (12, 13, 14, 17, 19, 20); a lane without a
+  band, whose box has nothing to sit on; and a row where only some lanes
+  show the low under their band, whose lanes are then ended at different
+  places. With **Include adjacent band** ticked the boxes go by the region
+  as before. The faintest band of a row on the tail of a stronger band is
+  boxed the same every time, but its value still hangs on a row of the
+  lane profile (Known limits above): the same box is not yet the right
+  amount. A box of a dragged region may also be a row or two taller or
+  lower than the box that whole-image **Detect Band** gives the same band,
+  as before.
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.
