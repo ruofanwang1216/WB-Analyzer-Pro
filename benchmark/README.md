@@ -11,6 +11,8 @@ Scripts for the comparison asked for on Dec 5 2026. Nothing here is part of the 
 | `app_to_tool_csv.py` | app `batch_bands.csv` → `image,row,lane,value` |
 | `score.py truth.csv tool.csv` | error against the truth (each band vs lane 1; target/loading vs lane 1) |
 | `fluctuation.py tool.csv` | CV of target/loading ratios across the copies of each blot |
+| `imagej_three_ways.ijm` | ImageJ numbers per box, three ways (Dec 24 2026): Gel Analyzer baseline closed at each peak's own dips, rolling ball 50 then the box (16-bit and 8-bit), box minus an equal box on empty membrane |
+| `three_ways.py WORK --ij ij.jar [--scn FOLDER]` | everything for that comparison with one command: makes the blots, runs the app and ImageJ on the same boxes, writes `results/imagej_three_ways/` |
 
 Every other tool's numbers go into the same `image,row,lane,value` table
 (row = Target for the upper band row, Loading for the lower; lanes left to right).
@@ -36,6 +38,11 @@ Fiji.app/Contents/MacOS/ImageJ-macosx --headless -batch benchmark/fiji_measure.i
 ```
 
 Results to keep go in `benchmark/results/` on this branch.
+
+The present comparison with ImageJ is `results/imagej_three_ways/` (Dec 24 2026).
+`fiji_measure.ijm` and the "Fiji Gel-Analyzer style" lines of
+`results/summary_numbers.md` are the first attempt: that macro ended the baseline at
+the lowest points of a fixed window and so took a strong neighbouring band in.
 
 The screenshots taken during the runs (835 PNG files, 123 MB) are not kept on
 `main`; they are on branch `claude/project-thread-me53pf` under the same paths.

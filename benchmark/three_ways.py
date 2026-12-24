@@ -1,0 +1,486 @@
+"""The app against three ways of measuring a band in ImageJ, on the same boxes.
+
+    python benchmark/three_ways.py WORK --ij /path/to/ij.jar [--scn FOLDER_OF_SCN] [--out RESULTS]
+
+(run from the repository root, with the Python that runs the app; Java and, on a
+machine without a screen, ``xvfb-run`` must be installed)
+
+What it does, step by step; every step that finds its files in WORK is skipped:
+
+1. makes the made-up blots with known amounts: ``make_synthetic.py`` (10 blots and
+   4 noisy, moved copies of each) and ``make_under_strong.py`` (a weak band 10, 12
+   or 15 pixels under a strong one, 60 blots);
+2. runs the app on the made-up blots (``python main.py --batch``: Detect Band and
+   the default background, the baseline on the lane profile) and, with ``--scn``,
+   on the raw scans, which are also written as 16-bit TIFFs for ImageJ;
+3. measures the same boxes in ImageJ (``imagej_three_ways.ijm``): the baseline drawn
+   by hand in Analyze > Gels with each peak closed at its own dips, Subtract
+   Background (rolling ball 50) and then the box, and the box minus an equal box on
+   empty membrane.  For the weak bands under a strong one the boxes lie on the known
+   places of the bands (65 x 10 pixels; Detect Band on the whole image does not box
+   that row), and the app measures them as it measures a box drawn by hand;
+4. with ``--scn``, adds bands of known amount on band-free membrane of the raw scans
+   (rows of eight bands, each half the one before, from a peak of 64 times the pixel
+   noise down to half the noise, at up to eight places per scan) and measures boxes
+   placed on them in every way;
+5. writes one line per box (``syn.csv``, ``under.csv``, ``real.csv``, ``added.csv``)
+   and the tables (``tables.md``) into RESULTS (default:
+   ``benchmark/results/imagej_three_ways``).  ``real.csv`` and ``added.csv`` hold no
+   pixels, only boxes and numbers.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+METHODS = {
+    "app": "WB Analyzer Pro (baseline on the lane profile)",
+    "gel_dips": "ImageJ, Analyze > Gels, baseline by hand from dip to dip",
+    "rb50": "ImageJ, rolling ball 50, then the box",
+    "rb50_8bit": "ImageJ, 8-bit, rolling ball 50, then the box",
+    "box_minus_bg": "ImageJ, box minus an equal box on empty membrane",
+    "rawintden": "ImageJ, the box with no background taken off",
+}
+NET = "Net volume (Net IntDen)"
+
+
+# ── The app ──────────────────────────────────────────────────────────────────
+
+def app_batch(inputs: Path, out: Path) -> pd.DataFrame:
+    """Detect Band and the default measurement of every blot in ``inputs``."""
+    table = out / "batch_bands.csv"
+    if not table.exists():
+        env = dict(os.environ, QT_QPA_PLATFORM=os.environ.get("QT_QPA_PLATFORM", "offscreen"))
+        subprocess.run(
+            [sys.executable, "main.py", "--batch", "--out", str(out), str(inputs)],
+            cwd=ROOT, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    return pd.read_csv(table, encoding="utf-8-sig")
+
+
+def app_measure(image: np.ndarray, rows: list[list[tuple]], groups: dict | None = None) -> list[list[float]]:
+    """Net volumes of boxes on one image, as the app measures boxes that stand on it.
+
+    ``rows``: the band rows, each a list of boxes (x, y, width, height).  All boxes
+    of the image are given together, as in the app: how far a baseline may reach
+    is set from the bands of its row and stops at the next box.
+    """
+    from core.band_clarity import pixel_noise
+    from core.measure import profile_background, set_baseline_reach
+
+    rois = []
+    for number, boxes in enumerate(rows, start=1):
+        for lane, box in enumerate(boxes, start=1):
+            rect = tuple(float(value) for value in box)
+            spec = {"rect": rect}
+            if groups and rect in groups:
+                spec["group"] = groups[rect]
+            rois.append({
+                "x": rect[0], "y": rect[1], "width": rect[2], "height": rect[3],
+                "lane": lane, "band": number, "profile": spec, "light_on_dark": True,
+            })
+    set_baseline_reach(image, rois, noise=pixel_noise(image))
+    values = iter(profile_background(image, roi["profile"])["net"] for roi in rois)
+    return [[next(values) for _box in boxes] for boxes in rows]
+
+
+# ── ImageJ ───────────────────────────────────────────────────────────────────
+
+def imagej(ij_jar: Path, boxes: pd.DataFrame, images: Path, work: Path, name: str) -> pd.DataFrame:
+    """Run ``imagej_three_ways.ijm`` on ``boxes`` (image, row, lane, x, y, w, h)."""
+    out = work / f"imagej_{name}.csv"
+    if not out.exists():
+        listed = work / f"boxes_{name}.csv"
+        boxes[["image", "row", "lane", "x", "y", "w", "h"]].to_csv(listed, index=False)
+        command = ["java", "-jar", str(ij_jar), "-batch", str(Path(__file__).with_name("imagej_three_ways.ijm")),
+                   f"{listed}|{images}|{out}"]
+        if not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
+            command = ["xvfb-run", "-a", *command]
+        # A fault in the macro opens a window and waits: better to stop than to hang.
+        subprocess.run(command, check=True, timeout=3600, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return pd.read_csv(out)
+
+
+def batch_boxes(bands: pd.DataFrame) -> pd.DataFrame:
+    """The boxes of a batch table, lanes numbered left to right within each row."""
+    lines = []
+    for (image, row), group in bands.groupby(["Image", "Row"], sort=True):
+        for lane, (_index, band) in enumerate(group.sort_values("Box x").iterrows(), start=1):
+            lines.append({
+                "image": Path(image).stem + ".tif", "row": int(row), "lane": lane,
+                "x": int(round(band["Box x"])), "y": int(round(band["Box y"])),
+                "w": int(round(band["Box width"])), "h": int(round(band["Box height"])),
+                "app": float(band[NET]) if pd.notna(band[NET]) else np.nan,
+            })
+    return pd.DataFrame(lines)
+
+
+def joined(boxes: pd.DataFrame, measured: pd.DataFrame) -> pd.DataFrame:
+    table = boxes.merge(measured, on=["image", "row", "lane"], how="left", validate="one_to_one")
+    table["image"] = table["image"].str.replace(r"\.tif$", "", regex=True)
+    return table
+
+
+# ── Scores ───────────────────────────────────────────────────────────────────
+
+def ratio_errors(table: pd.DataFrame, column: str) -> tuple[list[float], list[float], int]:
+    """Errors in percent, as ``score.py``: each band against lane 1 of its row, and
+    target / loading against lane 1; and how many bands have no value."""
+    band_errors, norm_errors, missing = [], [], 0
+    for _image, blot in table.groupby("image", sort=True):
+        value = {(row, lane): number for row, lane, number in zip(blot["name"], blot["lane"], blot[column])}
+        true = {(row, lane): number for row, lane, number in zip(blot["name"], blot["lane"], blot["true"])}
+        for (row, lane), amount in true.items():
+            got = value.get((row, lane), np.nan)
+            if not np.isfinite(got):
+                missing += 1
+                continue
+            first = value.get((row, 1), np.nan)
+            if lane > 1 and np.isfinite(first):
+                band_errors.append(abs((got / first) / (amount / true[(row, 1)]) - 1) * 100)
+        for lane in sorted({lane for _row, lane in true if lane > 1}):
+            four = [value.get(key, np.nan) for key in (("Target", lane), ("Loading", lane), ("Target", 1), ("Loading", 1))]
+            if all(np.isfinite(four)) and all(key in true for key in (("Target", lane), ("Loading", lane))):
+                found = (four[0] / four[1]) / (four[2] / four[3])
+                real = (true[("Target", lane)] / true[("Loading", lane)]) / (true[("Target", 1)] / true[("Loading", 1)])
+                norm_errors.append(abs(found / real - 1) * 100)
+    return band_errors, norm_errors, missing
+
+
+def spread(table: pd.DataFrame, column: str, base: str) -> float:
+    """Mean CV in percent of target / loading against lane 1, over a blot and its noisy copies."""
+    copies = table[table["image"].str.replace(r"_r\d+$", "", regex=True) == base]
+    ratios: dict[int, list[float]] = {}
+    for _image, blot in copies.groupby("image"):
+        value = {(row, lane): number for row, lane, number in zip(blot["name"], blot["lane"], blot[column])}
+        for lane in sorted({lane for _row, lane in value if lane > 1}):
+            try:
+                ratio = (value[("Target", lane)] / value[("Loading", lane)]) / (value[("Target", 1)] / value[("Loading", 1)])
+            except KeyError:
+                continue
+            if np.isfinite(ratio):
+                ratios.setdefault(lane, []).append(ratio)
+    cvs = [np.std(found, ddof=1) / np.mean(found) * 100 for found in ratios.values() if len(found) >= 3]
+    return float(np.mean(cvs)) if cvs else float("nan")
+
+
+def markdown(frame: pd.DataFrame) -> str:
+    head = "| " + " | ".join(str(column) for column in frame.columns) + " |"
+    rule = "|" + "---|" * len(frame.columns)
+    body = ["| " + " | ".join("–" if (isinstance(cell, float) and not np.isfinite(cell)) else str(cell) for cell in line) + " |"
+            for line in frame.itertuples(index=False)]
+    return "\n".join([head, rule, *body])
+
+
+# ── The three sets ───────────────────────────────────────────────────────────
+
+def made_up_blots(work: Path, ij_jar: Path) -> pd.DataFrame:
+    folder = work / "syn"
+    if not (folder / "truth.csv").exists():
+        subprocess.run([sys.executable, "benchmark/make_synthetic.py", str(folder), "4"], cwd=ROOT, check=True)
+    boxes = batch_boxes(app_batch(folder, work / "app_syn"))
+    table = joined(boxes, imagej(ij_jar, boxes, folder, work, "syn"))
+    # Row 1 (the upper one) is the target, row 2 the loading control.
+    table = table[table["row"] <= 2].copy()
+    table["name"] = table["row"].map({1: "Target", 2: "Loading"})
+    truth = pd.read_csv(folder / "truth.csv").rename(columns={"row": "name", "true_signal": "true"})
+    # A lane is the lane of the nearest true band: a row with a box missing still lines up.
+    lanes = []
+    for line in table.itertuples():
+        bands = truth[(truth["image"] == line.image) & (truth["name"] == line.name)]
+        lanes.append(int(bands.iloc[(bands["cx"] - (line.x + line.w / 2)).abs().argmin()]["lane"]))
+    table["lane"] = lanes
+    full = truth[["image", "name", "lane", "true"]].merge(table, on=["image", "name", "lane"], how="left")
+    return full
+
+
+def weak_under_strong(work: Path, ij_jar: Path) -> pd.DataFrame:
+    folder = work / "under"
+    if not (folder / "truth.csv").exists():
+        subprocess.run([sys.executable, "benchmark/make_under_strong.py", str(folder), "4"], cwd=ROOT, check=True)
+    truth = pd.read_csv(folder / "truth.csv")
+    lines = []
+    for image, bands in truth.groupby("image", sort=False):
+        pixels = np.array(Image.open(folder / f"{image}.tif"))
+
+        def placed(name: str, height: int) -> list[tuple]:
+            return [(float(round(band.cx - 32.5)), float(round(band.cy - height / 2)), 65.0, float(height))
+                    for band in bands[bands["row"] == name].sort_values("lane").itertuples()]
+
+        rows = {"Strong": placed("Strong", 10), "Target": placed("Target", 10), "Loading": placed("Loading", 20)}
+        if (bands["row"] == "Below").any():
+            rows["Below"] = placed("Below", 10)
+        order = sorted(rows, key=lambda name: rows[name][0][1])
+        nets = dict(zip(order, app_measure(pixels, [rows[name] for name in order])))
+        for name in ("Target", "Loading"):
+            for lane, (box, net) in enumerate(zip(rows[name], nets[name]), start=1):
+                band = bands[(bands["row"] == name) & (bands["lane"] == lane)].iloc[0]
+                lines.append({
+                    "image": f"{image}.tif", "row": 1 if name == "Target" else 2, "name": name, "lane": lane,
+                    "x": int(box[0]), "y": int(box[1]), "w": int(box[2]), "h": int(box[3]),
+                    "distance": int(band.distance), "strong": float(band.strong), "true": float(band.true_signal),
+                    "app": net,
+                })
+    boxes = pd.DataFrame(lines)
+    return joined(boxes, imagej(ij_jar, boxes, folder, work, "under"))
+
+
+def real_scans(work: Path, ij_jar: Path, scans: Path) -> pd.DataFrame:
+    folder = work / "raw_tif"
+    if not (folder / "pixels.csv").exists():
+        subprocess.run([sys.executable, "benchmark/export_raw_tifs.py", str(scans), str(folder)],
+                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    boxes = batch_boxes(app_batch(scans, work / "app_scn"))
+    return joined(boxes, imagej(ij_jar, boxes, folder, work, "real"))
+
+
+LANES, PLACES = 8, 8
+
+
+def added_on_real(work: Path, ij_jar: Path) -> pd.DataFrame:
+    """Rows of bands of known amount added on band-free membrane of the raw scans."""
+    from core import blank
+
+    scans, folder = work / "raw_tif", work / "added"
+    listed = work / "added_boxes.csv"
+    if not listed.exists():
+        folder.mkdir(exist_ok=True)
+        rng = np.random.default_rng(11)
+        lines = []
+        for number, path in enumerate(sorted(scans.glob("*.tif")), start=1):
+            pixels = np.array(Image.open(path))
+            high, wide = pixels.shape
+            scale = 2 if wide > 500 else 1
+            w, h, pitch = 22 * scale, 12 * scale, 28 * scale
+            occupied = blank.occupied(pixels)
+            free = ~occupied
+            if free.sum() < 2000:
+                continue
+            values = pixels.astype(float)
+            rough = values[1:-1, 1:-1] - (values[:-2, 1:-1] + values[2:, 1:-1] + values[1:-1, :-2] + values[1:-1, 2:]) / 4
+            noise = 1.4826 * np.median(np.abs(rough[free[1:-1, 1:-1]])) / np.sqrt(1.25)   # of the free membrane
+            span, half = LANES * pitch, int(2.5 * h)
+            places = [
+                (middle, left)
+                for middle in range(half + 4, high - half - 4, max(2, h // 3))
+                for left in range(6, wide - span - 6, max(4, pitch // 4))
+                if occupied[middle - half:middle + half, left:left + span].mean() <= 0.03
+            ]
+            rng.shuffle(places)
+            picked: list[tuple[int, int]] = []
+            for middle, left in places:
+                if all(abs(middle - other) >= 2 * h or abs(left - beside) >= span for other, beside in picked):
+                    picked.append((middle, left))
+                if len(picked) == PLACES:
+                    break
+            down = np.exp(-0.5 * ((np.arange(h) - (h - 1) / 2) / (h / 6)) ** 2)
+            across = 1 / (1 + np.exp((np.abs(np.arange(w) - (w - 1) / 2) - 0.38 * w) / 1.0))
+            shape = np.outer(down, across)
+            unit, peak_of_one = shape / shape.sum(), shape.max() / shape.sum()
+            # The strongest band: a peak of 64 times the noise, kept under saturation.
+            top = min(64 * noise, 56000 - float(np.percentile(pixels[free], 99.5)))
+            for place, (middle, left) in enumerate(picked):
+                with_bands = pixels.astype(float)
+                order = list(range(LANES)) if place % 2 == 0 else list(range(LANES))[::-1]
+                name = f"A{number:02d}_p{place:02d}"
+                for lane in range(LANES):
+                    amount = top / peak_of_one / 2 ** order[lane]
+                    x, y = left + lane * pitch + (pitch - w) // 2, middle - h // 2
+                    with_bands[y:y + h, x:x + w] += unit * amount
+                    lines.append({
+                        "image": f"{name}.tif", "scan": path.stem, "row": 1, "lane": lane + 1,
+                        "x": x, "y": y, "w": w, "h": h, "step": order[lane], "true": amount,
+                        "peak / noise": top / noise / 2 ** order[lane],
+                    })
+                Image.fromarray(np.clip(np.rint(with_bands), 0, 65535).astype(np.uint16)).save(folder / f"{name}.tif")
+        pd.DataFrame(lines).to_csv(listed, index=False)
+    boxes = pd.read_csv(listed)
+    nets = []
+    for image, row in boxes.groupby("image", sort=False):
+        pixels = np.array(Image.open(folder / image))
+        nets += app_measure(pixels, [[(band.x, band.y, band.w, band.h) for band in row.itertuples()]])[0]
+    boxes["app"] = nets
+    return joined(boxes, imagej(ij_jar, boxes, folder, work, "added"))
+
+
+# ── Tables ───────────────────────────────────────────────────────────────────
+
+def tables(syn: pd.DataFrame, under: pd.DataFrame, real: pd.DataFrame | None,
+           added: pd.DataFrame | None = None) -> str:
+    text: list[str] = []
+    ways = [way for way in METHODS if way in syn.columns]
+
+    text.append("## Made-up blots with known amounts (50 blots, 760 bands)\n")
+    text.append("Boxes: the app's own (Detect Band), the same for every way. `band err`: each band against "
+                "lane 1 of its row; `norm err`: target / loading against lane 1; `amount`: the value itself "
+                "against the true amount (median, signed; not for the 8-bit recipe, whose scale is another).\n")
+    lines = []
+    for way in ways:
+        band, norm, missing = ratio_errors(syn, way)
+        amount = ((syn[way] / syn["true"] - 1) * 100).median() if way != "rb50_8bit" else np.nan
+        lines.append({
+            "Way": METHODS[way], "band err %": round(float(np.mean(band)), 1),
+            "norm err median %": round(float(np.median(norm)), 1), "norm err mean %": round(float(np.mean(norm)), 1),
+            "norm err max %": round(float(np.max(norm)), 1), "amount %": round(float(amount), 1),
+            "missing of 760": missing,
+        })
+    text.append(markdown(pd.DataFrame(lines)) + "\n")
+
+    text.append("### Per blot: norm err mean % (the 10 blots without their copies)\n")
+    lines = []
+    for image in sorted(name for name in syn["image"].unique() if not re.search(r"_r\d+$", name)):
+        line = {"Blot": image}
+        for way in ways:
+            _band, norm, _missing = ratio_errors(syn[syn["image"] == image], way)
+            line[way] = round(float(np.mean(norm)), 1) if norm else np.nan
+        lines.append(line)
+    text.append(markdown(pd.DataFrame(lines)) + "\n")
+
+    text.append("### Spread over a blot and its four noisy copies (CV % of target / loading against lane 1)\n")
+    lines = []
+    for way in ways:
+        line = {"Way": METHODS[way]}
+        for base in ("S01_dilution_flat", "S03_dilution_uneven", "S04_two_groups_fold2", "S08_low_signal"):
+            line[base[:3]] = round(spread(syn, way, base), 1)
+        lines.append(line)
+    text.append(markdown(pd.DataFrame(lines)) + "\n")
+
+    text.append("## A weak band 10, 12 or 15 pixels under a strong one (60 blots, 480 weak bands)\n")
+    text.append("Boxes on the known place of each weak band (65 x 10 pixels) and of each loading band "
+                "(65 x 20), the same for every way. `alone`: nothing below the weak band; `between`: a "
+                "third band the same distance below it.\n")
+    weak = under[under["name"] == "Target"].copy()
+    weak["case"] = np.where(weak["image"].str.contains("_b"), "between", "alone")
+    weak["of the strong %"] = (weak["true"] / 1.1e7 / weak["strong"] * 100).round(1)
+    ways_here = [way for way in ways if way != "rawintden"]
+    for title, how in (("Signed error % of the weak band, median", "median"),
+                       ("Absolute error % of the weak band, median", "abs")):
+        lines = []
+        for (case, distance), group in weak.groupby(["case", "distance"], sort=True):
+            line = {"case": case, "distance px": distance}
+            for way in ways_here:
+                if way == "rb50_8bit":
+                    continue
+                error = (group[way] / group["true"] - 1) * 100
+                line[way] = round(float(error.abs().median() if how == "abs" else error.median()), 0)
+            lines.append(line)
+        text.append(f"### {title}\n")
+        text.append(markdown(pd.DataFrame(lines)) + "\n")
+    text.append("### Absolute error %, median, by how strong the weak band is against the strong one\n")
+    weak["share"] = pd.cut(weak["of the strong %"], [0, 2.5, 5, 10, 20, 41], labels=["1-2.5", "3-5", "6-10", "14-20", "30-40"])
+    lines = []
+    for share, group in weak.groupby("share", observed=True):
+        line = {"weak band, % of the strong one": share}
+        for way in ways_here:
+            if way == "rb50_8bit":
+                continue
+            line[way] = round(float(((group[way] / group["true"] - 1) * 100).abs().median()), 0)
+        lines.append(line)
+    text.append(markdown(pd.DataFrame(lines)) + "\n")
+    text.append("### norm err % (weak / loading against lane 1), median\n")
+    lines = []
+    for (case, distance), group in weak.groupby(["case", "distance"], sort=True):
+        blots = under[under["image"].isin(group["image"])]
+        line = {"case": case, "distance px": distance}
+        for way in ways_here:
+            _band, norm, _missing = ratio_errors(blots, way)
+            line[way] = round(float(np.median(norm)), 1) if norm else np.nan
+        lines.append(line)
+    text.append(markdown(pd.DataFrame(lines)) + "\n")
+
+    if real is not None:
+        measured = real[np.isfinite(real["app"])]
+        text.append(f"## The raw scans ({measured['image'].nunique()} scans with boxes, {len(measured)} boxes)\n")
+        text.append("No true amounts here: how far each way in ImageJ is from the app on the app's own "
+                    "boxes, as the ratio of each lane to lane 1 of its row.\n")
+        lines = []
+        for way in [way for way in ways if way != "app"]:
+            differences = []
+            for (_image, _row), group in measured.groupby(["image", "row"]):
+                first = group[group["lane"] == 1]
+                if first.empty or not first["app"].iloc[0] > 0 or not first[way].iloc[0] > 0:
+                    continue
+                for line in group[group["lane"] > 1].itertuples():
+                    one, other = line.app / first["app"].iloc[0], getattr(line, way) / first[way].iloc[0]
+                    if one > 0 and np.isfinite(other):
+                        differences.append(abs(other / one - 1) * 100)
+            lines.append({
+                "Way": METHODS[way], "lanes": len(differences),
+                "median difference %": round(float(np.median(differences)), 1),
+                "90th percentile %": round(float(np.percentile(differences, 90)), 1),
+            })
+        text.append(markdown(pd.DataFrame(lines)) + "\n")
+
+    if added is not None:
+        text.append(f"## Bands of known amount added on real membrane ({added['scan'].nunique()} scans, "
+                    f"{added['image'].nunique()} rows of eight, {len(added)} bands)\n")
+        text.append("Boxes on the added bands, the same for every way. Each step is half the amount of the "
+                    "one before; `peak / noise` is the height of the band over the pixel noise of the bare "
+                    "membrane (median over the scans).\n")
+        four = [way for way in ways if way not in ("rb50_8bit", "rawintden")]
+        for title, how in (("Signed error %, median", "median"), ("Absolute error %, median", "abs")):
+            lines = []
+            for step, group in added.groupby("step", sort=True):
+                line = {"step": step, "peak / noise": round(float(group["peak / noise"].median()), 1)}
+                for way in four:
+                    error = (group[way] / group["true"] - 1) * 100
+                    line[way] = round(float(error.abs().median() if how == "abs" else error.median()), 1)
+                lines.append(line)
+            text.append(f"### {title}\n")
+            text.append(markdown(pd.DataFrame(lines)) + "\n")
+        text.append("### Each band against the strongest of its row: absolute error %, median\n")
+        lines = []
+        strongest = added[added["step"] == 0].set_index("image")
+        for step, group in added[added["step"] > 0].groupby("step", sort=True):
+            line = {"step": step, "true ratio": f"1/{2 ** step}"}
+            for way in [way for way in ways if way != "rawintden"]:
+                first = strongest.loc[group["image"], way].to_numpy()
+                real_first = strongest.loc[group["image"], "true"].to_numpy()
+                error = ((group[way].to_numpy() / first) / (group["true"].to_numpy() / real_first) - 1) * 100
+                line[way] = round(float(np.nanmedian(np.abs(error))), 1)
+            lines.append(line)
+        text.append(markdown(pd.DataFrame(lines)) + "\n")
+    return "\n".join(text)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("work", type=Path, help="folder for the blots and the raw outputs (large; not for the repository)")
+    parser.add_argument("--ij", type=Path, required=True, help="ij.jar of ImageJ (1.54p was used)")
+    parser.add_argument("--scn", type=Path, help="folder of raw .scn scans")
+    parser.add_argument("--out", type=Path, default=Path(__file__).parent / "results" / "imagej_three_ways")
+    arguments = parser.parse_args()
+    logging.disable(logging.CRITICAL)
+    work = arguments.work.resolve()
+    work.mkdir(parents=True, exist_ok=True)
+    arguments.out.mkdir(parents=True, exist_ok=True)
+
+    syn = made_up_blots(work, arguments.ij)
+    under = weak_under_strong(work, arguments.ij)
+    real = real_scans(work, arguments.ij, arguments.scn.resolve()) if arguments.scn else None
+    added = added_on_real(work, arguments.ij) if arguments.scn else None
+    syn.to_csv(arguments.out / "syn.csv", index=False)
+    under.to_csv(arguments.out / "under.csv", index=False)
+    if real is not None:
+        real.to_csv(arguments.out / "real.csv", index=False)
+        added.to_csv(arguments.out / "added.csv", index=False)
+    text = tables(syn, under, real, added)
+    (arguments.out / "tables.md").write_text(text + "\n", encoding="utf-8")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

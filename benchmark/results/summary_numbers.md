@@ -1,5 +1,11 @@
 # Benchmark numbers
 
+> **Older numbers (Dec 11 2026).** The lane-profile lines below were made with the
+> blank correction that has since been dropped, and the "Fiji Gel-Analyzer style"
+> line with a macro that was not fair to ImageJ. The present comparison of the app
+> with ImageJ is in `imagej_three_ways/` (Dec 24 2026). The WispLab and BandQuant
+> lines have not been run again.
+
 Rerun on Dec 11 2026 for version 1.1 (lane-profile baseline with the blank correction): the app on all 50 synthetic images and the 24 real samples with both background methods (`--background profile`, the default, and `--background strips`, the method of version 1.0), and ImageJ 1.54p on the app's present boxes (22 boxes sit elsewhere than in the first run: 19 on S08, 3 on sample 23; on the other 972 boxes ImageJ gave the stored numbers again). WispLab and BandQuant were not run again; their rows are the Dec 5-6 values.
 
 Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04, S08 (26 images, 412 bands) were run in every tool. `band err` = mean |error| of each band relative to lane 1 of its row; `norm err` = |error| of (target/loading) relative to lane 1; `missing` = bands the tool gave no value for.
