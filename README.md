@@ -96,7 +96,9 @@ The app has two workspaces and one Export button.
      the notice on the image then says that these boxes are not fitted to
      bands, for they are measured as they lie;
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
-     with the arrow keys, remove with Delete;
+     with the arrow keys, remove with Delete. A change you take back by hand
+     (an edge dragged out and back, a box moved away and back) leaves every
+     box and every number as it was;
    - changed your mind: **Undo** (or Ctrl+Z / ⌘Z) puts the boxes back as they
      were before the last change (Detect Band, another lane count, a box
      drawn or moved, Clear boxes, a deleted row), with the roles and
@@ -252,6 +254,18 @@ only: nothing outside the box is counted. So:
   made as tall again as it was, it is measured as it stands. The workbook
   names these rows (**Baseline found on box**), and the two ends of every
   baseline (**Baseline first row**, **Baseline last row**).
+- Only what you change in one box changes in its row. Dragging the top or
+  bottom moves that edge of the row and leaves every box its own sides;
+  dragging a side gives the row the new width, about the middle of each box;
+  a box that is only moved, or clicked, leaves the others where they are.
+  (Before, any touch of one box gave the others its width as well, so the
+  sides Detect Band had found for them were lost.)
+- A change taken back by hand is taken back in the numbers. A box that comes
+  back to a place where it has been is measured as it was there, and the
+  other boxes of its row go back to where they stood while it was there, with
+  the heights and sides they had. A box you have set by hand in the meantime
+  is not put back. What a box remembers for this (up to 16 places) is saved
+  in the experiment file and kept by Undo.
 - A box drawn by hand is measured like any other, over its own rows. To
   measure two bands together, make the box hold both; the notice **One box
   holds two bands, measured together** then names it.

@@ -268,9 +268,24 @@ BACKGROUND_STRIP_RGB = (46, 184, 178)
 BACKGROUND_STRIP_HEX = "#2EB8B2"
 
 
+def _same_rect(one: QRectF, other: QRectF, *, within: float = 1e-3) -> bool:
+    return all(abs(a - b) < within for a, b in zip(one.getRect(), other.getRect()))
+
+
+def _place(rect: QRectF) -> tuple[int, int, int, int]:
+    """Where a box is, on the whole pixels it is measured on."""
+    return (
+        round(rect.x()), round(rect.y()),
+        max(1, round(rect.width())), max(1, round(rect.height())),
+    )
+
+
 class EditableBandRectItem(QGraphicsRectItem):
     _HANDLE_MARGIN = 5.0
     _MIN_SIZE = 4.0
+    #: How many places a box remembers (see ``keep_group``): the first, where
+    #: it was made, and the latest.
+    _PLACES_KEPT = 16
 
     def __init__(self, rect: QRectF, image_rect: QRectF, notify_change, parent=None) -> None:
         super().__init__(QRectF(0, 0, rect.width(), rect.height()), parent)
@@ -288,6 +303,14 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._band_seen = True
         self._limits_by_hand = False
         self._group_rows: tuple[float, float] | None = None
+        # Where this box has been, and what its baseline was found on there.
+        self._held_at: dict[tuple[int, int, int, int], tuple[float, float] | None] = {}
+        # Where this box stood while another box of its row, the one the user
+        # was resizing, was at a given place (see ``stood_when``).
+        self._stood_at: dict[tuple[int, int, int, int], tuple[float, float, float, float]] = {}
+        # The box as it was before the user's last own change of it, until the
+        # row has followed (``ImageCanvas._equalize_selected_row_size``).
+        self.changed_from: QRectF | None = None
         # "top" or "bottom" while the change of a drag of that edge is told on.
         self.dragged_edge: str | None = None
 
@@ -315,15 +338,96 @@ class EditableBandRectItem(QGraphicsRectItem):
             return
         self._group_rows = (top, bottom) if bottom > top else None
 
-    def keep_group(self, before: QRectF, *, resized: bool) -> None:
-        """The box was moved or resized by hand: what its baseline is found on follows."""
+    def keep_group(self, before: QRectF, *, resized: bool, with_its_row: bool = False) -> None:
+        """The box was moved or resized by hand: what its baseline is found on follows.
+
+        A box that comes back to a place where it has been gets back what it
+        had there.  So an edit that is taken back by hand (an edge dragged out
+        and back, a box moved away and back) leaves no trace in the numbers.
+        Without that, the taller box of the way there counted as "the box as
+        it was" for a box made lower again, and the box and its row read a
+        little differently than before the edit.
+
+        ``with_its_row``: the box was not changed itself, it followed another
+        box of its row.
+        """
         from core.measure import group_after_edit
 
+        if not with_its_row:
+            self.changed_from = QRectF(before)
         now = self.scene_rect()
+        self._remember_place(before, self._group_rows)
+        here = _place(now)
+        if here in self._held_at:
+            self._group_rows = self._held_at[here]
+            return
         self._group_rows = group_after_edit(
             (before.top(), before.bottom()), self._group_rows, (now.top(), now.bottom()),
             resized=resized,
         )
+
+    def _remember_place(self, rect: QRectF, group: tuple[float, float] | None) -> None:
+        place = _place(rect)
+        self._held_at.pop(place, None)
+        self._held_at[place] = group
+        while len(self._held_at) > self._PLACES_KEPT:
+            # The oldest goes, but never the first: where the box was made.
+            del self._held_at[list(self._held_at)[1]]
+
+    def stood_when(self, place: tuple[int, int, int, int]) -> QRectF | None:
+        """Where this box stood while the resized box of its row was at ``place``."""
+        stood = self._stood_at.get(place)
+        return QRectF(*stood) if stood is not None else None
+
+    def remember_standing(self, place: tuple[int, int, int, int], rect: QRectF) -> None:
+        """This box stood at ``rect`` while the resized box of its row was at ``place``."""
+        self._stood_at.pop(place, None)
+        self._stood_at[place] = (rect.x(), rect.y(), rect.width(), rect.height())
+        while len(self._stood_at) > self._PLACES_KEPT:
+            # As in ``_remember_place``: the oldest goes, but never the first.
+            del self._stood_at[list(self._stood_at)[1]]
+
+    def held_places(self) -> str:
+        """Where the box has been and what it had there, as text (kept with the box).
+
+        ``x,y,width,height:top,bottom`` for each place, ``;`` between them;
+        nothing after the colon where the baseline was found on the box itself.
+        After a ``|``, where the box stood for a place of the resized box of
+        its row: ``x,y,width,height>x,y,width,height``.  Empty for a box that
+        was never moved or resized.
+        """
+        own = ";".join(
+            "{},{},{},{}:{}".format(*place, "" if group is None else f"{group[0]:g},{group[1]:g}")
+            for place, group in self._held_at.items()
+        )
+        followed = ";".join(
+            "{},{},{},{}>{}".format(*place, ",".join(repr(round(value, 4)) for value in stood))
+            for place, stood in self._stood_at.items()
+        )
+        return f"{own}|{followed}" if followed else own
+
+    def set_held_places(self, text) -> None:
+        own, _bar, followed = str(text or "").partition("|")
+        self._held_at = {}
+        for entry in own.split(";"):
+            try:
+                where, _colon, rows = entry.partition(":")
+                x, y, width, height = (int(value) for value in where.split(","))
+                group = tuple(float(value) for value in rows.split(",")) if rows else None
+            except ValueError:
+                continue
+            if group is None or (len(group) == 2 and group[1] > group[0]):
+                self._held_at[(x, y, width, height)] = group
+        self._stood_at = {}
+        for entry in followed.split(";"):
+            try:
+                where, _arrow, stood = entry.partition(">")
+                x, y, width, height = (int(value) for value in where.split(","))
+                left, top, wide, high = (float(value) for value in stood.split(","))
+            except ValueError:
+                continue
+            if wide > 0 and high > 0:
+                self._stood_at[(x, y, width, height)] = (left, top, wide, high)
 
     def set_band_seen(self, seen: bool) -> None:
         """False draws the box dashed: no band stands out of the background in it."""
@@ -1424,6 +1528,7 @@ class ImageCanvas(QGraphicsView):
                 item.set_limits_by_hand(bool(band.get("limits_by_hand")))
                 if band.get("group_top") is not None and band.get("group_bottom") is not None:
                     item.set_group_rows((band["group_top"], band["group_bottom"]))
+                item.set_held_places(band.get("held"))
                 item.set_editing_enabled(self._auto_edit_enabled)
                 self._scene.addItem(item)
                 self._auto_band_items.append(item)
@@ -1731,6 +1836,9 @@ class ImageCanvas(QGraphicsView):
             group = item.group_rows()
             if group is not None:
                 band["group_top"], band["group_bottom"] = float(group[0]), float(group[1])
+            held = item.held_places()
+            if held:
+                band["held"] = held
             row_index = self._item_row_index(item)
             if row_index is not None:
                 band["row_index"] = row_index
@@ -1753,18 +1861,33 @@ class ImageCanvas(QGraphicsView):
     def _emit_auto_rois_changed(self) -> None:
         if self._quant_auto_review and self._same_size_rows:
             self._equalize_selected_row_size()
+        for item in self._auto_band_items:
+            # The row has followed (or nothing follows: several boxes moved).
+            item.changed_from = None
         self.auto_rois_changed.emit(self.get_auto_detections())
 
     def _equalize_selected_row_size(self) -> None:
-        """Give the boxes of a row the size of the one the user just resized.
+        """The boxes of a row follow the one the user just resized.
 
         Where the user dragged the top or the bottom of a box, the other boxes
         of its row move the same edge: their other edge stays where it is and
         the dragged one is put a box height from it, so that in a row of
         boxes that began and ended on the same rows they still do.  (Shortening
         one box so that a second band falls outside then does so in every
-        lane.)  A new width, or a size set in any other way, is taken about
+        lane.)  A new width, or a height set in any other way, is taken about
         the middle of each box.
+
+        Only what the user changed in the one box changes in the others: a box
+        that is moved, or whose top or bottom is dragged, leaves the widths of
+        its row as they are (Detect Band gives every box its own sides), and a
+        box that is only moved leaves its row alone.
+
+        A change that is taken back is taken back for the row: when the box
+        comes to a place where it has been, the others go back to where they
+        stood while it was there.  Following alone would not bring them back,
+        for a box that took the height or the width of another has lost its
+        own.  A box the user has set by hand since is not put back: it follows
+        from where it stands.
         """
         selected = [item for item in self._auto_band_items if item.isSelected()]
         if len(selected) != 1:
@@ -1773,32 +1896,50 @@ class ImageCanvas(QGraphicsView):
         row_index = self._item_row_index(source)
         if row_index is None:
             return
-        size = source.rect().size()
+        before, source.changed_from = source.changed_from, None
+        if before is None:
+            # Nothing was done to this box just now (a box was drawn elsewhere).
+            return
+        now = source.scene_rect()
+        came_from, here = _place(before), _place(now)
+        new_width = abs(now.width() - before.width()) >= 1e-6
+        new_height = abs(now.height() - before.height()) >= 1e-6
         bounds = self._pixmap_item.sceneBoundingRect() if self._pixmap_item else QRectF()
         for item in self._auto_band_items:
             if item is source or self._item_row_index(item) != row_index:
                 continue
             rect = item.scene_rect()
-            if abs(rect.width() - size.width()) < 1e-6 and abs(rect.height() - size.height()) < 1e-6:
+            # Is this box still where it stood for the box that is changed?
+            # (Not when the user has set it by hand since.)
+            known = item.stood_when(came_from)
+            still_there = known is not None and _same_rect(known, rect)
+            item.remember_standing(came_from, rect)
+            target = item.stood_when(here) if still_there and came_from != here else None
+            if target is None:
+                width = now.width() if new_width else rect.width()
+                height = now.height() if new_height else rect.height()
+                centre = rect.center()
+                x = centre.x() - width / 2.0 if new_width else rect.x()
+                if not new_height or source.dragged_edge == "bottom":
+                    y = rect.top()
+                elif source.dragged_edge == "top":
+                    y = rect.bottom() - height
+                else:
+                    y = centre.y() - height / 2.0
+                if not bounds.isEmpty():
+                    x = max(bounds.left(), min(bounds.right() - width, x))
+                    y = max(bounds.top(), min(bounds.bottom() - height, y))
+                target = QRectF(x, y, width, height)
+            item.remember_standing(here, target)
+            if _same_rect(target, rect, within=1e-6):
                 continue
-            centre = rect.center()
-            x = centre.x() - size.width() / 2.0
-            if source.dragged_edge == "bottom":
-                y = rect.top()
-            elif source.dragged_edge == "top":
-                y = rect.bottom() - size.height()
-            else:
-                y = centre.y() - size.height() / 2.0
-            if not bounds.isEmpty():
-                x = max(bounds.left(), min(bounds.right() - size.width(), x))
-                y = max(bounds.top(), min(bounds.bottom() - size.height(), y))
-            if abs(rect.height() - size.height()) >= 1e-6 and source.limits_by_hand():
+            if abs(rect.height() - target.height()) >= 1e-6 and source.limits_by_hand():
                 # The height the user chose for one box is chosen for its row.
                 item.set_limits_by_hand(True)
-            item.setRect(QRectF(0, 0, size.width(), size.height()))
-            item.setPos(QPointF(x, y))
+            item.setRect(QRectF(0, 0, target.width(), target.height()))
+            item.setPos(target.topLeft())
             # A box made lower with its row keeps the baseline it had.
-            item.keep_group(rect, resized=True)
+            item.keep_group(rect, resized=True, with_its_row=True)
 
     # Marks beside the boxes: "#N" of each box and "R1" of each row.
     _MARK_COLOR = "#8C4F21"

@@ -10,10 +10,10 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 from PIL import Image
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsItem, QGraphicsRectItem,
+    QApplication, QGraphicsItem, QGraphicsRectItem, QGraphicsSceneMouseEvent,
 )
 
 from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
@@ -439,8 +439,10 @@ class QuantifyFlowTests(FlowCase):
         rect = item.scene_rect()
         item.setSelected(True)
 
-        item._set_scene_rect(QRectF(rect.x(), rect.y() - 2, rect.width(), rect.height() + 4))
-        canvas._emit_auto_rois_changed()
+        # The bottom edge is dragged four rows down and let go.
+        item._active_handle, item._start_scene_rect = "bottom", item.scene_rect()
+        item._set_scene_rect(QRectF(rect.x(), rect.y(), rect.width(), rect.height() + 4))
+        item.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
         self._pump()
 
         top, bottom = canvas._auto_band_item_rows()

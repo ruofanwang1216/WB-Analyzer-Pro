@@ -225,6 +225,11 @@ class ExperimentMixin:
             # Which image is selected is kept in the file, but picking another
             # one is not work that could be lost.
             image.pop("selected", None)
+            # Where a box has been before (see ``EditableBandRectItem.keep_group``)
+            # is kept in the file too; an edit taken back is no work to lose.
+            for frame in (image.get("quant") or {}).get("detections") or []:
+                for band in frame.get("bands") or []:
+                    band.pop("held", None)
         style = (state.get("table") or {}).get("style") or {}
         if style.get("plot_width_auto"):
             # The chart sets this width itself each time it is drawn.
