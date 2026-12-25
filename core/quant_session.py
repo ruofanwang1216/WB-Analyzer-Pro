@@ -25,7 +25,14 @@ ROLES = (ROLE_TARGET, ROLE_LOADING, ROLE_IGNORE)
 # What goes into the data table and the chart.
 METRIC_NET = "net"   # band volume minus local background (default)
 METRIC_RAW = "raw"   # band volume as measured
-_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
+METRIC_MEAN = "mean"  # mean pixel value of the box (raw volume ÷ area, background included)
+_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen", METRIC_MEAN: "Mean"}
+METRICS = tuple(_METRIC_COLUMN)
+# As the choosers name them, and as a sentence does.
+METRIC_LABEL = {METRIC_NET: "Net volume", METRIC_RAW: "Raw volume", METRIC_MEAN: "Mean"}
+METRIC_TEXT = {
+    METRIC_NET: "net volume", METRIC_RAW: "raw volume", METRIC_MEAN: "mean pixel value",
+}
 
 BACKGROUND_METHOD_TEXT = {
     METHOD_PROFILE: (
@@ -377,14 +384,6 @@ class BandRow:
             out[int(m.get("lane", index))] = None if value is None else float(value)
         return out
 
-    def means(self) -> dict[int, float | None]:
-        """Lane number → mean pixel value of the box (raw volume ÷ area), as the Band rows list shows it."""
-        out: dict[int, float | None] = {}
-        for index, m in enumerate(self.measurements, start=1):
-            value = m.get("Mean")
-            out[int(m.get("lane", index))] = None if value is None else float(value)
-        return out
-
 
 @dataclass
 class Protein:
@@ -564,7 +563,7 @@ class QuantSession:
         images have now (they are opened from another place).
         """
         image_keys = image_keys or {}
-        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+        if state.get("metric") in METRICS:
             self.metric = state["metric"]
         if state.get("background_method") in BACKGROUND_METHODS:
             self.background_method = state["background_method"]
@@ -894,20 +893,35 @@ class QuantSession:
             ],
         }
 
-    def box_means(self, protein: str | None = None) -> dict[str, Any]:
-        """The mean pixel value of the target boxes of ``table()``, row by row.
+    def box_values(self, protein: str | None = None) -> dict[str, Any]:
+        """Every kind of value of the target boxes of ``table()``, row by row.
 
-        ``{"mean": [...], "dark_bands": bool}``.  "mean" has one entry per
-        replicate of ``table()``: the mean (raw volume ÷ area, as in the Band
-        rows list) of every lane, or None without a target row.  "dark_bands"
-        is True when a target row lies on an image with dark bands on a light
-        ground: there a stronger band has a lower mean.
+        ``{"box_values": {metric: [...]}, "net_below_blank": [...],
+        "dark_bands": bool}``.  Each metric (net volume, raw volume, mean) has
+        one entry per replicate of ``table()``: the value of every lane as in
+        the Band rows list, or None without a target row.  They do not depend
+        on the metric the table shows, so the chart can show another one.
+        "net_below_blank" marks the lanes whose net volume is not above
+        blank.  "dark_bands" is True when a target row lies on an image with
+        dark bands on a light ground: there a stronger band has a lower mean.
         """
         pairs, lanes = self._table_pairs(protein)
+
+        def lines(metric: str) -> list[list[float | None] | None]:
+            out: list[list[float | None] | None] = []
+            for row, _partner in pairs:
+                values = None if row is None else row.values(metric)
+                out.append(
+                    None if values is None
+                    else [values.get(lane) for lane in range(1, lanes + 1)]
+                )
+            return out
+
         return {
-            "mean": [
+            "box_values": {metric: lines(metric) for metric in METRICS},
+            "net_below_blank": [
                 None if row is None
-                else [row.means().get(lane) for lane in range(1, lanes + 1)]
+                else [lane in row.blank_lanes for lane in range(1, lanes + 1)]
                 for row, _partner in pairs
             ],
             "dark_bands": any(

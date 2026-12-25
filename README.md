@@ -142,18 +142,25 @@ protein (two rows with the same name, usually on two blots): with one, none
 is drawn and the chooser is greyed. **Data points** beside the chooser draws
 every replicate as a point on its bar.
 
+**Which value.** **Values** above the data table sets what the Target and
+Loading rows show: **Net volume** (the default), **Raw volume** or **Mean**
+(the mean pixel value of each box, as in the Band rows list). The row under
+them, *Relative* or *Ratio*, is always calculated from the chosen value: with
+**Mean** and a loading control it is the target mean ÷ the loading mean,
+relative to the control group. The mean of a box is its raw volume divided by
+its area: the background is in it, it changes with the size of the box, and
+on a blot with dark bands on a light membrane a stronger band has a *lower*
+mean (the chart says so). Net volume is the one that leaves the background
+out.
+
 **With or without a loading control.** One measured target row is enough for
 the table and the chart. While no loading control is measured, the target is
 shown as it was measured, and the line under the data table reads *No loading
 control measured*. **Y axis** above the chart says what the bars are: **Net
-volume** or **Raw volume** (the default: the value of the data table, by the
-**Values** chooser), **Mean** (the mean pixel value of each box, as in the
-Band rows list), or **Relative** (the value of the data table relative to the
-control group, as the third row of the table shows it). The mean of a box is its raw
-volume divided by its area: the background is in it, it changes with the size
-of the box, and on a blot with dark bands on a light membrane a stronger band
-has a *lower* mean (the chart says so). Net volume is the one that leaves the
-background out. Each of the three keeps its own axis range. Once a loading control is measured, the target
+volume**, **Raw volume** or **Mean** of each box as measured, whatever the
+data table shows, or **Relative** (the third row of the data table). Until you
+choose, the bars show the value the table shows. Each of the four keeps its
+own axis range. Once a loading control is measured, the target
 is divided by it. **Divide by** under the data table then switches between the
 loading control (or another protein) and **Nothing**, so the same rows give
 the table and the chart with and without the loading control. It is the same

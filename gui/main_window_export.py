@@ -24,7 +24,7 @@ from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
 from core import band_clarity, blank, box_fit, measure, provenance
 from core.quant_session import (
-    METRIC_NET, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
+    METRIC_MEAN, METRIC_NET, METRIC_RAW, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, background_method_text, lane_ranges,
 )
 from core.report_text import UNCROPPED_FILE, methods_document
 from utils.i18n import LANG_EN, tr
@@ -251,7 +251,9 @@ class ExportMixin:
                 # A target lane that is not above blank is marked in the chart.
                 "marked_in_chart": any(
                     row.role == ROLE_TARGET and row.blank_lanes for row in rows
-                ) and session.metric == METRIC_NET and bool(
+                ) and METRIC_NET in (
+                    session.metric, None if table is None else table.chart_shows()
+                ) and bool(
                     table is None or table.blank_mark_shown()
                 ),
             },
@@ -356,7 +358,9 @@ class ExportMixin:
             },
             "exported": info["exported"],
             "experiment_file": str(self._experiment_path) if self._experiment_path else None,
-            "value_used": "net_volume" if info["metric"] == "net" else "raw_volume",
+            "value_used": {
+                METRIC_NET: "net_volume", METRIC_RAW: "raw_volume", METRIC_MEAN: "mean",
+            }[info["metric"]],
             "background": background_method_text(self._quant_session.background_method),
             "background_method": self._quant_session.background_method,
             "settings": {

@@ -12,10 +12,12 @@ from PySide6.QtGui import QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
-from core.quant_session import REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET
+from core.quant_session import (
+    METRIC_MEAN, METRIC_NET, METRIC_RAW, REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET,
+)
 from utils.i18n import LANG_EN, LANG_ZH_CN
 from gui.figure_generation import (
-    CHART_MEAN, CHART_MEASURED, CHART_NEEDS_A_CONTROL_ABOVE_ZERO, CHART_NEEDS_A_PARTNER,
+    CHART_NEEDS_A_CONTROL_ABOVE_ZERO, CHART_NEEDS_A_PARTNER,
     CHART_NEEDS_A_TARGET, CHART_NEEDS_TYPED_PAIR, CHART_RELATIVE, DARK_BANDS_MEAN_NOTE,
     ColumnTableWindow,
 )
@@ -273,7 +275,11 @@ class DataTableTests(unittest.TestCase):
         """One target row and no loading control, with the mean of each of its boxes."""
         measured = _measured([list(line) for line in target], [None] * len(target))
         if means is not None:
-            measured["mean"] = [list(line) for line in means]
+            measured["box_values"] = {
+                "net": [list(line) for line in target],
+                "raw": [[v and v + 1000 for v in line] for line in target],
+                "mean": [list(line) for line in means],
+            }
         measured["dark_bands"] = dark
         return measured
 
@@ -296,12 +302,12 @@ class DataTableTests(unittest.TestCase):
 
         table.set_measured_rows(self._alone(), self._names())
 
-        self.assertEqual(table.chart_shows(), CHART_MEASURED)
-        self.assertEqual(self._y_axis(table), ["Net volume", "Mean", "Relative"])
+        self.assertEqual(table.chart_shows(), METRIC_NET)
+        self.assertEqual(self._y_axis(table), ["Net volume", "Raw volume", "Mean", "Relative"])
         self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
         self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
         self.assertEqual(table._figure_style_config.y_title, "Net volume (a.u.)")
-        self.assertEqual(table.chart_record()["chart_shows"], "measured")
+        self.assertEqual(table.chart_record()["chart_shows"], "net")
 
     def test_the_y_axis_can_show_the_mean_of_each_box(self) -> None:
         table = self._table()
@@ -309,7 +315,7 @@ class DataTableTests(unittest.TestCase):
 
         self._choose(table, "Mean")
 
-        self.assertEqual(table.chart_shows(), CHART_MEAN)
+        self.assertEqual(table.chart_shows(), METRIC_MEAN)
         self.assertEqual(table._y_axis_combo.currentText(), "Mean")
         self.assertEqual(self._bars(table), [101.0, 102.0, 104.0])
         self.assertEqual(table._figure_style_config.y_title, "Mean pixel intensity (a.u.)")
@@ -318,8 +324,7 @@ class DataTableTests(unittest.TestCase):
         self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
         self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
         # Light bands: nothing to warn of.
-        note = table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote")
-        self.assertEqual(note.text(), "")
+        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
 
     def test_the_y_axis_can_show_the_volume_or_relative_values_instead(self) -> None:
         table = self._table()
@@ -362,22 +367,83 @@ class DataTableTests(unittest.TestCase):
         self.assertEqual(note.text(), DARK_BANDS_MEAN_NOTE)
 
         self._choose(table, "Net volume")
+        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
+
+    def test_the_chart_and_the_table_choose_their_values_separately(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        self._choose(table, "Raw volume")
+        self.assertEqual(self._bars(table), [1010.0, 1020.0, 1030.0])
+        self.assertEqual(table._figure_style_config.y_title, "Raw volume (a.u.)")
+        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
+
+        # The table goes over to Mean: the chart keeps its choice, Relative follows the table.
+        seen: list[str] = []
+        table.metricChanged.connect(seen.append)
+        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
+        self.assertEqual(seen, ["mean"])
+        table.set_measured_rows(self._alone(target=((100, 150, 200),)), self._names())
+        self.assertEqual(table.chart_shows(), METRIC_RAW)
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "1.5", "2"])
+        self._choose(table, "Relative")
+        self.assertEqual(self._bars(table), [1.0, 1.5, 2.0])
+
+    def test_until_it_is_chosen_the_chart_shows_the_value_of_the_table(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
+        table.set_measured_rows(self._alone(target=((101, 102, 104),)), self._names())
+
+        self.assertEqual(table._y_axis_combo.currentText(), "Mean")
+        self.assertEqual(self._bars(table), [101.0, 102.0, 104.0])
+
+        state = table.state()
+        self.assertIsNone(state["undivided_chart"])
+        other = self._table()
+        other.restore_state(state)
+        self.assertEqual((other.value_metric(), other.undivided_chart()), ("mean", "mean"))
+        # As written by the build of Dec 25 2026: the value of the table.
+        other.restore_state({**state, "metric": "raw", "undivided_chart": "measured"})
+        self.assertEqual(other.undivided_chart(), "raw")
+
+    def test_a_ratio_of_means_on_dark_bands_says_so(self) -> None:
+        table = self._table()
+        measured = _measured([[10, 20, 30]], [[5, 5, 5]])
+        measured["dark_bands"] = True
+        names = self._names(reference="loading:", choices=[("loading:", ROLE_LOADING, "")])
+        table.set_measured_rows(measured, names)
+        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
+
+        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
+        table.set_measured_rows(measured, names)
         note = table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote")
-        self.assertEqual(note.text(), "")
+        self.assertEqual(note.text(), DARK_BANDS_MEAN_NOTE)
+
+    def test_net_volumes_on_the_chart_keep_their_blank_mark(self) -> None:
+        table = self._table()
+        measured = {**self._alone(), "net_below_blank": [[True, False, False]]}
+        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
+        table.set_measured_rows(measured, self._names())
+        self.assertFalse(any(table._blank_marks))
+
+        self._choose(table, "Net volume")
+        self.assertEqual(table._blank_marks, ["all", "", ""])
+        table.set_blank_mark_shown(False)
+        self.assertFalse(any(table._blank_marks))
 
     def test_without_box_means_the_volume_is_charted(self) -> None:
         table = self._table()
 
         table.set_measured_rows(self._alone(means=None), self._names())
 
-        self.assertEqual(table.chart_shows(), CHART_MEASURED)
+        self.assertEqual(table.chart_shows(), METRIC_NET)
         self.assertEqual(self._y_axis(table), ["Net volume", "Relative"])
         self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
 
     def test_a_divided_target_has_no_y_axis_choice(self) -> None:
         table = self._table()
         measured = _measured([[10, 20, 30]], [[5, 5, 5]])
-        measured["mean"] = [[101.0, 102.0, 104.0]]
+        measured["box_values"] = {"mean": [[101.0, 102.0, 104.0]]}
 
         table.set_measured_rows(
             measured, self._names(reference="loading:", choices=[("loading:", ROLE_LOADING, "")])
@@ -396,7 +462,7 @@ class DataTableTests(unittest.TestCase):
         self._choose(table, "Relative")
 
         self.assertTrue(table.has_generated_figure())
-        self.assertEqual(table.chart_shows(), CHART_MEASURED)
+        self.assertEqual(table.chart_shows(), METRIC_NET)
         self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
 
     def test_every_kind_of_value_keeps_its_own_axis_range(self) -> None:
@@ -426,7 +492,7 @@ class DataTableTests(unittest.TestCase):
         other = self._table()
         other.restore_state(state)
         other.set_measured_rows(self._alone(), self._names())
-        self.assertEqual(other.chart_shows(), CHART_MEAN)
+        self.assertEqual(other.chart_shows(), METRIC_MEAN)
 
         # A table saved before the choice existed showed relative values, and still does.
         old = {key: value for key, value in state.items()
@@ -442,9 +508,9 @@ class DataTableTests(unittest.TestCase):
         table.set_measured_rows(self._alone(), self._names())
 
         table.set_language(LANG_ZH_CN)
-        self.assertEqual(self._y_axis(table), ["净体积", "平均灰度", "相对值"])
+        self.assertEqual(self._y_axis(table), ["净体积", "原始体积", "平均灰度", "相对值"])
         table.set_language(LANG_EN)
-        self.assertEqual(self._y_axis(table), ["Net volume", "Mean", "Relative"])
+        self.assertEqual(self._y_axis(table), ["Net volume", "Raw volume", "Mean", "Relative"])
 
     def test_the_workbook_of_a_chart_of_means_holds_the_means(self) -> None:
         table = self._table()

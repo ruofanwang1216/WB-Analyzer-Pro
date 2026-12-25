@@ -2035,7 +2035,7 @@ class QuantifyMixin:
             # nothing is divided by yet, as it always did.
             key = shown if len(targets) > 1 else None
             table.set_measured_rows(
-                {**session.table(key), **session.box_means(key)}, session.describe(key)
+                {**session.table(key), **session.box_values(key)}, session.describe(key)
             )
 
     def _quant_export_sheets(self) -> dict:
@@ -2048,15 +2048,23 @@ class QuantifyMixin:
         from core import provenance
         from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
         from core.measure import METHOD_PROFILE
-        from core.quant_session import METRIC_NET, OTHER_METHOD_COLUMN, background_method_text
+        from core.quant_session import (
+            METRIC_MEAN, METRIC_NET, METRIC_RAW, METRIC_TEXT, OTHER_METHOD_COLUMN,
+            background_method_text,
+        )
 
         from core.normalization import error_label
 
         session = self._quant_session
         profiled = session.background_method == METHOD_PROFILE
         table = self._embedded_column_table
-        used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
-        volume = "net volume" if session.metric == METRIC_NET else "raw volume"
+        used = {
+            METRIC_NET: "Net volume (Net IntDen)",
+            METRIC_RAW: "Raw volume (IntDen)",
+            METRIC_MEAN: "Mean pixel value of the box (raw volume ÷ box area; the background "
+                         "is not subtracted)",
+        }[session.metric]
+        volume = METRIC_TEXT[session.metric]
         # Not one target is divided (no loading control was measured, or every
         # target is set to "Divide by: Nothing"): the sheet does not speak of
         # a ratio that was never calculated.  A table typed by hand is divided
@@ -2068,24 +2076,32 @@ class QuantifyMixin:
             or any(session.describe(protein.id)["reference"] for protein in targets)
         )
         # What the bars of a target that is not divided are.
-        from gui.figure_generation import CHART_MEAN, CHART_MEASURED, CHART_RELATIVE
+        from gui.figure_generation import CHART_RELATIVE
 
         alone = [p for p in targets if not session.describe(p.id)["reference"]]
         shows = CHART_RELATIVE
         if alone and table is not None and table.auto_fill_enabled():
             shows = table.undivided_chart()
         not_divided = {
-            CHART_MEAN: "mean pixel value of each target box (raw volume ÷ box area; the "
-                        "background is not subtracted), as measured",
-            CHART_MEASURED: f"target {volume} as measured",
+            METRIC_MEAN: "mean pixel value of each target box (raw volume ÷ box area; the "
+                         "background is not subtracted), as measured",
+            METRIC_NET: "target net volume as measured",
+            METRIC_RAW: "target raw volume as measured",
             CHART_RELATIVE: f"target {volume} ÷ mean target {volume} of the control group",
         }[shows]
-        if shows == CHART_MEAN and any(session.box_means(p.id)["dark_bands"] for p in alone):
-            not_divided += " (dark bands on a light membrane: a stronger band has a lower mean)"
+        dark_note = " (dark bands on a light membrane: a stronger band has a lower mean)"
+        if METRIC_MEAN in (shows, session.metric if shows == CHART_RELATIVE else shows) and any(
+            session.box_values(p.id)["dark_bands"] for p in alone
+        ):
+            not_divided += dark_note
         if not divided:
             chart_shows = not_divided[0].upper() + not_divided[1:]
         else:
             chart_shows = "Ratio ÷ mean ratio of the control group"
+            if session.metric == METRIC_MEAN and any(
+                session.box_values(p.id)["dark_bands"] for p in targets if p not in alone
+            ):
+                chart_shows += dark_note
             if alone and shows != CHART_RELATIVE:
                 chart_shows += f" (a target that is not divided: {not_divided})"
         method = [
@@ -2094,7 +2110,8 @@ class QuantifyMixin:
                 f"{name} {version}" for name, version in provenance.library_versions().items()
             )),
             ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
-            ("Value in the table and chart", used),
+            ("Value in the table and chart" if shows in (session.metric, CHART_RELATIVE)
+             else "Value in the table", used),
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
             ("Background (per px)", background_method_text(session.background_method)),
             ("Net volume (Net IntDen)",

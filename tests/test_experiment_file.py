@@ -223,7 +223,7 @@ class ExperimentFlowTests(FlowCase):
         self.assertFalse(reopened._divide_combo.isEnabled())
         self.assertFalse(reopened._divide_note.isHidden())
         # The chart of the volume as measured, as before the file was saved.
-        self.assertEqual(reopened.chart_shows(), "measured")
+        self.assertEqual(reopened.chart_shows(), "net")
 
     def test_the_y_axis_chosen_for_a_target_alone_comes_back(self) -> None:
         window = self._open(self._one_row_blot())

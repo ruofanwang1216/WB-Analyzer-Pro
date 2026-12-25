@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from core.normalization import ERROR_CI95, ERROR_SD, error_label
-from core.quant_session import METRIC_NET
+from core.quant_session import METRIC_MEAN, METRIC_NET, METRIC_TEXT
 
 UNCROPPED_FILE = "uncropped_blots.pdf"
 _DEFAULT_LANE_NAME = re.compile(r"^Group [A-Z]+$")
@@ -32,7 +32,7 @@ def lanes_are_named(lane_names: list[str]) -> bool:
 
 
 def _volume(info: dict[str, Any]) -> str:
-    return "net volume" if info.get("metric") == METRIC_NET else "raw volume"
+    return METRIC_TEXT.get(info.get("metric"), METRIC_TEXT[METRIC_NET])
 
 
 def _saturation_sentence(info: dict[str, Any]) -> str:
@@ -116,7 +116,7 @@ def _none_divided(info: dict[str, Any]) -> bool:
 
 
 def _bars_of_undivided(info: dict[str, Any]) -> set[str]:
-    """What the bars of the charts are when none shows a ratio: mean, measured, relative."""
+    """What the bars of the charts are when none shows a ratio: net, raw, mean, relative."""
     if not _none_divided(info):
         return set()
     return {
@@ -125,6 +125,10 @@ def _bars_of_undivided(info: dict[str, Any]) -> set[str]:
     }
 
 
+MEAN_VALUE_SENTENCE = (
+    "The mean pixel value of a box is its raw volume divided by its area; the background was "
+    "not subtracted from it."
+)
 MEAN_CHART_SENTENCE = (
     "The chart shows the mean pixel value of each box (the raw volume divided by the area "
     "of the box); the background was not subtracted from it."
@@ -345,7 +349,10 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     targets = join_names(info.get("targets", [])) or "the target protein"
     loadings = join_names(info.get("loadings", [])) or "the loading control"
     volume = _volume(info)
-    net = info.get("metric") == METRIC_NET
+    # Net volumes are described also when only a chart shows them.
+    net = info.get("metric") == METRIC_NET or any(
+        entry.get("chart_shows") == METRIC_NET for entry in _charts(info)
+    )
 
     box = "A rectangular box of the same size" if info.get("equal_boxes") else "A rectangular box"
     software = info.get("software", "WB Analyzer Pro")
@@ -404,8 +411,13 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         parts.append(
             f"The {volume} of {targets} is reported without normalization to a loading control."
         )
-    if "mean" in _bars_of_undivided(info):
-        parts.append(MEAN_CHART_SENTENCE)
+    if info.get("metric") == METRIC_MEAN:
+        parts.append(MEAN_VALUE_SENTENCE)
+    for bars in sorted(_bars_of_undivided(info) - {"relative", info.get("metric")}):
+        parts.append(
+            MEAN_CHART_SENTENCE if bars == METRIC_MEAN
+            else f"The chart shows the {METRIC_TEXT[bars]} of each box."
+        )
     parts.extend(_control_notes(info))
     for sentence in (_no_ratio_sentence(info),):
         if sentence:
@@ -465,10 +477,13 @@ def figure_legend(info: dict[str, Any]) -> str:
     if _none_divided(info):
         chart = ""
         if bars:
+            # Relative bars are calculated from the values of the table.
+            shown = next(iter(bars)) if len(bars) == 1 else info.get("metric")
+            shown = info.get("metric") if shown == "relative" else shown
             what = (
                 f"the mean pixel value of the boxes of {targets} (raw volume divided by "
-                "box area; background not subtracted)" if bars == {"mean"}
-                else f"the {_volume(info)} of {targets}"
+                "box area; background not subtracted)" if shown == METRIC_MEAN
+                else f"the {METRIC_TEXT.get(shown, METRIC_TEXT[METRIC_NET])} of {targets}"
             )
             several = len([entry for entry in _charts(info) if entry.get("summary")]) > 1
             chart = (
