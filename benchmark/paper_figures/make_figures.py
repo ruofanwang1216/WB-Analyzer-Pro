@@ -312,7 +312,7 @@ def fig2(tables: dict[str, pd.DataFrame], numbers: str, out: Path, example: str 
     ax.legend(handles=[plt.Line2D([], [], marker="o", color="black", linestyle="none", markersize=5, label="saturated (S07)"),
                        plt.Line2D([], [], marker="o", color="black", markerfacecolor="white", linestyle="none",
                                   markersize=5, label="not saturated (S01)")],
-              loc="center left", bbox_to_anchor=(0.0, 0.5), fontsize=7, handletextpad=0.3)
+              loc="center left", bbox_to_anchor=(0.0, 0.75), fontsize=7, handletextpad=0.3)
     letter(ax, "e")
 
     legend_below(fig, ways, y=0.0)

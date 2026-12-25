@@ -16,16 +16,33 @@ what is missing; no number is made up for them.
 ## Source of the numbers
 
 Only `benchmark/results/imagej_three_ways/{syn,under,real,added}.csv` (made by
-`benchmark/three_ways.py`, app at `40caedc`: lane-profile baseline **without** the
-nearest-low baseline ends of the Dec 24 build and **without** the dropped blank
-correction). Scores are computed with `three_ways.ratio_errors`, so they are the
-same as `tables.md`. `../results/summary_numbers.md` is **not** used: it was made
-with the dropped blank correction and the old Fiji macro.
+`benchmark/three_ways.py`; another folder of such tables can be given with `--data`).
+The stamp takes the app commit from the first "at `xxxxxxx`" of the README beside the
+tables, or from `--numbers-commit`. Scores are computed with `three_ways.ratio_errors`,
+so they are the same as `tables.md`. `../results/summary_numbers.md` is **not** used:
+it was made with the dropped blank correction and the old Fiji macro.
 
 Fig. 4a is not read from a table: it measures four made-up lanes with
 `core.measure.lane_curve` of the checked-out code.
 
 No pixel of a real blot is drawn or committed here.
+
+## Drafts so far
+
+| Drawn | App commit | What that build holds | Tables |
+|---|---|---|---|
+| Dec 24 2026, afternoon | `40caedc` | lane-profile baseline, before the nearest-low baseline ends | `18285e5` |
+| Dec 24 2026, late evening | `6ee69a8` (the dev app of that evening) | + baseline that ends at the nearest low, same boxes however a row is dragged, lane count of a band with two ends, box sides moved out to the end of the band | pre-run `025b432` |
+
+From the first to the second draft 3 of the 760 boxes of the made-up blots and 10 of
+the 234 boxes of the raw scans became wider; the weak bands under a strong one and the
+bands added on real membrane are the same to the last digit. What the figures show
+moved little: the app's error of target / loading on the made-up blots 0.45% (median)
+and 4.42% (mean) before, 0.45% and 4.43% now; the mean error on blot S02 0.82% before,
+0.77% now; the median difference of ImageJ's ways from the app on the raw scans 7.6,
+3.9 and 5.8% before, 7.5, 4.0 and 5.9% now. The row of Fig. 2d is the same and its
+values did not move. The pre-run tables were made twice, in two sessions, from the same
+commit and the same 24 scans: the four tables came out identical (same md5).
 
 ## After the v1.1.0 tag
 
