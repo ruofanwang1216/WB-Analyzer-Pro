@@ -1,8 +1,6 @@
 # WB Analyzer Pro
 
-<!-- DOI badge of version 1.1.0: left out until Zenodo has issued that DOI
-     (steps at the end of CHANGELOG.md). The badge of 1.0.0 was taken away so
-     that this page does not show the DOI of another version. -->
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24988537.svg)](https://doi.org/10.5281/zenodo.24988537)
 
 Desktop app for Western blot quantification and figure layout, for Windows and
 macOS. The analysis runs in Python inside the app: no ImageJ or other program
@@ -1005,16 +1003,18 @@ platforms (the tests run in `.github/workflows/tests.yml`);
 
 ## How to cite
 
-If you use WB Analyzer Pro in your work, please cite the archived release of
-the version you measured with, because numbers can differ between versions
-(see [CHANGELOG.md](CHANGELOG.md)). The About window and every export name
-the version.
+If you use WB Analyzer Pro in your work, please cite it with the version you
+measured with, because numbers can differ between versions (see
+[CHANGELOG.md](CHANGELOG.md)). The About window and every export name the
+version.
 
 > Wang, R. (2026). WB Analyzer Pro (v1.1.0). Zenodo.
+> https://doi.org/10.5281/zenodo.24988537
 
-The DOI of version 1.1.0 is not known yet: Zenodo issues it when the release
-is published, and it will be added here and to the release notes. Version
-1.0.0 is archived at https://doi.org/10.5281/zenodo.24988538.
+This DOI stands for all versions of the app and opens the newest one. Every
+released version also has a DOI of its own, for where the archive of that one
+version is to be named: it is listed on the Zenodo page and in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

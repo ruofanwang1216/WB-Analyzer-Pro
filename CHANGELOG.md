@@ -4,10 +4,15 @@ What changed in each version of WB Analyzer Pro, newest first. The README
 describes how the app works now; this file says what is different from the
 version before, and first of all which changes move numbers.
 
+All versions are archived on Zenodo under one DOI, which opens the newest
+version: https://doi.org/10.5281/zenodo.24988537. The DOI of each single
+version is given under its heading.
+
 ## 1.1.0 (not released yet)
 
-Release date and DOI: not known yet. Zenodo issues the DOI when the release
-is published, and both are added by the steps at the end of this file.
+Release date and DOI of this version: not known yet. Zenodo issues the DOI
+when the release is published, and both are added by the steps at the end of
+this file.
 
 ### Numbers are not the same as in 1.0.0
 
@@ -175,21 +180,21 @@ below the box.
 The version of the app is `VERSION` in `config/settings.py`; the installers
 read it from there. The citation is written in four places, which
 `tests/test_about_dialog.py` compares: `config/settings.py`, `CITATION.cff`,
-"How to cite" in the README and the heading of the version in this file.
+"How to cite" in the README and this file. It gives the DOI of all versions,
+which stays the same from release to release.
 
 1. Before the tag: set `VERSION` and `CITED_VERSION`, set `version:` in
    `CITATION.cff` (Zenodo reads the version and the authors from that file),
-   and give the version its section here. If the release will be published in
-   another year than `CITED_YEAR` says, change `CITED_YEAR` and the year in
-   the README.
+   change the version in "How to cite" in the README, and give the version
+   its section here. If the release will be published in another year than
+   `CITED_YEAR` says, change `CITED_YEAR` and the year in the README.
 2. Publish the release on GitHub from the tag. The installers are built from
    the tag, and Zenodo archives it and issues the DOI of the version.
-3. After that, on `main`: put the DOI into `CITED_DOI`, add the lines `doi:`
-   and `date-released:` to `CITATION.cff`, add the DOI to "How to cite" and
-   the DOI badge at the top of the README, write the date and the DOI under
-   the heading of the version here, and add the DOI to the release notes on
-   GitHub.
+3. After that, on `main`: write the date and the DOI of the version under its
+   heading here, add the line `date-released:` to `CITATION.cff`, add the
+   version and its DOI to `ARCHIVED` in `tests/test_about_dialog.py`, and add
+   the DOI to the release notes on GitHub.
 
 A DOI can only be issued for a published release, so the installers of a
-version cannot hold the DOI of that version: their About window gives the
-citation without a DOI and points to the Releases page.
+version cannot hold the DOI of that version: their About window gives the DOI
+of all versions and names the version in words.

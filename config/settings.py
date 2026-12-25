@@ -14,15 +14,17 @@ APP_LICENSE = "MIT License"
 # the README say the same (tests/test_about_dialog.py compares them): change
 # them together at a release, by the steps at the end of CHANGELOG.md.
 # CITED_YEAR is the year in which that release is published.
-# CITED_DOI is the DOI of that one version.  Zenodo issues it when the release
-# is published, so it is not known while a release is prepared: it stays ""
-# until then, and the citation is given without a DOI, never with the DOI of
-# another version (the numbers of two versions can differ).
+# CITED_DOI is the DOI that stands for all versions of the app on Zenodo and
+# opens the newest one; the citation names the version in words.  The DOI of
+# one version alone is issued only when that version is published, so a build
+# cannot hold its own (CHANGELOG.md lists them), and the DOI of one version is
+# never given for another, because their numbers can differ.
 CITED_VERSION = "1.1.0"
 CITED_YEAR = "2026"
-CITED_DOI = ""
-CITATION = f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo." + (
-    f" https://doi.org/{CITED_DOI}" if CITED_DOI else ""
+CITED_DOI = "10.5281/zenodo.24988537"
+CITATION = (
+    f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo. "
+    f"https://doi.org/{CITED_DOI}"
 )
 
 PROJECT_FOLDER_NAME = APP_FOLDER_NAME
