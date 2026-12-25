@@ -6,16 +6,18 @@ Run from the repository root with the Python that runs the app (numpy, pandas,
 matplotlib).  Nothing here measures a blot: every number is read from the
 per-box tables of ``benchmark/three_ways.py`` in
 ``benchmark/results/imagej_three_ways`` (``syn.csv``, ``under.csv``,
-``real.csv``, ``added.csv``).  Only Fig. 4a computes something itself: the
-lane profiles of four made-up lanes, measured with ``core.measure.lane_curve``
-of the checked-out code.
+``real.csv``, ``added.csv``), and for Fig. 4f to i from ``width.csv`` of
+``benchmark/width_series.py`` in ``benchmark/results/band_width``.  Only Fig. 4a
+computes something itself: the lane profiles of four made-up lanes, measured
+with ``core.measure.lane_curve`` of the checked-out code.
 
 These are DRAFTS.  Every figure carries a stamp with the commit its numbers
 come from.  After the v1.1.0 tag:
 
-1. re-run the benchmark on the tag (``benchmark/three_ways.py``, see its README);
-2. update the app commit in ``benchmark/results/imagej_three_ways/README.md``
-   (or pass ``--numbers-commit``);
+1. re-run the benchmark on the tag (``benchmark/three_ways.py`` and
+   ``benchmark/width_series.py``, see their READMEs);
+2. update the app commit in the README of each results folder (for the first,
+   ``--numbers-commit`` does the same);
 3. run this script again.
 
 Panels whose data do not exist yet are drawn as red dashed boxes that say
@@ -35,6 +37,7 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.ticker  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
@@ -46,6 +49,7 @@ sys.path.insert(0, str(ROOT / "benchmark"))
 from three_ways import ratio_errors  # noqa: E402  (the same scores as tables.md)
 
 DATA = ROOT / "benchmark" / "results" / "imagej_three_ways"
+WIDTH_DATA = ROOT / "benchmark" / "results" / "band_width"  # width.csv of benchmark/width_series.py
 
 # One colour per way, the same in every panel; the app is the focal series.
 WAYS = {
@@ -93,15 +97,16 @@ def script_commit() -> str:
     head = git("rev-parse", "--short", "HEAD")
     # Only the code that draws or measures counts: the PNGs this run writes are tracked files too.
     dirty = git("status", "--porcelain", "--untracked-files=no", "--", str(Path(__file__).resolve().relative_to(ROOT)),
-                "benchmark/three_ways.py", "benchmark/make_synthetic.py", "core")
+                "benchmark/three_ways.py", "benchmark/make_synthetic.py", "benchmark/width_series.py",
+                "benchmark/make_width_series.py", "core")
     return head + ("+uncommitted" if dirty and dirty != "unknown" else "")
 
 
-def numbers_commit(given: str | None) -> str:
+def numbers_commit(given: str | None, folder: Path | None = None) -> str:
     """The app commit that measured the tables: given, or read from the results README."""
     if given:
         return given
-    readme = DATA / "README.md"
+    readme = (folder or DATA) / "README.md"
     if not readme.exists():
         return "unknown"
     found = re.search(r"at\s+`([0-9a-f]{7,40})`", readme.read_text(encoding="utf-8"))
@@ -111,21 +116,22 @@ def numbers_commit(given: str | None) -> str:
 NOTE = ""  # what the build that measured the tables holds, set with --note
 
 
-def tables_source() -> str:
+def tables_source(folder: Path | None = None) -> str:
     """Where the tables lie and the commit that last changed them, for the stamp."""
+    folder = folder or DATA
     try:
-        inside = DATA.resolve().relative_to(ROOT)
+        inside = folder.resolve().relative_to(ROOT)
     except ValueError:
-        return f"{DATA.name} (a folder outside the repository)"
+        return f"{folder.name} (a folder outside the repository)"
     changed = git("status", "--porcelain", "--", str(inside))
     if changed and changed != "unknown":
         return f"{inside.as_posix()} (tables not committed yet)"
     return f"{inside.as_posix()} (tables last changed in {git('log', '-1', '--format=%h', '--', str(inside))})"
 
 
-def stamp(fig, numbers: str, extra: str = "") -> None:
+def stamp(fig, numbers: str, extra: str = "", headline: str | None = None) -> None:
     height = fig.get_figheight()
-    fig.text(0.0, -0.1 / height, f"DRAFT 草图 — 数字来自 commit {numbers}，tag 之后要重跑",
+    fig.text(0.0, -0.1 / height, f"DRAFT 草图 — 数字来自 commit {headline or numbers}，tag 之后要重跑",
              ha="left", va="top", fontsize=9, color="#000000", fontweight="bold")
     note = (f"Numbers: {tables_source()}, measured by the app at {numbers}" + (f" ({NOTE})" if NOTE else "")
             + f". Script at {script_commit()}." + (f" {extra}" if extra else ""))
@@ -370,10 +376,101 @@ KIND_MARK = {"valley": ("v", "valley"), "step": ("s", "step"), "foot": ("o", "fo
              "box edge": ("|", "box edge")}
 
 
+def width_table() -> pd.DataFrame | None:
+    path = WIDTH_DATA / "width.csv"
+    return pd.read_csv(path) if path.exists() else None
+
+
+def middle_and_quartiles(part: pd.DataFrame, by: str, column: str) -> pd.DataFrame:
+    return part.groupby(by)[column].quantile([0.25, 0.5, 0.75]).unstack()
+
+
+def draw_by_width(ax, part: pd.DataFrame, ways: list[str], by: str, column: str = "{}_recovered",
+                  hollow: bool = False, shift: float = 0.0) -> None:
+    """Median of every way against ``by``, with the quartiles as bars."""
+    for k, way in enumerate(ways):
+        q = middle_and_quartiles(part, by, column.format(way))
+        x = q.index.to_numpy(dtype=float) + (k - (len(ways) - 1) / 2.0) * shift
+        ax.errorbar(x, q[0.5], yerr=[q[0.5] - q[0.25], q[0.75] - q[0.5]], color=WAYS[way][1], marker=WAYS[way][2],
+                    markersize=3.5, markerfacecolor="white" if hollow else WAYS[way][1], markeredgewidth=0.9,
+                    linewidth=1.6 if way == "app" else 1.0, linestyle=(0, (3, 2)) if hollow else "-",
+                    elinewidth=0.7, capsize=0, zorder=3 if way == "app" else 2)
+
+
+def band_width_panels(fig, cells, table: pd.DataFrame, letters: str = "fghi") -> None:
+    """Share of a band that is measured as the band gets wider (benchmark/width_series.py)."""
+    ways = ["app", "gel_dips", "box_minus_bg", "rb50"]
+    even, weak = table[table["set"].str.startswith("W_a100")], table[table["set"].str.startswith("W_a005")]
+    curved = table[table["set"].str.startswith("C_a100")]
+    series = table[table["set"] == "G1"]
+    axes = [fig.add_subplot(cell) for cell in cells]
+
+    def ceiling(ax, part):
+        q = middle_and_quartiles(part, "fwhm_down", "in_box")
+        ax.plot(q.index, q[0.5], color=META_GREY, linestyle=(0, (1, 1.5)), linewidth=1.2, zorder=1)
+
+    for ax, part, title in ((axes[0], even, "Even membrane"), (axes[1], weak, "Even, 20\u00d7 weaker")):
+        ceiling(ax, part)
+        draw_by_width(ax, part, ways, "fwhm_down", shift=0.35)
+        ax.set_title(title, fontsize=8)
+    # A curved membrane: the band in a valley of it (filled) and on a hump (hollow).  On the hump the
+    # dip-to-dip macro does not close the peak at the band (it runs on to the valleys of the membrane),
+    # which a person would: that curve is left out and the table says so.
+    ceiling(axes[2], curved)
+    draw_by_width(axes[2], curved[curved["membrane"] == "valley"], ways, "fwhm_down", shift=0.35)
+    draw_by_width(axes[2], curved[curved["membrane"] == "hump"], [w for w in ways if w != "gel_dips"], "fwhm_down",
+                  hollow=True, shift=0.35)
+    axes[2].set_title("Curved membrane", fontsize=8)
+    low = min(ax.dataLim.y0 for ax in axes[:3])
+    high = max(ax.dataLim.y1 for ax in axes[:3])
+    low, high = np.floor(low * 20 - 0.2) / 20, np.ceil(high * 20 + 0.2) / 20
+    for i, ax in enumerate(axes[:3]):
+        ax.axhline(1.0, color="#BDBDBD", linewidth=0.6, zorder=0)
+        ax.set_ylim(low, high)
+        ax.set_xlim(2.5, 32.5)
+        ax.set_xticks([5, 10, 20, 30])
+        ax.set_xlabel("Band FWHM (px)")
+        if i:
+            ax.tick_params(labelleft=False)
+    axes[0].set_ylabel("Measured /\ntrue amount")
+
+    # A dilution series in which a stronger band is wider: each band against the strongest of its row.
+    ax = axes[3]
+    ax.axhline(1.0, color="#BDBDBD", linewidth=0.6, zorder=0)
+    draw_by_width(ax, series[series["lane"] > 1], ways, "amount", column="{}_fold")
+    ax.set_xscale("log")
+    ax.set_xticks([0.75, 0.35, 0.15, 0.05])
+    ax.set_xticklabels(["0.75", "0.35", "0.15", "0.05"])
+    ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    ax.set_xlim(0.9, 0.042)
+    ax.set_xlabel("Amount (strongest = 1)")
+    ax.set_ylabel("Fold vs strongest,\nmeasured / true")
+    ax.set_title("Stronger band wider", fontsize=8)
+    for ax, text in zip(axes, letters):
+        letter(ax, text, dx=-0.62 if text in (letters[0], letters[3]) else -0.2)
+
+
+def band_width_key(fig, y: float) -> None:
+    """What the dotted line and the hollow marks of the band-width panels stand for."""
+    handles = [plt.Line2D([], [], color=META_GREY, linestyle=(0, (1, 1.5)), linewidth=1.2,
+                          label="share of the band inside its box"),
+               plt.Line2D([], [], color="black", marker="o", markersize=4, linestyle="-", linewidth=1.0,
+                          label="h: band in a valley of the membrane"),
+               plt.Line2D([], [], color="black", marker="o", markersize=4, markerfacecolor="white",
+                          linestyle=(0, (3, 2)), linewidth=1.0, label="h: band on a hump")]
+    fig.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.0, y), ncol=3, handlelength=2.2,
+               columnspacing=1.2, fontsize=8)
+
+
 def fig4(tables: dict[str, pd.DataFrame], numbers: str, out: Path) -> Path:
     syn, added = tables["syn"], tables["added"]
-    fig = plt.figure(figsize=(WIDTH, 5.8))
-    grid = fig.add_gridspec(2, 4, height_ratios=[1, 1.25], hspace=0.7, wspace=0.55)
+    height = 8.65
+    fig = plt.figure(figsize=(WIDTH, height))
+    # Two grids, set in inches from the bottom: a to e above, the band-width row (f to i) below.
+    grid = fig.add_gridspec(2, 4, height_ratios=[1, 1.25], hspace=0.7, wspace=0.55,
+                            top=1 - 0.75 / height, bottom=3.95 / height)
+    lower = fig.add_gridspec(1, 5, width_ratios=[1, 1, 1, 0.6, 1], wspace=0.12,
+                             top=2.7 / height, bottom=1.25 / height)
 
     # a  The baseline on the lane profile and the four kinds of end.
     seen = set()
@@ -451,9 +548,22 @@ def fig4(tables: dict[str, pd.DataFrame], numbers: str, out: Path) -> Path:
     missing(fig.add_subplot(sub[1]), "e  Image Lab",
             "缺 Image Lab\n在同一批 blot\n上的 volume")
 
-    legend_below(fig, ways, y=0.0, ncol=4)
-    stamp_y_shift(fig)
-    stamp(fig, numbers, extra=f"Panel a is computed by core.measure.lane_curve at {script_commit()} on made-up lanes.")
+    # f to i  Share of a band that is measured as the band gets wider (simulated blots).
+    width, headline = width_table(), None
+    extra = f"Panel a is computed by core.measure.lane_curve at {script_commit()} on made-up lanes."
+    if width is None:
+        missing(fig.add_subplot(lower[0, :]), "f\u2013i  Band width",
+                "缺 benchmark/results/band_width/width.csv（跑 benchmark/width_series.py）")
+    else:
+        band_width_panels(fig, [lower[0, i] for i in (0, 1, 2, 4)], width)
+        band_width_key(fig, y=0.0)
+        width_numbers = numbers_commit(None, WIDTH_DATA)
+        extra += f" Panels f\u2013i: {tables_source(WIDTH_DATA)}, measured by the app at {width_numbers}."
+        if width_numbers != numbers:
+            headline = f"{numbers}（panel f\u2013i：{width_numbers}）"
+
+    legend_below(fig, ways, y=0.25 / height, ncol=4)
+    stamp(fig, numbers, extra=extra, headline=headline)
     path = out / "fig4_baseline_accuracy_DRAFT.png"
     fig.savefig(path)
     plt.close(fig)
@@ -506,16 +616,18 @@ def fig5(tables: dict[str, pd.DataFrame], numbers: str, out: Path) -> Path:
 
 
 def main() -> None:
-    global DATA, NOTE
+    global DATA, WIDTH_DATA, NOTE
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, default=HERE / "out", help="folder for the PNGs")
     parser.add_argument("--data", type=Path, default=DATA,
                         help="folder with syn.csv, under.csv, real.csv and added.csv of three_ways.py")
+    parser.add_argument("--width-data", type=Path, default=WIDTH_DATA,
+                        help="folder with width.csv of width_series.py (Fig. 4 f to i)")
     parser.add_argument("--numbers-commit", help="app commit that measured the tables (default: read from the README beside them)")
     parser.add_argument("--note", default="", help="a few words for the stamp on what that build holds")
     parser.add_argument("--example", help="row of Fig. 2d as IMAGE:ROW (default: chosen by the script)")
     args = parser.parse_args()
-    DATA, NOTE = args.data.resolve(), args.note
+    DATA, WIDTH_DATA, NOTE = args.data.resolve(), args.width_data.resolve(), args.note
     args.out.mkdir(parents=True, exist_ok=True)
     style()
     tables = load()

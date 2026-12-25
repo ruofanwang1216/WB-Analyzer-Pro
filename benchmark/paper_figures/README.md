@@ -22,6 +22,11 @@ tables, or from `--numbers-commit`. Scores are computed with `three_ways.ratio_e
 so they are the same as `tables.md`. `../results/summary_numbers.md` is **not** used:
 it was made with the dropped blank correction and the old Fiji macro.
 
+Fig. 4f to i read `benchmark/results/band_width/width.csv` (made by
+`benchmark/width_series.py`; another folder with `--width-data`). The app commit of
+those panels is read from the README beside that table; if it is not the commit of the
+other tables, the stamp names both.
+
 Fig. 4a is not read from a table: it measures four made-up lanes with
 `core.measure.lane_curve` of the checked-out code.
 
@@ -44,11 +49,30 @@ and 4.42% (mean) before, 0.45% and 4.43% now; the mean error on blot S02 0.82% b
 values did not move. The pre-run tables were made twice, in two sessions, from the same
 commit and the same 24 scans: the four tables came out identical (same md5).
 
+**Dec 25 2026, afternoon: Fig. 4 has a new row, panels f to i** (asked for by the
+manuscript after reading GelBox, Gulbulak et al. 2024, and by the mock review: the
+error of panels b and c is one of ratios between bands of one shape; what share of a
+band is measured, and does it change with the band's width?). 110 simulated blots,
+1,760 bands, app at `6ee69a8` (the commit of the other tables; the batch table is the
+same with `c8925a6`, the dev app of that afternoon). Points are medians, bars the
+quartiles. Numbers and what to read with care: `../results/band_width/README.md`.
+
+- **f** even membrane, clear band (32 bands per width): measured / true against the
+  band's FWHM down the lane. Dotted: the share of the band that lies inside its box.
+- **g** the same for a band 20 times weaker.
+- **h** a membrane curved under the band (16 bands per width and side): filled marks, the band lies in
+  a valley of the membrane; hollow marks, on a hump. The dip-to-dip macro is not drawn
+  on the hump (it does not close the peak at the band there, which a person would).
+- **i** a dilution series in which a stronger band is wider (20 bands per amount): each
+  band against the strongest of its row, measured / true; over 1 = the fold change is
+  read too small.
+
 ## After the v1.1.0 tag
 
 1. Re-run the benchmark on the tag: `python benchmark/three_ways.py WORK --ij ij.jar --scn FOLDER_OF_SCN`
-   (see `../results/imagej_three_ways/README.md`).
-2. Write the new app commit into that README ("at `xxxxxxx`"), or pass `--numbers-commit`.
+   (see `../results/imagej_three_ways/README.md`) and `python benchmark/width_series.py WORK2 --ij ij.jar`
+   (see `../results/band_width/README.md`; about 10 minutes).
+2. Write the new app commit into both READMEs ("at `xxxxxxx`"; for the first, `--numbers-commit` does the same).
 3. Run this script again and replace the stamp's "DRAFT" once the numbers are final.
 
 ## What is drawn and what is missing
@@ -58,7 +82,7 @@ commit and the same 24 scans: the four tables came out identical (same md5).
 | Fig. 1 One application replaces three programs | – | Screens of the frozen version; manual route counted under the ImageJ protocol |
 | Fig. 2 Analysis choices change the fold change | a error by procedure, made-up blots (760 bands); b signed error vs band strength, bands added on real membrane; c lane-ratio difference from the app on 21 raw scans; d one real row measured every way; e saturated band | Raw scan vs contrast-stretched exported picture (not measured) |
 | Fig. 3 Detect Band | – | Test set of 40–60 unseen scans scored by two people; Image Lab (and BandQuant) auto detection; boxes drawn by several people; example pictures from the frozen version (real blots: not for this public repo) |
-| Fig. 4 Baseline by rule as accurate as a careful hand baseline | a lane profile and the four kinds of baseline end (made-up lanes); b error per made-up scenario; c median abs error vs band strength (added bands) | d B1 lysate dilution + B3 BSA series; e Image Lab on the same blots |
+| Fig. 4 Baseline by rule as accurate as a careful hand baseline | a lane profile and the four kinds of baseline end (made-up lanes); b error per made-up scenario; c median abs error vs band strength (added bands); f to i share of a band that is measured against its width (simulated blots: even membrane, weak band, curved membrane, stronger band wider) | d B1 lysate dilution + B3 BSA series; e Image Lab on the same blots; no spline baseline (GelBox) in f to i |
 | Fig. 5 Reliability outputs | b weak band under a strong one (60 made-up blots) | a blank limit on the tag (batch on the 24 scans, no new experiment); c robustness range vs true error (made-up blots, can be computed on the tag); d B4 exposure series (saturation flag) |
 | Fig. 6 Figure built from the measured boxes | – | A real experiment that may be published; hand-made figure from the operator study |
 | Fig. 7 Operators | – | Operator study; the runs / three systems panel needs a run on the tag |
