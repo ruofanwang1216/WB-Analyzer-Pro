@@ -115,6 +115,7 @@ class ExperimentMixin:
             "adjacent": bool(state.get("adjacent", False)),
             "detected": bool(state.get("detected", False)),
             "lanes_chosen": bool(state.get("lanes_chosen", False)),
+            "lanes_typed": bool(state.get("lanes_typed", False)),
             "lanes_from": state.get("lanes_from"),
             "regions": [_rect_list(region) for region in state.get("regions") or []],
             "detections": frames,
@@ -131,6 +132,11 @@ class ExperimentMixin:
             state["lane_count"] = int(saved["lane_count"])
         if saved.get("lanes_from") in ("estimated", "set"):
             state["lanes_from"] = saved["lanes_from"]
+        # A file saved before the lanes of a dragged region were counted from
+        # the picture: a count that was given then stays the user's.
+        state["lanes_typed"] = bool(
+            saved.get("lanes_typed", saved.get("lanes_from") == "set")
+        )
         try:
             state["regions"] = [QRectF(*region) for region in saved.get("regions") or []]
             frames = []

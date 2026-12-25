@@ -936,6 +936,68 @@ def _offset_with_band_in_the_middle(
 # ── Public API ───────────────────────────────────────────────────────────────
 
 
+def read_region(
+    gray: np.ndarray,
+    box: tuple[int, int, int, int],
+    light_on_dark: bool,
+    *,
+    drawn_by_hand: bool = False,
+) -> dict[str, Any]:
+    """What stands out in one region of ``gray``, and its band rows.
+
+    ``box`` is (first column, first row, column after the last, row after the
+    last).  This is how ``detect_lanes_in_roi`` reads a region before it
+    places a box, and ``core.lane_count`` reads it the same way to count the
+    lanes.  Returns ``{"signal", "rows", "one_faint_row", "between_valleys",
+    "rows_not_boxed"}``: ``one_faint_row`` says that nothing stood out pixel by
+    pixel and a faint row was found line by line (``drawn_by_hand`` only), and
+    ``between_valleys`` holds the two lines between which its boxes stay.
+    """
+    x1, y1, x2, y2 = box
+    img_h = gray.shape[0]
+    region = gray[y1:y2, x1:x2]
+    signal = _prepare_signal(region, light_on_dark)
+    one_faint_row = False
+    between_valleys: tuple[int, int] | None = None
+    rows_not_boxed = 0
+    if drawn_by_hand and not signal.any():
+        # Drawn closely round its bands, a region has no membrane of its own
+        # to read the noise from.
+        signal = _signal_and_grain(region, light_on_dark, noise_from_steps=True)[0]
+    if drawn_by_hand and not signal.any():
+        # A faint row.  Where the region holds two of them (each a top of the
+        # line profile between two valleys), the one nearest the middle of
+        # the region is boxed: the highest line of the region may belong to
+        # either, and one box over both would measure them together.
+        before = min(FAINT_ROW_CONTEXT, y1)
+        after = min(FAINT_ROW_CONTEXT, img_h - y2)
+        between, standing_out, valleys = _faint_rows_between_valleys(
+            gray[y1 - before:y2 + after, x1:x2], before, y2 - y1, light_on_dark,
+        )
+        faint = _faint_row_signal(region, light_on_dark) if standing_out < 2 else None
+        if faint is None and between is not None:
+            # Also where the region reaches onto the flank of a strong band:
+            # its highest line is then at its edge, and the row a bump on a slope.
+            faint = between
+            between_valleys = valleys
+            rows_not_boxed = standing_out - 1
+        if faint is not None:
+            signal, one_faint_row = faint, True
+
+    rows = find_band_rows(signal)
+    if one_faint_row and len(rows) > 1:
+        # The faint signal is one row by construction; a dip along it is grain.
+        strongest = max(rows, key=lambda r: r["strength"])
+        rows = [dict(
+            strongest,
+            top=min(r["top"] for r in rows), bottom=max(r["bottom"] for r in rows),
+        )]
+    return {
+        "signal": signal, "rows": rows, "one_faint_row": one_faint_row,
+        "between_valleys": between_valleys, "rows_not_boxed": rows_not_boxed,
+    }
+
+
 def detect_lanes_in_roi(
     pixels: np.ndarray,
     roi: Rect,
@@ -998,43 +1060,13 @@ def detect_lanes_in_roi(
     result["light_on_dark"] = bool(light_on_dark)
     if whole_bands is None:
         whole_bands = drawn_by_hand
-    signal = _prepare_signal(region, light_on_dark)
-    one_faint_row = False
+    read = read_region(gray, (x1, y1, x2, y2), light_on_dark, drawn_by_hand=drawn_by_hand)
+    signal, rows = read["signal"], read["rows"]
+    one_faint_row = read["one_faint_row"]
     # The lines between which the boxes of a faint row stay (its two valleys).
-    between_valleys: tuple[int, int] | None = None
-    if drawn_by_hand and not signal.any():
-        # Drawn closely round its bands, a region has no membrane of its own
-        # to read the noise from.
-        signal = _signal_and_grain(region, light_on_dark, noise_from_steps=True)[0]
-    if drawn_by_hand and not signal.any():
-        # A faint row.  Where the region holds two of them (each a top of the
-        # line profile between two valleys), the one nearest the middle of
-        # the region is boxed: the highest line of the region may belong to
-        # either, and one box over both would measure them together.
-        before = min(FAINT_ROW_CONTEXT, y1)
-        after = min(FAINT_ROW_CONTEXT, img_h - y2)
-        between, standing_out, valleys = _faint_rows_between_valleys(
-            gray[y1 - before:y2 + after, x1:x2], before, y2 - y1, light_on_dark,
-        )
-        faint = _faint_row_signal(region, light_on_dark) if standing_out < 2 else None
-        if faint is None and between is not None:
-            # Also where the region reaches onto the flank of a strong band:
-            # its highest line is then at its edge, and the row a bump on a slope.
-            faint = between
-            between_valleys = valleys
-            result["rows_not_boxed"] = standing_out - 1
-        if faint is not None:
-            signal, one_faint_row = faint, True
+    between_valleys: tuple[int, int] | None = read["between_valleys"]
+    result["rows_not_boxed"] = read["rows_not_boxed"]
     h, w = signal.shape
-
-    rows = find_band_rows(signal)
-    if one_faint_row and len(rows) > 1:
-        # The faint signal is one row by construction; a dip along it is grain.
-        strongest = max(rows, key=lambda r: r["strength"])
-        rows = [dict(
-            strongest,
-            top=min(r["top"] for r in rows), bottom=max(r["bottom"] for r in rows),
-        )]
     if not rows:
         result["message"] = "No band rows found in the ROI."
         rows_for_lanes = [{"center": h // 2, "top": 0, "bottom": h - 1}]

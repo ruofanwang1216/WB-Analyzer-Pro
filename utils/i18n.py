@@ -346,6 +346,8 @@ _ZH_CN: dict[str, str] = {
     "A faint band next to the main band is INCLUDED in the boxes. Untick “Include adjacent band” to measure the main band only.": "主条带旁边的弱条带已包含在框内。取消勾选“包含相邻条带”可只测量主条带。",
     "A faint band sits right next to the main band: boxes cover the MAIN band only. Tick “Include adjacent band” to measure both together.": "主条带旁边紧挨着一条弱条带：框只覆盖主条带。勾选“包含相邻条带”可把两者一起测量。",
     "{lanes} lane(s) × {rows} band row(s) found in the box and measured.": "在框内识别并测量了 {lanes} 条泳道 × {rows} 行条带。",
+    "The lanes were counted from the picture. Wrong count? Change Lanes.": "泳道数是从图上数出来的。数量不对就改“泳道”。",
+    "The lanes were counted on the clearer band row beside this one. Wrong count? Change Lanes.": "泳道数取自旁边更清楚的那一行条带。数量不对就改“泳道”。",
     "Loaded: {name}": "已载入 {name}",
     "Opened the example blot: a target protein and its loading control.": "已打开示例印迹图：一个目的蛋白和它的内参。",
     "Example Blot Missing": "找不到示例印迹图",

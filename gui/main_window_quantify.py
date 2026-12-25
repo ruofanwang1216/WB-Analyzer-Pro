@@ -82,6 +82,9 @@ class QuantifyMixin:
         # What the boxes were before each change, newest last (see _quant_remember).
         self._quant_undo_stack: list[dict] = []
         self._quant_gesture_slot: int | None = None
+        # A lane count typed while no image was selected: it goes with the
+        # image the next region is dragged on.
+        self._quant_lanes_typed_unplaced = False
 
     @staticmethod
     def _new_quant_state() -> dict:
@@ -95,6 +98,7 @@ class QuantifyMixin:
             "cut_rows": 0,           # rows whose boxes the last Detect ended between two bands
             "detected": False,       # detection has run for this image
             "lanes_chosen": False,   # the user set Lanes before the first detection
+            "lanes_typed": False,    # the user gave this image's lane count in the Lanes field
             "lanes_from": None,      # "estimated" by Detect Band, or "set" in the Lanes field
         }
 
@@ -125,6 +129,10 @@ class QuantifyMixin:
         had_boxes = bool(previous["detected"] and previous["detections"])
         lane_count = previous["lane_count"] if previous["detected"] else None
         self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        # A lane count the user typed is still theirs for the image as it is turned now.
+        self._slot_states[slot_index]["quant"]["lanes_typed"] = bool(
+            lane_count and previous.get("lanes_typed")
+        )
         self._quant_dirty_slots.discard(slot_index)
         # Boxes of the image as it was turned before would not fit it now.
         self._quant_forget_undo(slot_index)
@@ -799,15 +807,21 @@ class QuantifyMixin:
             loaded = self._loaded_slot_indices()
             index = loaded[0] if len(loaded) == 1 else None
         if index is None or not self._slot_states[index].get("path"):
+            self._quant_lanes_typed_unplaced = True
             return
         state = self._quant_state(index)
         lane_count = self.param_panel.get_lane_count()
+        self._quant_lanes_typed_unplaced = False
         if not state["detected"] and not state["detections"]:
             # Nothing was asked for yet: remember the count for Detect Band.
             state["lane_count"] = lane_count
             state["lanes_chosen"] = True
+            state["lanes_typed"] = True
             return
         self._quant_remember(index)
+        # From here on the regions dragged on this image take the count typed,
+        # and are not counted from the picture.
+        state["lanes_typed"] = True
         if state["whole_image"] or not state["regions"]:
             self._quant_detect_slot(index, lane_count=lane_count)
             self._quant_drop_empty_step(index)
@@ -823,17 +837,47 @@ class QuantifyMixin:
         self._quant_measure_slot(index)
 
     def _on_quant_region_drawn(self, slot_index: int, roi: QRectF) -> None:
-        """The user dragged a box round some bands: detect the lanes inside it."""
+        """The user dragged a box round some bands: detect the lanes inside it.
+
+        The lanes are counted from the picture, unless the user has typed a
+        lane count for this image: a typed count is used as it is.
+        """
         if not self._slot_states[slot_index].get("path"):
             return
         self._quant_remember(slot_index)
         state = self._quant_state(slot_index)
-        state["lane_count"] = self.param_panel.get_lane_count()
-        state["lanes_from"] = "set"
-        self._quant_detect_region(slot_index, roi, announce=True)
+        if self._quant_lanes_typed_unplaced:
+            state["lanes_typed"] = True
+            self._quant_lanes_typed_unplaced = False
+        counted = None if state["lanes_typed"] else self._lanes_counted_in(slot_index, roi)
+        if counted:
+            state["lane_count"] = int(counted["count"])
+            state["lanes_from"] = "estimated"
+        else:
+            state["lane_count"] = self.param_panel.get_lane_count()
+            state["lanes_from"] = "set"
+        self._quant_detect_region(slot_index, roi, announce=True, counted=counted)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
         self._quant_say_two_bands()
+
+    def _lanes_counted_in(self, slot_index: int, roi: QRectF) -> dict | None:
+        """The lanes of a dragged region, counted from the picture; None when none could be."""
+        from core.lane_count import lanes_in_region
+
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return None
+        try:
+            counted = lanes_in_region(
+                pixels,
+                (roi.x(), roi.y(), roi.width(), roi.height()),
+                light_on_dark=self._quant_image_polarity(slot_index, pixels),
+            )
+        except Exception:  # counting must never take the window down
+            log.exception("Counting the lanes inside the drawn box failed")
+            return None
+        return counted if counted["count"] else None
 
     def _quant_say_two_bands(self) -> None:
         """Say that boxes were ended between two bands, or still hold two.
@@ -1272,7 +1316,14 @@ class QuantifyMixin:
                 same += 1
         return same >= int(np.ceil(0.75 * len(before)))
 
-    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+    def _quant_detect_region(
+        self, slot_index: int, roi: QRectF, *, announce: bool, counted: dict | None = None,
+    ) -> None:
+        """Box the bands of one region with the lane count of its image.
+
+        ``counted`` is what ``_lanes_counted_in`` gave where the lanes were
+        counted from the picture (it is told in the status bar).
+        """
         state = self._quant_state(slot_index)
         pixels = self._quant_pixels(slot_index)
         if pixels is None:
@@ -1361,6 +1412,20 @@ class QuantifyMixin:
         canvas = self._image_panels[slot_index].canvas
         canvas.say_notice("")
         passed_over = int(result.get("rows_not_boxed") or 0) if found else 0
+        # How the lanes were counted, said after what was found.
+        if not counted:
+            how_counted = ""
+        elif counted.get("from") != "region" and counted["count"] != counted.get("own"):
+            how_counted = " " + tr(
+                "The lanes were counted on the clearer band row beside this one. "
+                "Wrong count? Change Lanes.",
+                self._language,
+            )
+        else:
+            how_counted = " " + tr(
+                "The lanes were counted from the picture. Wrong count? Change Lanes.",
+                self._language,
+            )
         if not found:
             self._status_bar.showMessage(tr(
                 "No bands were recognised, so the box was split into {count} equal lanes. "
@@ -1383,7 +1448,7 @@ class QuantifyMixin:
             self._status_bar.showMessage(tr(
                 "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
                 self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
-            ) + " " + said)
+            ) + " " + said + how_counted)
             canvas.say_notice(said)
         elif state["adjacent"] and result.get("include_adjacent"):
             self._status_bar.showMessage(tr(
@@ -1403,7 +1468,7 @@ class QuantifyMixin:
             self._status_bar.showMessage(tr(
                 "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
                 self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
-            ))
+            ) + how_counted)
 
     @staticmethod
     def _equal_split_lanes(roi: QRectF, lane_count: int) -> list[dict]:

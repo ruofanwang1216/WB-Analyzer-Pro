@@ -102,6 +102,11 @@ The app has two workspaces and one Export button.
      Where no band is recognised in the region, it is cut into equal boxes;
      the notice on the image then says that these boxes are not fitted to
      bands, for they are measured as they lie;
+   - the lanes of a region you drag are counted from the picture: the count
+     appears in **Lanes** and the status line says that it was counted. Where
+     it is wrong, type the right number into **Lanes** and the boxes follow.
+     A number typed into **Lanes** is used as it is, for that image, from
+     then on (see **The lanes of a dragged region are counted**);
    - move a box by dragging it, resize a whole row by dragging an edge, nudge
      with the arrow keys, remove with Delete. A change you take back by hand
      (an edge dragged out and back, a box moved away and back) leaves every
@@ -433,6 +438,68 @@ only: nothing outside the box is counted. So:
   boxes). A lane count that was typed, and a region dragged by hand, were
   never guessed and are not changed. What the guess still gets wrong: Known
   limits.
+- **The lanes of a dragged region are counted.** A region dragged by hand
+  used to take the number that stood in **Lanes**, which had to be set
+  first. Its bands are now counted from the picture: the count is put into
+  **Lanes**, the boxes are placed with it, and the status line says that the
+  lanes were counted. A wrong count is put right as before, by typing the
+  number into **Lanes**; the boxes are then placed again. A number typed
+  into **Lanes** for an image is used as it is from then on, for the
+  regions that are on the image and for those dragged on it later; until
+  one is typed, every region is counted by itself, so two groups of one
+  image may have different numbers of lanes. Whole-image **Detect Band**
+  guesses its lanes as before.
+  The region is read as **Detect Band** reads it, and a line is taken across
+  its clearest band row. The line follows a row that runs up or down across
+  the region: in every column the band is looked for up to half the height
+  of the row higher and lower, but never among the rows of another band row
+  of the region. Along the line the bands show as stretches. The width of
+  one band is the median width of the stretches that show one band (one
+  top, or a top at each end with the line low between them: a band darker
+  at its two ends). A stretch 1.6 times that width or more holds as many
+  bands as its width gives; a stretch between 1.3 and 1.6 times holds two
+  where it shows several tops and the narrower of its two parts is at least
+  0.45 of a band wide (a smudge at the end of a band is not a band of its
+  own); narrow pieces that lie in one lane are one band together, and a
+  speck is none. Where no stretch shows one band, the bands are counted by
+  their tops, and bands that touch are parted where the dips between them
+  are evenly spaced. A single faint row is read as it lies, and its bands
+  are counted by the width of its stretches alone: its grain stands as high
+  as its bands, so one faint band shows several tops.
+  The band rows of one membrane share its lanes, so a faint row is not left
+  to itself: where a clearer band row lies above or below the region in the
+  same columns (within twice the height of the region, and at least 24
+  rows; stronger than the row of the region, and at least 0.3 times as
+  strong as the strongest band row there), that row is counted too, in a
+  box of its own, and where every band of the region lies on a band of
+  that row, or the region shows no band at all, the count of that row is
+  taken. Where that gives another count than the region alone, the status
+  line says that the lanes were counted on the clearer row beside.
+  How often the count is right was measured on regions dragged 35 ways each
+  round the same row (top and bottom up to two rows higher or lower, the
+  sides three columns in or out, and the region 8 and 16 columns wider),
+  with the lanes of every row counted by eye beforehand. On the 55 rows the
+  rules were made on (the 24 sample blots and four scans of the lab; 1,925
+  regions) 96.5% of the regions get the right count, and 50 rows get it
+  however they are dragged. On 15 further scans (39 rows, 1,365 regions)
+  the rules as they stood got 86.4% of the regions right (clear rows
+  88.5%, faint rows 90.6%); the two rules above on a row that runs up or
+  down and on a smudge at the end of a band were made from what went wrong
+  there, and 94.9% were right after that. On 14 scans more, picked by a
+  rule set beforehand, with the lanes written down before the count was
+  run and no rule changed afterwards (45 rows, 1,575 regions), 96.5% of
+  the regions are right and 42 rows are right however they are dragged:
+  clear rows 99.4% (945 regions), faint rows 93.6% (455), rows in which two
+  or more lanes show next to nothing 81% (105), rows of weak bands in grain
+  100% (70). Rows of three lanes were right in every region there (980),
+  rows of nine lanes in 90.8% (595). What goes wrong: Known limits.
+  A lane count that is typed gives the boxes and the values it gave before.
+  Checked with the count typed, old against new: the 24 sample blots
+  (whole-image **Detect Band**, 180 regions dragged by hand and the 1,980
+  redrawn ones), 550 regions on two scans with a faint row under a
+  saturated band, 132 regions on two more scans and the 23 made-up blots
+  with known amounts give the same boxes and the same values, digit for
+  digit.
 - A box of **Detect Band** does not begin on the flank of a stronger band.
   Where the strongest row of a box is its first or last one, the box is
   measured as a band that leans on a stronger one (cut off at that edge, over
@@ -780,6 +847,28 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   have run into one saturated blob is counted by its tops, whatever lanes it
   holds. Look at the boxes after the first click and set **Lanes** where the
   count is wrong: the boxes then follow.
+- The lanes of a dragged region are counted from what shows in it, and the
+  count was wrong in three or four regions of a hundred on the scans it
+  was measured on: in none of the rows of three lanes, in nine of a hundred
+  regions round rows of nine lanes (see **The lanes of a dragged region are
+  counted**). It goes wrong where bands touch with no clear and
+  even dip between them; where the bands of a row touch and each is darker
+  at its two ends; for a band under about a twentieth of the strongest,
+  which is taken for a speck; where lanes show next to nothing and no
+  clearer row lies beside (the count is then the bands that are seen, not
+  the lanes of the gel); where the region cuts a band at its side, is drawn
+  so tightly that it cuts the bands, or so wide that it takes in something
+  else (a ladder lane, a smear); and a faint row that takes its count from
+  the clearer row beside it takes the mistake of that row too. On one of
+  the 14 scans above a row of nine bands, three of them much weaker than
+  the bands beside them, was counted as eight lanes in 6 of 35 regions,
+  and the faint row under it, which took its count from that row, in 29 of
+  35; a faint row with three of its nine lanes empty was counted right in
+  15 of 35. A fuzzy row can be counted differently from
+  one drag to the next. Look at the number in **Lanes** after dragging, and
+  type the right one where it is wrong. A typed number then holds for
+  every region of that image: an image whose groups have different numbers
+  of lanes can be boxed group by group only as long as no number is typed.
 - A faint row under a strong band, boxed by dragging a region round it, is
   read low and not exactly. On the 60 test images (region dragged at four
   heights one pixel apart, 1056 boxes) the 68 boxes that began on the flank
