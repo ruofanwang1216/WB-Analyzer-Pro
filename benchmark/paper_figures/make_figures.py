@@ -91,7 +91,9 @@ def git(*args: str) -> str:
 
 def script_commit() -> str:
     head = git("rev-parse", "--short", "HEAD")
-    dirty = git("status", "--porcelain", "--untracked-files=no", "--", str(HERE.relative_to(ROOT)), "core")
+    # Only the code that draws or measures counts: the PNGs this run writes are tracked files too.
+    dirty = git("status", "--porcelain", "--untracked-files=no", "--", str(Path(__file__).resolve().relative_to(ROOT)),
+                "benchmark/three_ways.py", "benchmark/make_synthetic.py", "core")
     return head + ("+uncommitted" if dirty and dirty != "unknown" else "")
 
 
