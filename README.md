@@ -363,6 +363,33 @@ only: nothing outside the box is counted. So:
   sample 19, row 4, lane 2 (+2.3%); and sample 24, row 1, lane 1 (+4.1%).
   Every other box reads what it read before. On the two example blots that
   come with the app no box is widened: each holds its band from end to end.
+- Membrane that is lighter beside a box than under it is not taken for the
+  band going on. On a background that gets lighter to one side, the
+  membrane next to a box stands above the baseline of that box with no band
+  on it, and a side that is followed over that baseline alone (above) went
+  out over a few columns of it. So the membrane beside the box (read for
+  each column at the two rows where the baseline of the box ends, over the
+  columns that are looked at on that side) is compared with the membrane
+  under the box, and where it clearly lies higher (by more than four times
+  the noise of that comparison) the line is read a second time on that
+  side, each column over its own membrane, from the last column of the box
+  outwards. A side then goes, and a box is named by **Band wider than its
+  box**, only as far as the band goes on in both readings: the second one
+  can hold a side back or keep a box from being named, and never the other
+  way round. Where the membrane beside the box lies lower than under it, or
+  no higher than the noise takes it, there is no second reading. On made-up
+  blots with a background that gets lighter across the lanes
+  (`benchmark/make_synthetic.py`, 50 blots, 760 boxes) the box of the last
+  and faintest lane had gained 6, 4 and 2 columns of membrane on three of
+  five copies, and two of them were named; with the second reading the
+  three boxes are as they were before the sides were moved out (98.3%,
+  100.2% and 97.4% of the true amount; 98.6%, 101.0% and 96.2% with the
+  membrane in the box), none is named, and no other box changes. A faint
+  band in a box that holds it, on a membrane that rises gently, was named
+  on up to 9 of 60 made-up blots and is named on none. Nothing changes on
+  the 24 sample blots: not one of the 234 boxes of the batch, of the 1,948
+  boxes of 432 regions dragged round their rows, or of the 7,762 boxes of
+  rows drawn again 33 times each.
 - **Detect Band** counts a band that is darker at its two ends as one lane.
   Such a band shows two tops along its row, and the first click on Detect
   Band, which guesses the number of lanes from the tops, took it for two
@@ -460,7 +487,10 @@ only: nothing outside the box is counted. So:
   baseline the box is measured with: it goes on where the line across it
   stands a quarter of its top above that baseline for two columns or more
   and then ends within the room looked at (as far as the next box, at most
-  half a box width), or is still coming down where that room ends.
+  half a box width), or is still coming down where that room ends. Where
+  the membrane beside the box is clearly lighter than under it, the band
+  has to go on over that membrane as well (the second reading, above):
+  lighter membrane beside a box is not named.
   Membrane beside a box that is lighter than the lowest place near it, but
   not above the baseline of the box, is not a band going on (builds before
   this one could name the edge of the membrane beside the last lane).
@@ -627,6 +657,21 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   box lies on its band. Detected again with this build, 10 of the 234 boxes
   of the sample set are wider and read −0.4% to +25% differently (above);
   boxes kept in an experiment file stay as they were saved.
+- On a membrane that gets lighter across a lane, a side on the lighter side
+  of a box is moved as on a level membrane: one that lies on the flank of
+  its band with less than a quarter of the top beyond it stays. Builds
+  before the second reading moved such a side out, with the membrane beside
+  it. A made-up band in a box whose sides lie where its flanks have come
+  down to a quarter of the top, on a membrane that rises by 18 to 30 a
+  column, reads 97.6 to 99.1% of its amount, as the mean of 40 blots at
+  each of four band strengths (97.8 to 99.7% on a level membrane; 98.5 to
+  99.5% before). On the darker side of such a box the flank lies below the
+  baseline of the box and is not followed, with or without the second
+  reading: a band boxed half way down both flanks reads 98.0 to 99.1% on
+  such a membrane (98.2 to 99.5% before), 99.3 to 100.3% on a level one
+  (means, as above). The membrane of a column is read from six pixels and
+  taken over five columns, so beside a light stripe with a sharp edge a
+  side can end a column before the foot of its band.
 - A baseline that ends at a foot can end somewhere else when the reach of
   its row grows by one row (sample 08, row 1, above). The robustness range
   of a box moves the box only, not the reach of its row, so it need not

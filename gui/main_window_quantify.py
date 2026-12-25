@@ -1685,7 +1685,10 @@ class QuantifyMixin:
                 one = measured[position] if measured is not None else {}
                 baselines.setdefault(int(roi["band"]), []).append(
                     None if one.get("Background") is None
-                    else (one["Background"], one.get("Baseline rows"))
+                    else (
+                        one["Background"], one.get("Baseline rows"),
+                        box_notes.ends_named(one.get("Background from")),
+                    )
                 )
             numbers = sorted(by_row)
             found = box_notes.bands_wider(

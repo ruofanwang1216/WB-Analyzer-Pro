@@ -517,6 +517,12 @@ def as_wide_as_the_band(
       it ends is not seen);
     - where what lies beside the box is not above its baseline: the membrane
       between two lanes, the edge of the membrane, or beyond it;
+    - where what lies beside the box is membrane that is lighter than under
+      the box (a background that gets lighter to that side, a light stripe):
+      on a side whose membrane clearly lies higher, the line is read a
+      second time, over the membrane of each column
+      (``box_notes.line_across``), and the side goes no further than the
+      band goes on there as well;
     - where the line falls below that share between the top of the band and
       the side: what lies at the side is another band, half in the box, and
       which of the two is meant is not for Detect Band to say;
@@ -560,17 +566,6 @@ def as_wide_as_the_band(
             continue
         if found[index]["net"] is None or found[index]["level"] is None:
             continue
-        across = line_across(
-            image, boxes[index], light_on_dark=light_on_dark,
-            baseline=(found[index]["level"], found[index]["rows"]),
-        )
-        if across is None:
-            continue
-        line, x0, x1, count, floor = across
-        top_at = x0 + int(np.argmax(line[x0:x1]))
-        top_value = float(line[top_at])
-        line_noise = float(noise) / np.sqrt(count)
-        held = float((line[x0:x1] - floor).sum())
         room_left = room_right = w
         for position in range(len(boxes)):
             left, right = _in_the_way(boxes, rows_of, index, position)
@@ -579,6 +574,23 @@ def as_wide_as_the_band(
                 room_left = min(room_left, x - (ox + ow))
             if right:
                 room_right = min(room_right, ox - (x + w))
+        across = line_across(
+            image, boxes[index], light_on_dark=light_on_dark,
+            baseline=(found[index]["level"], found[index]["rows"]),
+        )
+        if across is None:
+            continue
+        line, x0, x1, count, floor = across
+        # The same line, read over the membrane where that lies higher beside the box.
+        own = line_across(
+            image, boxes[index], light_on_dark=light_on_dark,
+            baseline=(found[index]["level"], found[index]["rows"], found[index]["kinds"]),
+            noise=noise, room=(room_left, room_right),
+        )[0]
+        top_at = x0 + int(np.argmax(line[x0:x1]))
+        top_value = float(line[top_at])
+        line_noise = float(noise) / np.sqrt(count)
+        held = float((line[x0:x1] - floor).sum())
         add = []
         for step, start, room, edge, inside in (
             (-1, x0 - 1, room_left, x0, range(x0, top_at + 1)),
@@ -587,26 +599,33 @@ def as_wide_as_the_band(
             # Looked at as far as the next box, or half a box width.
             reach = int(min(max(0.0, room), w / 2.0))
             columns = [start + step * n for n in range(reach) if 0 <= start + step * n < width]
-            stands, ends = goes_on_past(
-                line, columns, top_value, line_noise, floor, float(line[edge]),
-                from_the_side=True,
-            )
-            if stands and ends is None and room <= w / 2.0 and len(columns) == reach:
-                # The band stands as far as the next box.  Still coming down there
-                # (told from the lowest place on the way, as the note tells it), it
-                # ends in that box or at it: the side goes as far as it can.
-                if goes_on_past(
-                    line, columns, top_value, line_noise, None, float(line[edge]),
+            far = []
+            for read in (line, own):
+                stands, ends = goes_on_past(
+                    read, columns, top_value, line_noise, floor, float(read[edge]),
                     from_the_side=True,
-                )[1] is not None:
-                    ends = reach
-            if ends and any(
-                line[column] - floor < WIDER_SHARE * (top_value - floor) for column in inside
-            ):
-                ends = 0        # what lies at the side is another band, half in the box
-            if ends and sum(line[column] - floor for column in columns[:ends]) > END_SHARE * held:
-                ends = 0        # more than the end of a band: the box is not on its band
-            add.append(int(ends or 0))
+                )
+                if stands and ends is None and room <= w / 2.0 and len(columns) == reach:
+                    # The band stands as far as the next box.  Still coming down there
+                    # (told from the lowest place on the way, as the note tells it), it
+                    # ends in that box or at it: the side goes as far as it can.
+                    if goes_on_past(
+                        read, columns, top_value, line_noise, None, float(read[edge]),
+                        from_the_side=True,
+                    )[1] is not None:
+                        ends = reach
+                if ends and any(
+                    read[column] - floor < WIDER_SHARE * (top_value - floor) for column in inside
+                ):
+                    ends = 0        # what lies at the side is another band, half in the box
+                if ends and sum(read[column] - floor for column in columns[:ends]) > END_SHARE * held:
+                    ends = 0        # more than the end of a band: the box is not on its band
+                far.append(int(ends or 0))
+                if not far[-1]:
+                    break
+            # As far as the band goes on over the baseline of the box, and no
+            # further than it goes on over the membrane beside the box.
+            add.append(min(far))
         if any(add):
             sides[index] = [x0 - add[0], x1 + add[1]]
             went[index] = (add[0], add[1])
