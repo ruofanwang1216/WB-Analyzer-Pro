@@ -110,6 +110,26 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(table["target"], [[1.0, 2.0, 3.0]])
         self.assertEqual(table["loading"], [None])
 
+    def test_box_means_follow_the_rows_of_the_table(self) -> None:
+        session = QuantSession()
+        dark = _row([4, 5, 6])
+        for box in dark:
+            box["light_on_dark"] = False
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
+
+        means = session.box_means()
+
+        # One line per replicate of table(): the Mean of every target box.
+        self.assertEqual(means["mean"], [[2.2, 2.4, 2.6]])
+        self.assertFalse(means["dark_bands"])
+
+        # A second target row, on an image with dark bands; a missing box has no mean.
+        session.set_image_rows("b.tif", "b.tif", [dark[:2]])
+        means = session.box_means()
+        self.assertEqual(means["mean"], [[2.2, 2.4, 2.6], [2.08, 2.1, None]])
+        self.assertTrue(means["dark_bands"])
+        self.assertEqual(len(session.table()["target"]), len(means["mean"]))
+
     def test_net_volume_is_the_default_and_raw_is_a_choice(self) -> None:
         session = QuantSession()
         session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100)])

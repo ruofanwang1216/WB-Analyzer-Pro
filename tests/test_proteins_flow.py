@@ -191,6 +191,56 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         self.assertEqual(combo.currentText(), "Nothing")
         self.assertFalse(table._divide_note.isHidden())
 
+    def test_one_target_row_alone_is_charted_as_measured_or_by_the_mean_of_each_box(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+
+        # The bars are the net volumes of the data table.
+        self.assertEqual(table.chart_shows(), "measured")
+        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+        bars = [row["mean"] for row in table.chart_record()["summary"]]
+        for bar, value in zip(bars, measured):
+            self.assertAlmostEqual(bar, value, delta=0.006)
+        self.assertEqual(table._figure_style_config.y_title, "Net volume (a.u.)")
+
+        # Mean instead: the Mean column of the Band rows list.
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Mean"))
+        self._pump(0.05)
+        means = [m["Mean"] for m in self._rows(window)[0].measurements]
+        self.assertEqual(table.chart_shows(), "mean")
+        bars = [row["mean"] for row in table.chart_record()["summary"]]
+        self.assertEqual(len(bars), 6)
+        for bar, mean in zip(bars, means):
+            self.assertAlmostEqual(bar, mean, places=9)
+        self.assertEqual(table._figure_style_config.y_title, "Mean pixel intensity (a.u.)")
+
+        # Relative instead: the third row of the data table.
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        relative = [float(self._cell(window, 2, group)) for group in range(6)]
+        bars = [row["mean"] for row in table.chart_record()["summary"]]
+        for bar, shown in zip(bars, relative):
+            self.assertAlmostEqual(bar, shown, delta=1e-4)
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
+    def test_a_loading_control_brings_the_ratio_back_onto_the_chart(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+
+        self.assertIsNone(table._y_axis_combo)
+        self.assertEqual(table.chart_shows(), "relative")
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+        self.assertEqual(table.chart_shows(), "measured")
+        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Loading control"))
+        self._pump(0.05)
+        self.assertIsNone(table._y_axis_combo)
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
     def test_the_loading_control_can_be_left_out_and_taken_back(self) -> None:
         window = self._open(self._two_row_blot())
         table = window._embedded_column_table
@@ -256,12 +306,43 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             self.assertTrue(method["Ratio"].startswith(
                 "Not calculated: no target is divided by a loading control."
             ))
-            self.assertTrue(method["Chart"].startswith(
-                "Target net volume ÷ mean target net volume of the control group; "
-            ))
+            self.assertTrue(method["Chart"].startswith("Target net volume as measured; "))
+            self.assertIn("Shown on the chart", sheets["Figure Summary"].columns)
             self.assertNotIn("Ratio left empty", method)
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
             self.assertIn("is reported without normalization to a loading control", methods)
+            self.assertNotIn("The chart shows the mean pixel value", methods)
+            self.assertIn("not normalized to a loading control, as measured", methods)
+
+        # The mean of each box instead.
+        table = window._embedded_column_table
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Mean"))
+        self._pump(0.05)
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertTrue(method["Chart"].startswith(
+                "Mean pixel value of each target box (raw volume ÷ box area; the background "
+                "is not subtracted), as measured"
+            ))
+            self.assertIn("Mean pixel value of the box", sheets["Figure Calculations"].columns)
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            self.assertIn("The chart shows the mean pixel value of each box", methods)
+
+        # Relative to the control group instead: the wording of before.
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertTrue(method["Chart"].startswith(
+                "Target net volume ÷ mean target net volume of the control group; "
+            ))
+            self.assertIn("Normalized Mean", sheets["Figure Summary"].columns)
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            self.assertNotIn("The chart shows the mean pixel value", methods)
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             self.assertEqual([p["divided_by"] for p in record["proteins"]], [None])
 

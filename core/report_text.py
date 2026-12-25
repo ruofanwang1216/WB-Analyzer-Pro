@@ -109,6 +109,28 @@ def _charts(info: dict[str, Any]) -> list[dict[str, Any]]:
     return [entry for entry in info.get("chart") or [] if isinstance(entry, dict)]
 
 
+def _none_divided(info: dict[str, Any]) -> bool:
+    """True when the charts are known and not one of them shows a ratio."""
+    charts = _charts(info)
+    return bool(charts) and all(entry.get("divided") is False for entry in charts)
+
+
+def _bars_of_undivided(info: dict[str, Any]) -> set[str]:
+    """What the bars of the charts are when none shows a ratio: mean, measured, relative."""
+    if not _none_divided(info):
+        return set()
+    return {
+        str(entry.get("chart_shows") or "relative")
+        for entry in _charts(info) if entry.get("summary")
+    }
+
+
+MEAN_CHART_SENTENCE = (
+    "The chart shows the mean pixel value of each box (the raw volume divided by the area "
+    "of the box); the background was not subtracted from it."
+)
+
+
 def _of_protein(entry: dict[str, Any], several: bool) -> str:
     return f" ({entry['protein']})" if several and entry.get("protein") else ""
 
@@ -369,7 +391,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     named = _division_sentences(info, volume)
     if named:
         parts.extend(named)
-    elif info.get("has_loading"):
+    elif info.get("has_loading") and not _none_divided(info):
         sentence = (
             f"For each lane, the {volume} of {targets} was divided by the {volume} of "
             f"{loadings} measured in the same lane"
@@ -382,6 +404,8 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         parts.append(
             f"The {volume} of {targets} is reported without normalization to a loading control."
         )
+    if "mean" in _bars_of_undivided(info):
+        parts.append(MEAN_CHART_SENTENCE)
     parts.extend(_control_notes(info))
     for sentence in (_no_ratio_sentence(info),):
         if sentence:
@@ -437,7 +461,21 @@ def figure_legend(info: dict[str, Any]) -> str:
         parts.append("Lanes: [name the lanes in the data table header].")
     pairs = _named_pairs(info)
     ratios = [f"{target}/{other}" for target, other in pairs if other]
-    if len(pairs) > 1 and ratios:
+    bars = _bars_of_undivided(info)
+    if _none_divided(info):
+        chart = ""
+        if bars:
+            what = (
+                f"the mean pixel value of the boxes of {targets} (raw volume divided by "
+                "box area; background not subtracted)" if bars == {"mean"}
+                else f"the {_volume(info)} of {targets}"
+            )
+            several = len([entry for entry in _charts(info) if entry.get("summary")]) > 1
+            chart = (
+                f"The chart{'s show' if several else ' shows'} {what}, not normalized to a "
+                "loading control"
+            )
+    elif len(pairs) > 1 and ratios:
         chart = (
             f"The charts show the {join_names(ratios)} {_volume(info)} "
             f"ratio{'s' if len(ratios) > 1 else ''}"
@@ -447,7 +485,9 @@ def figure_legend(info: dict[str, Any]) -> str:
     else:
         chart = ""
     if chart:
-        if _control_text(info):
+        if bars and "relative" not in bars:
+            chart += ", as measured (arbitrary units)"
+        elif _control_text(info):
             chart += f" relative to {_control_text(info)}"
         if most > 1:
             points = "; points are the single replicates" if info.get("data_points") else ""

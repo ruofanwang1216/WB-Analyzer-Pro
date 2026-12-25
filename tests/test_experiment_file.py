@@ -222,6 +222,25 @@ class ExperimentFlowTests(FlowCase):
         self.assertEqual([self._cell(other, 2, group) for group in range(6)], before)
         self.assertFalse(reopened._divide_combo.isEnabled())
         self.assertFalse(reopened._divide_note.isHidden())
+        # The chart of the volume as measured, as before the file was saved.
+        self.assertEqual(reopened.chart_shows(), "measured")
+
+    def test_the_y_axis_chosen_for_a_target_alone_comes_back(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        self.assertEqual(table.chart_shows(), "relative")
+        target = window.save_experiment(self._folder() / "relative")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened.chart_shows(), "relative")
+        self.assertEqual(reopened._y_axis_combo.currentText(), "Relative")
+        self.assertEqual(reopened._figure_style_config.y_title, "Relative Protein Level")
 
     def test_everything_comes_back_in_another_window(self) -> None:
         window = self._named_window()

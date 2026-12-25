@@ -377,6 +377,14 @@ class BandRow:
             out[int(m.get("lane", index))] = None if value is None else float(value)
         return out
 
+    def means(self) -> dict[int, float | None]:
+        """Lane number → mean pixel value of the box (raw volume ÷ area), as the Band rows list shows it."""
+        out: dict[int, float | None] = {}
+        for index, m in enumerate(self.measurements, start=1):
+            value = m.get("Mean")
+            out[int(m.get("lane", index))] = None if value is None else float(value)
+        return out
+
 
 @dataclass
 class Protein:
@@ -818,14 +826,11 @@ class QuantSession:
 
     # ── Data table ────────────────────────────────────────────────────────────
 
-    def table(self, protein: str | None = None) -> dict[str, Any]:
-        """Values for the data table of one target protein (the first by default).
+    def _table_pairs(self, protein: str | None = None):
+        """The rows of the data table of one target protein, and its number of lanes.
 
-        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...],
-        "below_blank": [...]}``
-        where each list has ``r`` entries, each a list of ``n`` values (None
-        for a lane without a usable value) or None when that row is missing.
-        "loading" holds the rows the target is divided by, whatever they are.
+        One (target row, the row it is divided by) pair per replicate; either
+        may be None.
         """
         rows = self.rows()
         by_key = {row.key: row for row in rows}
@@ -850,6 +855,18 @@ class QuantSession:
         lanes = max(
             (max(row.values(self.metric), default=0) for row in used), default=0
         )
+        return pairs, lanes
+
+    def table(self, protein: str | None = None) -> dict[str, Any]:
+        """Values for the data table of one target protein (the first by default).
+
+        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...],
+        "below_blank": [...]}``
+        where each list has ``r`` entries, each a list of ``n`` values (None
+        for a lane without a usable value) or None when that row is missing.
+        "loading" holds the rows the target is divided by, whatever they are.
+        """
+        pairs, lanes = self._table_pairs(protein)
 
         def line(row: BandRow | None, *, reference: bool = False) -> list[float | None] | None:
             if row is None:
@@ -875,6 +892,28 @@ class QuantSession:
                 if row is not None and self.metric == METRIC_NET else None
                 for row, _partner in pairs
             ],
+        }
+
+    def box_means(self, protein: str | None = None) -> dict[str, Any]:
+        """The mean pixel value of the target boxes of ``table()``, row by row.
+
+        ``{"mean": [...], "dark_bands": bool}``.  "mean" has one entry per
+        replicate of ``table()``: the mean (raw volume ÷ area, as in the Band
+        rows list) of every lane, or None without a target row.  "dark_bands"
+        is True when a target row lies on an image with dark bands on a light
+        ground: there a stronger band has a lower mean.
+        """
+        pairs, lanes = self._table_pairs(protein)
+        return {
+            "mean": [
+                None if row is None
+                else [row.means().get(lane) for lane in range(1, lanes + 1)]
+                for row, _partner in pairs
+            ],
+            "dark_bands": any(
+                m.get("light_on_dark") is False
+                for row, _partner in pairs if row is not None for m in row.measurements
+            ),
         }
 
     def describe(self, protein: str | None = None) -> dict[str, Any]:
