@@ -67,6 +67,9 @@ The app has two workspaces and one Export button.
    change updates the numbers. Nothing is detected until you ask for it.
    Separate groups of bands in one row (two sets of samples, replicates, an IP
    beside its input) are boxed on their own and listed as their own rows.
+   The number of lanes is a first guess from the bands of each row (a band
+   that is darker at its two ends than in its middle counts as one lane where
+   a band beside it shows how wide one band is); step 3 corrects it.
    A darkened image corner that reaches the border is not taken for a band,
    and on a grainy image (a long exposure of faint bands) bumps far weaker
    than the bands are not either; a real band that faint is boxed by drawing
@@ -310,6 +313,23 @@ only: nothing outside the box is counted. So:
   (rows 65 to 92 before, 52 to 105 after). The notices named this row before
   as one whose values depend on where the box begins and ends (±21% and
   ±30%). Every other box reads what it read before.
+- **Detect Band** counts a band that is darker at its two ends as one lane.
+  Such a band shows two tops along its row, and the first click on Detect
+  Band, which guesses the number of lanes from the tops, took it for two
+  bands: on the example target blot that comes with the app it placed four
+  boxes on the three bands of each group. A stretch of a row with several
+  tops is now one band where it is as wide (0.7 to 1.3 times) as the
+  stretches of the same group that show a single top: the lanes of a blot
+  are equally wide, so it cannot hold two of them, while two bands that
+  touch make a stretch about twice as wide and stay two. Beside such a band
+  the tops of two neighbouring bands are no longer taken for one band
+  because they lie close: they sit at the ends that face each other. The
+  example target blot now gets three boxes a group on the first click, the
+  same boxes and values as with **Lanes** set to 3. On the 24 sample blots
+  the first click gives the lanes, boxes and values it gave before (234
+  boxes). A lane count that was typed, and a region dragged by hand, were
+  never guessed and are not changed. What the guess still gets wrong: Known
+  limits.
 - A box of **Detect Band** does not begin on the flank of a stronger band.
   Where the strongest row of a box is its first or last one, the box is
   measured as a band that leans on a stronger one (cut off at that edge, over
@@ -607,6 +627,17 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.
+- The number of lanes on the first click of **Detect Band** is a guess from
+  the tops along each row, and tops are a poor guide where bands are darker
+  at their ends. A band with two tops counts as one lane only where a band
+  of the same group with a single top shows how wide one band is. Where
+  every band of a group shows two tops, each is counted as two lanes (six
+  boxes on three made-up bands); where no band shows two tops but the tops
+  of two neighbours sit at the ends that face each other, the two are
+  counted as one (two boxes on three made-up bands); and a group whose bands
+  have run into one saturated blob is counted by its tops, whatever lanes it
+  holds. Look at the boxes after the first click and set **Lanes** where the
+  count is wrong: the boxes then follow.
 - A faint row under a strong band, boxed by dragging a region round it, is
   read low and not exactly. On the 60 test images (region dragged at four
   heights one pixel apart, 1056 boxes) the 68 boxes that began on the flank

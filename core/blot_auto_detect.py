@@ -26,6 +26,10 @@ counted (``_row_line``): signal that rises up to the left or right image border
 (a darkened corner, a band the border cuts through), and, on a grainy image
 only, bumps far weaker than the bands of the row.
 
+A band that is darker at its two ends than in its middle shows two tops along
+its row.  It is counted as one band where a band of the same group with a
+single top shows how wide one band is (``_bands_with_several_tops``).
+
 The estimate is a first guess.  Callers must let the user change the lane
 count and run the detection again.
 """
@@ -80,6 +84,16 @@ GRAIN_BUMP_SHARE = 0.25
 BORDER_RISE_SHARE = 0.25
 # ... and the border value is at least this share of the highest point of the rise.
 BORDER_RISE_LEVEL = 0.8
+# A band that is darker at its two ends than in its middle shows two tops and
+# is still one band.  The stretches of a row (or of one group of it) that show
+# a single top tell how wide one band is there: the median width of those
+# whose top is at least this share of the strongest top (a speck tells nothing).
+REFERENCE_BAND_SHARE = 0.5
+# A stretch with several tops is one band when it is this share of that width
+# at least, and no more than this many times it: two bands that touch make a
+# stretch about twice as wide as one band.
+BAND_WIDTH_SHARE = 0.7
+ONE_BAND_WIDTH = 1.3
 
 
 def _strong_rows(signal: np.ndarray) -> list[dict]:
@@ -196,21 +210,97 @@ def _significant_peaks(line: np.ndarray) -> list[tuple[int, float]]:
 
 
 def _band_peaks(line: np.ndarray) -> list[int]:
-    """Columns of the separate bands along one row."""
+    """Columns of the separate bands along one row, or along one group of it.
+
+    The tops that stand out (``_significant_peaks``); two tops much closer
+    than the usual distance between tops are one band.
+
+    A band that is darker at its two ends than in its middle shows two tops
+    and is still one band (``_bands_with_several_tops``): its highest top
+    stands for it.  Beside such a band a top is no guide to the middle of a
+    band, and the tops of two neighbouring bands lie close when they sit at
+    the ends that face each other.  There two tops with membrane between
+    them, each on a stretch as wide as a band, are two bands however close
+    they lie.  A line without such a band is counted as it always was.
+    """
     kept = _significant_peaks(line)
+    stretches = _band_clusters(line)
+    band_width = _one_band_width(line)
+    one_band = _bands_with_several_tops(line, band_width)
+    stretch_of = {
+        column: number for number, stretch in enumerate(stretches) for column in stretch["peaks"]
+    }
+    if one_band:
+        kept = [
+            (column, value) for column, value in kept
+            if one_band.get(stretch_of[column], column) == column
+        ]
+    wide = {
+        number for number, stretch in enumerate(stretches)
+        if one_band and stretch["right"] - stretch["left"] + 1 >= BAND_WIDTH_SHARE * band_width
+    }
+
+    def two_bands(first: int, second: int) -> bool:
+        """Two tops on two stretches as wide as a band, beside a band with several tops."""
+        one, other = stretch_of[first], stretch_of[second]
+        return one != other and one in wide and other in wide
+
     if len(kept) >= 3:
         # Two peaks much closer than the usual lane spacing are one band.
         gaps = np.diff([column for column, _ in kept])
         usual = float(np.median(gaps))
         merged = [kept[0]]
         for column, value in kept[1:]:
-            if column - merged[-1][0] < 0.55 * usual:
+            if column - merged[-1][0] < 0.55 * usual and not two_bands(merged[-1][0], column):
                 if value > merged[-1][1]:
                     merged[-1] = (column, value)
             else:
                 merged.append((column, value))
         kept = merged
     return [column for column, _ in kept]
+
+
+def _one_band_width(line: np.ndarray) -> float:
+    """How wide one band is along ``line``, from its stretches that show a single top.
+
+    The median width of the stretches (``_band_clusters``) with one top that
+    is at least ``REFERENCE_BAND_SHARE`` of the strongest top of the line; 0.0
+    when the line has none, and the width of a band cannot be told.
+    """
+    heights = dict(_significant_peaks(line))
+    if not heights:
+        return 0.0
+    strongest = max(heights.values())
+    widths = [
+        stretch["right"] - stretch["left"] + 1
+        for stretch in _band_clusters(line)
+        if len(stretch["peaks"]) == 1
+        and heights[stretch["peaks"][0]] >= REFERENCE_BAND_SHARE * strongest
+    ]
+    return float(np.median(widths)) if widths else 0.0
+
+
+def _bands_with_several_tops(line: np.ndarray, band_width: float) -> dict[int, int]:
+    """The stretches of ``line`` that are one band with several tops: {stretch number: its highest top}.
+
+    A stretch with more than one top that is as wide as one band of the line
+    (``BAND_WIDTH_SHARE`` to ``ONE_BAND_WIDTH`` of ``band_width``): the lanes
+    of a blot are equally wide, so it cannot hold two of them.  Two bands that
+    touch are not taken for one: their stretch is about twice as wide as one
+    band.  Empty when ``band_width`` is not known.
+    """
+    if band_width <= 0:
+        return {}
+    heights = dict(_significant_peaks(line))
+    found: dict[int, int] = {}
+    for number, stretch in enumerate(_band_clusters(line)):
+        width = stretch["right"] - stretch["left"] + 1
+        if (
+            len(stretch["peaks"]) > 1
+            and BAND_WIDTH_SHARE * band_width <= width <= ONE_BAND_WIDTH * band_width
+        ):
+            found[number] = max(stretch["peaks"], key=lambda column: heights[column])
+    return found
 
 
 def _band_clusters(line: np.ndarray) -> list[dict]:
