@@ -2673,6 +2673,7 @@ class ColumnTableWindow(QMainWindow):
             else:
                 # Which group is the control says nothing about measured values.
                 beside = QLabel("")
+                beside.setStyleSheet(muted)
             # A long line takes a second line rather than widen the panel.
             beside.setWordWrap(True)
             axis_row.addWidget(beside, 1)

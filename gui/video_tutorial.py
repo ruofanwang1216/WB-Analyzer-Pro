@@ -33,15 +33,15 @@ STEP_TITLES = (
     "Detect bands",
     "Loading & replicates",
     "Check each band",
-    "Edit the chart",
+    "Values & chart",
     "Build the figure",
     "Or from scratch",
     "Export",
 )
 # Second at which each step starts in the video.
-STEP_STARTS = (4.5, 7.6, 15.0, 23.1, 29.6, 44.8, 49.4, 58.45, 76.75)
+STEP_STARTS = (4.5, 7.6, 15.0, 26.1, 37.2, 49.5, 61.2, 70.25, 88.55)
 # The step list is on screen between these two times.
-STEPS_VISIBLE = (4.5, 85.35)
+STEPS_VISIBLE = (4.5, 97.15)
 # Step rows in video pixels: x, first row y, width, row height, row pitch.
 _STEP_X, _STEP_Y0, _STEP_W, _STEP_H, _STEP_PITCH = 44.0, 156.0, 370.0, 58.0, 64.0
 # Land slightly inside the step so its caption and highlight are already shown.
