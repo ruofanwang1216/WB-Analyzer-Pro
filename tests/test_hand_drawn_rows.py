@@ -560,7 +560,13 @@ class HandDrawnFlowTests(FlowCase):
         for (rect, _lane), left in zip(rows[0], LEFTS):
             self.assertLessEqual(rect.x(), left + 2)
             self.assertGreaterEqual(rect.right(), left + LENGTH - 2)
-            self.assertLess(rect.height(), 14)
+            # Round the faint band, from the low above it to the low before
+            # the strong row (this row lies beside a stronger band), and
+            # not into that row.
+            self.assertLessEqual(rect.top(), FAINT_ROW - 3)
+            self.assertGreaterEqual(rect.bottom(), FAINT_ROW + 3)
+            self.assertGreaterEqual(rect.top(), FAINT_ROW - 9)
+            self.assertLessEqual(rect.bottom(), STRONG_ROW - 6)
         self.assertIn("3 lane(s)", window._status_bar.currentMessage())
 
     def test_figure_layout_boxes_a_drawn_region_the_way_quantify_does(self) -> None:
@@ -602,9 +608,11 @@ class HandDrawnFlowTests(FlowCase):
             window.canvas.roi_changed.emit(QRectF(24, 47, 104, 14))
         self._pump(0.1)
 
-        self.assertEqual(len(seen), 1)
-        self.assertIs(seen[0]["light_on_dark"], True)
-        self.assertIs(seen[0]["drawn_by_hand"], True)
+        # The region as it was dragged, and every time its row is boxed again.
+        self.assertTrue(seen)
+        for asked in seen:
+            self.assertIs(asked["light_on_dark"], True)
+            self.assertIs(asked["drawn_by_hand"], True)
         self.assertTrue(window._quant_state(window._active_slot_index)["light_on_dark"])
 
 

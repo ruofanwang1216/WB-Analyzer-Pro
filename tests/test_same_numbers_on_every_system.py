@@ -189,8 +189,9 @@ class SameNumbersOnEverySystemTests(unittest.TestCase):
     def test_every_blot_has_stored_values_and_is_worth_comparing(self) -> None:
         self.assertEqual(set(self.stored["blots"]), set(CASES))
         boxes = {name: len(blot["boxes"]) for name, blot in self.stored["blots"].items()}
-        # Both example blots, and two rows of eight lanes on each made-up blot.
-        self.assertEqual(boxes["example target protein"], 8)
+        # Two groups of three bands on each example blot, and two rows of
+        # eight lanes on each made-up blot.
+        self.assertEqual(boxes["example target protein"], 6)
         self.assertEqual(boxes["example loading control"], 6)
         self.assertEqual(boxes["made-up 16-bit"], 16)
         self.assertEqual(boxes["made-up 16-bit, tilted, after Straighten"], 16)

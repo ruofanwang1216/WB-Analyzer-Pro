@@ -349,12 +349,6 @@ class BoxesHoldTheirBandsFlowTests(FlowCase):
         held = shares(image, placed)
         self.assertGreaterEqual(float(np.median(held)), TARGET_SHARE - 0.03)
 
-    def test_the_boxes_stay_inside_what_was_dragged(self) -> None:
-        image, boxes, _truth = known_blot(**TALL)
-        window = self._open(image, detect=False)
-        placed = self._drag(window, QRectF(14, 53, 215, 14))       # rows 53 to 67 only
-        self.assertEqual({(box[1], box[1] + box[3]) for box in placed}, {(53.0, 67.0)})
-
     def test_detect_band_on_the_whole_image_does_the_same_and_leaves_other_rows(self) -> None:
         image, boxes, _truth = known_blot(**TALL)
         window = self._open(image, detect=False)
