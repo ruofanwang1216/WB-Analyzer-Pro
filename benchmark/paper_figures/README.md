@@ -53,8 +53,9 @@ commit and the same 24 scans: the four tables came out identical (same md5).
 manuscript after reading GelBox, Gulbulak et al. 2024, and by the mock review: the
 error of panels b and c is one of ratios between bands of one shape; what share of a
 band is measured, and does it change with the band's width?). 110 simulated blots,
-1,760 bands, app at `6ee69a8` (the commit of the other tables; the batch table is the
-same with `c8925a6`, the dev app of that afternoon). Points are medians, bars the
+1,760 bands, app at `6ee69a8` (the commit of the other tables; the app's batch table on
+these blots is the same, box for box and value for value, with `c8925a6` and with
+`5c0ac82`, the dev app before and after 4:10 PM that afternoon). Points are medians, bars the
 quartiles. Numbers and what to read with care: `../results/band_width/README.md`.
 
 - **f** even membrane, clear band (32 bands per width): measured / true against the
