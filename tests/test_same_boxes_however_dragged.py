@@ -1090,6 +1090,68 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
         held = shares(image, with_room)
         self.assertGreaterEqual(float(np.median(held)), TARGET_SHARE - 0.03)
 
+    def _steps_of_a_drag(self, sides) -> list[list[str]]:
+        """What a dragged region did to its boxes, pass by pass: "rows", "sides moved", "sides at rest".
+
+        ``sides`` stands in for ``meet_in_the_valley`` (the last step that
+        moves the sides of the boxes); "rows" is ``from_low_to_low``, which
+        every finding of top and bottom goes through.
+        """
+        image, right = slanted(0.0)
+        window = self._open(image, detect=False)
+        window.param_panel.lane_count.setValue(LANES)
+        passes: list[list[str]] = []
+        held = window._hold_the_bands
+
+        def one_pass(*args, **kwargs):
+            passes.append([])
+            return held(*args, **kwargs)
+
+        def met(pixels, rects, rows_of, **kwargs):
+            after = sides(pixels, rects, rows_of, **kwargs)
+            moved = [tuple(box) for box in after] != [tuple(box) for box in rects]
+            passes[-1].append("sides moved" if moved else "sides at rest")
+            return after
+
+        def reached(*args, **kwargs):
+            passes[-1].append("rows")
+            return from_low_to_low(*args, **kwargs)
+
+        with (
+            patch.object(window, "_hold_the_bands", side_effect=one_pass),
+            patch("core.box_fit.meet_in_the_valley", side_effect=met),
+            patch("core.box_fit.from_low_to_low", side_effect=reached),
+        ):
+            window._on_quant_region_drawn(window._active_slot_index, QRectF(12, 55, right - 8, 16))
+            self._pump(0.1)
+        self.assertEqual(len(self._rows(window)[0].measurements), LANES)
+        return passes
+
+    def test_top_and_bottom_are_found_once_more_where_the_sides_were_moved_last(self) -> None:
+        # A baseline is found in the columns of its box.  Where the sides of
+        # the boxes were still moved in the last round, the ends of a
+        # baseline may lie a row from where its box ends: top and bottom are
+        # found once more, for the sides the boxes then have.
+        def never_at_rest(pixels, rects, rows_of, **kwargs):
+            return [(x + 0.5, y, width - 1.0, height) for x, y, width, height in rects]
+
+        passes = self._steps_of_a_drag(never_at_rest)
+        self.assertTrue(passes)
+        for steps in passes:
+            self.assertEqual(
+                steps,
+                ["sides moved", "rows", "sides moved", "rows", "sides moved", "rows"],
+            )
+
+    def test_boxes_whose_sides_came_to_rest_are_left_as_they_are(self) -> None:
+        passes = self._steps_of_a_drag(meet_in_the_valley)
+        self.assertTrue(passes)
+        for steps in passes:
+            # No pass ends with sides that were moved and rows that were not looked at again.
+            self.assertIn(steps[-1], ("rows", "sides at rest"))
+            if steps[-1] == "sides at rest":
+                self.assertLessEqual(steps.count("rows"), 2)
+
     def test_include_adjacent_band_keeps_the_boxes_of_the_region_as_it_was_dragged(self) -> None:
         image, right = slanted(0.0)
         window = self._open(image, detect=False)

@@ -287,7 +287,18 @@ only: nothing outside the box is counted. So:
   lies close under the band of such a row, a box is ended at the low between
   the two only where more than half of the lanes of the row show that low,
   at about the same distance from their tops (two rows): the lanes of one
-  row are ended alike. Boxes that are cut off at an edge of the region (the
+  row are ended alike. A lane that shows the low under its band less
+  clearly than the lanes beside it goes by its row: where that low is too
+  small to stand clear of the grain and the curve falls on after it (what
+  follows has no top of its own in that lane), its box is ended at the row
+  where its own curve stops falling, if more than half of the lanes of the
+  row end their band there (within a row) and the top of the box lies on
+  the line through the tops of the row (four lanes or more; three lanes are
+  taken to lie level). A box that only reaches a row past the low of its
+  band, onto a rise, is not ended by this. Top and bottom of the boxes are
+  found once more where their sides were still moved in the last round (a
+  baseline is found in the columns of its box, so its ends could lie a row
+  from where the box ends). Boxes that are cut off at an edge of the region (the
   strongest row of half of them or more is their first or their last row:
   they lie on the tail of a band outside the region) are not boxed again.
   Where the region begins on the tail of a strong band above the band that
@@ -850,6 +861,34 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   amount. A box of a dragged region may also be a row or two taller or
   lower than the box that whole-image **Detect Band** gives the same band,
   as before.
+- A lane goes by its band row only for where its band ends, and only where
+  its own curve stops falling there and then falls on; its top must lie on
+  the line of the row, and more than half of the lanes must end their band
+  at that distance. On the scan this was built on (a faint row under a
+  saturated band, nine lanes; 72 regions dragged round that row) the box of
+  one lane was more than twice as tall as the boxes beside it and read
+  867,125 where they read 80,000 and 171,000, with the notice that a box
+  holds two bands. In all 56 regions that hold the row it now ends with its
+  row and reads 157,380, and the notice is gone. The sides of the other
+  boxes of that row then sit a column or two differently: six values move
+  by up to 5%, and one lane, whose box is two columns wider and a row
+  taller, reads 20% more (the low above its band lies a row higher in the
+  columns it now has: such a value hangs on a row of the lane profile, as
+  above). The other 16 regions of that scan give the boxes they gave
+  before, and nothing moved in the other checks: 478 regions on a second
+  scan of that kind (the 182 above still give their one set), 132 regions
+  on two more scans, the 24 sample blots (whole-image **Detect Band**, 180
+  regions dragged by hand and the 1,980 redrawn ones) and the 23 made-up
+  blots with known amounts. Not reached: a lane whose band has no top of
+  its own on its lane curve, because it is weaker than the bands beside it
+  and stands on a steeper tail. Its box begins on the flank of the band
+  above, its baseline is level, and most of what is counted is tail: on
+  that scan one lane reads 211,616 where the lanes beside it read 84,000
+  and 100,000, while curves fitted to the three lanes (a tail and a band)
+  put its band at a third to a half of theirs. Its box is drawn dashed: no
+  band was seen in it. Beginning such a box at the small step that its band
+  makes was tried and not kept: it read 4,894, almost nothing. No straight
+  baseline reads such a band.
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.

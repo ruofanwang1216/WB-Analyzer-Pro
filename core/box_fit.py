@@ -127,6 +127,12 @@ STILL_STANDING = 0.5
 #: other (``one_band_in_the_box`` with ``row_agrees``).
 SAME_LOW_ROWS = 2
 
+#: A low too small to stand clear of the grain ends a box where the lane curve
+#: stops falling, and then falls on, within this many rows of where the other
+#: lanes of its band row show their low (``one_band_in_the_box`` with
+#: ``row_agrees``).
+WITH_THE_ROW_ROWS = 1
+
 #: What a box is widened by at a side is the rest of its band: no more than
 #: this share of what the box holds above its baseline, so that the box held
 #: the larger part of what it then holds.  More than that beside a box is the
@@ -896,6 +902,21 @@ def one_band_in_the_box(
     they are.  (A box that reads nothing as it is, the line under both bands
     lying above them, is ended at its own low whatever the row shows.)
 
+    With ``row_agrees`` a box is also ended at a low of its lane curve that
+    is too small to be named as ``inner``: the curve stops falling for a row
+    and falls on (what follows has no top of its own, so there is no dip to
+    stand clear of the grain, and the lanes beside it need not show a step).
+    The lanes of a band row hold the same band.  Where the top of the box
+    lies on the line through the tops of its band row
+    (``_off_the_line_of_the_row``), more than half of the boxes of the row
+    end their band at about the same distance from their tops
+    (``SAME_LOW_ROWS`` round the median), and the lane curve of this box
+    stops falling within ``WITH_THE_ROW_ROWS`` of that distance from its own
+    top and then comes down further inside the box (``_low_with_the_row``),
+    the box is ended there as the others are, and is not measured together
+    with what follows.  A box that only reaches a row past the low of its
+    band, onto a rise, is not ended by this.
+
     This changes values: what lay beyond the foot of the band is no longer
     counted, and the baseline ends nearer the band.
 
@@ -906,12 +927,16 @@ def one_band_in_the_box(
         return boxes
     fixed = set(fixed_rows)
     for _round in range(ROUNDS):
-        found, _specs = _measured(
+        found, specs = _measured(
             raw_image, boxes, rows_of, noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas,
         )
         cut = list(boxes)
         lows = (
             _lows_of_the_lanes(raw_image, boxes, found, to_canvas, light_on_dark)
+            if row_agrees else None
+        )
+        off_the_line = (
+            _off_the_line_of_the_row(raw_image, boxes, rows_of, to_canvas, light_on_dark)
             if row_agrees else None
         )
         for index, (box, one) in enumerate(zip(boxes, found)):
@@ -926,25 +951,42 @@ def one_band_in_the_box(
             # (Also a box over which nothing stands above the baseline: the
             # line under two bands on a tail can lie above both.  The shorter
             # box is kept only where its band then stands above its own line.)
-            inner_above, inner_below = one.get("inner") or (None, None)
-            if lows is not None and one["net"] > 0:
-                # Only where the lanes of the band row show that low together.
+            inner_above, inner_below = named = one.get("inner") or (None, None)
+            if lows is not None:
                 asked = [
                     number for number in range(len(boxes))
                     if rows_of[number] == rows_of[index] and lows[number] is not None
                     and (seen is None or seen[number])
                 ]
-                agreed = []
-                for side, inner in ((0, inner_above), (1, inner_below)):
-                    mine = lows[index][side] if lows[index] is not None else None
-                    same = [
-                        number for number in asked
-                        if mine is not None and lows[number][side] is not None
-                        and abs(lows[number][side] - mine) <= SAME_LOW_ROWS
-                    ]
-                    agreed.append(inner is not None and 2 * len(same) > len(asked))
-                inner_above = inner_above if agreed[0] else None
-                inner_below = inner_below if agreed[1] else None
+                if one["net"] > 0:
+                    # Only where the lanes of the band row show that low together.
+                    agreed = []
+                    for side, inner in ((0, inner_above), (1, inner_below)):
+                        mine = lows[index][side] if lows[index] is not None else None
+                        same = [
+                            number for number in asked
+                            if mine is not None and lows[number][side] is not None
+                            and abs(lows[number][side] - mine) <= SAME_LOW_ROWS
+                        ]
+                        agreed.append(inner is not None and 2 * len(same) > len(asked))
+                    inner_above = inner_above if agreed[0] else None
+                    inner_below = inner_below if agreed[1] else None
+                off = off_the_line[index]
+                if (
+                    specs[index].get("beside_stronger") and index in asked
+                    and off is not None and abs(off) < OFF_THE_LINE_ROWS
+                ):
+                    # A low too small to stand clear of the grain, where the
+                    # other lanes of the band row show theirs.
+                    with_the_row = _low_with_the_row(
+                        raw_image, box, to_canvas, light_on_dark,
+                        [lows[number] for number in asked if number != index], len(asked),
+                        noise=noise,
+                    )
+                    if named[0] is None:
+                        inner_above = with_the_row[0]
+                    if named[1] is None:
+                        inner_below = with_the_row[1]
             if inner_above is None and inner_below is None:
                 continue
             x, y, width, height = box
@@ -1000,6 +1042,107 @@ def _lows_of_the_lanes(
                 sides.append(None)
         lows.append((sides[0], sides[1]))
     return lows
+
+
+def _off_the_line_of_the_row(
+    raw_image: np.ndarray, boxes: Sequence[Rect], rows_of: Sequence[Any],
+    to_canvas: Any, light_on_dark: bool,
+) -> list[float | None]:
+    """For each box, how many rows its top lies off the line through the tops of its band row.
+
+    The line is that of ``_line_through_the_tops``.  A band row of three
+    boxes is too short for one: there the tops are taken to lie level, at
+    the median of the tops of the other boxes.  None for a box of a band row
+    that gives no line (its boxes do not hold one band), and of one with
+    fewer than three boxes.
+    """
+    off: list[float | None] = [None] * len(boxes)
+    for row in dict.fromkeys(rows_of):
+        members = [index for index, value in enumerate(rows_of) if value == row]
+        members.sort(key=lambda index: boxes[index][0])
+        if len(members) >= LINE_LANES:
+            line = _line_through_the_tops(raw_image, boxes, members, to_canvas, light_on_dark)
+            if line is not None:
+                for position, index in enumerate(members):
+                    off[index] = float(line["off"][position])
+            continue
+        if len(members) < 3:
+            continue
+        tops: list[float | None] = []
+        for index in members:
+            x, y, width, height = boxes[index]
+            first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
+            rows, smooth = _smoothed_lane(raw_image, boxes[index], to_canvas, light_on_dark, 1)
+            inside = (rows >= first) & (rows <= last)
+            tops.append(float(rows[inside][int(np.argmax(smooth[inside]))]) if inside.any() else None)
+        for position, index in enumerate(members):
+            others = [top for number, top in enumerate(tops) if number != position and top is not None]
+            if tops[position] is not None and len(others) >= 2:
+                off[index] = tops[position] - float(np.median(others))
+    return off
+
+
+def _low_with_the_row(
+    raw_image: np.ndarray, box: Rect, to_canvas: Any, light_on_dark: bool,
+    others: Sequence[tuple[int | None, int | None] | None], asked: int, *, noise: float,
+) -> tuple[int | None, int | None]:
+    """The rows inside a box, above and below its top, where its band ends as the band row shows.
+
+    ``others`` are the lows of the other boxes of the band row
+    (``_lows_of_the_lanes``), ``asked`` how many boxes of the row were asked,
+    this one with them.  On each side: where more than half of the boxes
+    asked show a low, and more than half within ``SAME_LOW_ROWS`` of the
+    median of those distances, the row inside the box where the lane curve
+    stops falling on its way from the top and then falls on (inside the box
+    it comes down ``measure.STEP_GRAIN`` times its grain or more below that
+    row), nearest that distance and within ``WITH_THE_ROW_ROWS`` of it.
+
+    None for a side where the row shows no such low together, where the
+    curve of this box falls on without a stop there, where it rises after
+    the stop and does not come down below it inside the box (the box ends in
+    a valley there: nothing follows that could be measured with the band),
+    and for a box whose strongest row is its first or last one.
+    """
+    x, y, width, height = box
+    first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
+    rows, smooth = _smoothed_lane(raw_image, box, to_canvas, light_on_dark, 1)
+    inside = (rows >= first) & (rows <= last)
+    if not inside.any():
+        return None, None
+    value = {int(row): float(level) for row, level in zip(rows, smooth)}
+    top = int(rows[inside][int(np.argmax(smooth[inside]))])
+    if top in (first, last):
+        return None, None
+    clear = STEP_GRAIN * profile_grain(np.empty(0), np.empty(0), noise=noise, width=width)
+    found: list[int | None] = []
+    for side, step, edge in ((0, -1, first), (1, 1, last)):
+        shown = [low[side] for low in others if low is not None and low[side] is not None]
+        if 2 * len(shown) <= asked:
+            found.append(None)
+            continue
+        usual = float(np.median(shown))
+        if 2 * sum(1 for rows_off in shown if abs(rows_off - usual) <= SAME_LOW_ROWS) <= asked:
+            found.append(None)
+            continue
+        # Where the curve stops falling between the top and that edge of the
+        # box, and then falls on.
+        stops: list[int] = []
+        row, falling = top, False
+        while row != edge:
+            ahead = row + step
+            if ahead not in value:
+                break
+            if value[ahead] < value[row]:
+                falling = True
+            elif falling:
+                beyond = [value[later] for later in range(ahead, edge + step, step) if later in value]
+                if beyond and value[row] - min(beyond) >= clear:
+                    stops.append(row)
+                falling = False
+            row = ahead
+        near = [stop for stop in stops if abs(abs(stop - top) - usual) <= WITH_THE_ROW_ROWS]
+        found.append(min(near, key=lambda stop: (abs(abs(stop - top) - usual), abs(stop - top))) if near else None)
+    return found[0], found[1]
 
 
 def _smoothed_lane(
@@ -1069,39 +1212,11 @@ def on_the_line_of_the_row(
         if row in fixed or len(members) < LINE_LANES:
             continue
         members.sort(key=lambda index: boxes[index][0])
-        tops: list[float] = []
-        holds: list[bool] = []
-        for index in members:
-            x, y, width, height = boxes[index]
-            first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
-            rows, smooth = _smoothed_lane(raw_image, boxes[index], to_canvas, light_on_dark, 1)
-            inside = (rows >= first) & (rows <= last)
-            if not inside.any():
-                tops.append(float("nan"))
-                holds.append(False)
-                continue
-            top = int(rows[inside][int(np.argmax(smooth[inside]))])
-            tops.append(float(top))
-            holds.append(first < top < last)
-        if not np.all(np.isfinite(tops)):
+        line = _line_through_the_tops(raw_image, boxes, members, to_canvas, light_on_dark)
+        if line is None:
             continue
-        middles = [boxes[index][0] + boxes[index][2] / 2.0 for index in members]
-        holding = [position for position, held in enumerate(holds) if held]
-        if len(holding) < max(LINE_LANES, int(np.ceil(len(members) / 2.0))):
-            continue
-        slopes = [
-            (tops[b] - tops[a]) / (middles[b] - middles[a])
-            for number, a in enumerate(holding) for b in holding[number + 1:]
-            if middles[b] - middles[a] > 0
-        ]
-        if not slopes:
-            continue
-        slope = float(np.median(slopes))
-        level = float(np.median([tops[p] - slope * middles[p] for p in holding]))
-        off = [top - (slope * middle + level) for top, middle in zip(tops, middles)]
-        on_the_line = [p for p in holding if abs(off[p]) < OFF_THE_LINE_ROWS]
-        if len(holding) - len(on_the_line) > len(holding) / 4.0 or not on_the_line:
-            continue
+        tops, holds, middles = line["tops"], line["holds"], line["middles"]
+        slope, level, off, on_the_line = line["slope"], line["level"], line["off"], line["on_the_line"]
         # How the boxes of the row sit round their tops.
         rows_above = float(np.floor(
             float(np.median([tops[p] - boxes[members[p]][1] for p in on_the_line])) + 0.5
@@ -1157,6 +1272,65 @@ def on_the_line_of_the_row(
                 continue
             boxes[index] = moved
     return boxes
+
+
+def _line_through_the_tops(
+    raw_image: np.ndarray, boxes: Sequence[Rect], members: Sequence[int],
+    to_canvas: Any, light_on_dark: bool,
+) -> dict[str, Any] | None:
+    """The line across the lanes on which the tops of a band row lie, or None where it has none.
+
+    ``members`` are the boxes of the band row, left to right.  The line is
+    laid through the tops of those that hold their top (the strongest row of
+    the lane curve inside the box is not its first or last row); its slope is
+    the median of the slopes between any two of them.  None where fewer than
+    ``LINE_LANES`` boxes, or fewer than half of them, hold their top, and
+    where more than a quarter of those lie ``OFF_THE_LINE_ROWS`` rows or more
+    off the line.
+
+    Returns ``{"tops", "holds", "middles", "off"}`` (one entry per member:
+    the row of its top, whether it holds it, the middle column of its box,
+    and how many rows its top lies off the line), ``"slope"`` and ``"level"``
+    of the line (row = slope * column + level), and ``"on_the_line"``: the
+    positions in ``members`` of the boxes that hold their top on the line.
+    """
+    tops: list[float] = []
+    holds: list[bool] = []
+    for index in members:
+        x, y, width, height = boxes[index]
+        first, last = int(np.floor(y)), int(np.ceil(y + height)) - 1
+        rows, smooth = _smoothed_lane(raw_image, boxes[index], to_canvas, light_on_dark, 1)
+        inside = (rows >= first) & (rows <= last)
+        if not inside.any():
+            tops.append(float("nan"))
+            holds.append(False)
+            continue
+        top = int(rows[inside][int(np.argmax(smooth[inside]))])
+        tops.append(float(top))
+        holds.append(first < top < last)
+    if not np.all(np.isfinite(tops)):
+        return None
+    middles = [boxes[index][0] + boxes[index][2] / 2.0 for index in members]
+    holding = [position for position, held in enumerate(holds) if held]
+    if len(holding) < max(LINE_LANES, int(np.ceil(len(members) / 2.0))):
+        return None
+    slopes = [
+        (tops[b] - tops[a]) / (middles[b] - middles[a])
+        for number, a in enumerate(holding) for b in holding[number + 1:]
+        if middles[b] - middles[a] > 0
+    ]
+    if not slopes:
+        return None
+    slope = float(np.median(slopes))
+    level = float(np.median([tops[p] - slope * middles[p] for p in holding]))
+    off = [top - (slope * middle + level) for top, middle in zip(tops, middles)]
+    on_the_line = [p for p in holding if abs(off[p]) < OFF_THE_LINE_ROWS]
+    if len(holding) - len(on_the_line) > len(holding) / 4.0 or not on_the_line:
+        return None
+    return {
+        "tops": tops, "holds": holds, "middles": middles, "off": off,
+        "slope": slope, "level": level, "on_the_line": on_the_line,
+    }
 
 
 def beside_a_stronger_band(

@@ -470,25 +470,31 @@ class QuantifyMixin:
                     has_band = band_clarity.boxes_seen(
                         pixels, fitted, light_on_dark=light_on_dark, noise=noise,
                     )
-            for _round in range(2 if low_to_low else 1):
+            def top_and_bottom(boxes):
                 # A box that reaches onto the next band ends at the foot of its own.
                 # (In a dragged region every lane of the row alike, also the
                 # faintest, and only where the lanes of the row show that foot together.)
-                fitted = one_band_in_the_box(
-                    raw, fitted, rows_of, seen=None if low_to_low else has_band,
+                boxes = one_band_in_the_box(
+                    raw, boxes, rows_of, seen=None if low_to_low else has_band,
                     row_agrees=low_to_low, **placed,
                 )
-                fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
+                boxes = end_where_counting_ends(raw, boxes, rows_of, **placed)
                 if not low_to_low:
-                    break
+                    return boxes
                 # Beside a stronger band: from the low above the band to the low
                 # below it, and of a flat low the row nearest the band.
-                fitted = off_the_flat(raw, fitted, rows_of, **placed)
+                boxes = off_the_flat(raw, boxes, rows_of, **placed)
                 reached = from_low_to_low(
-                    raw, fitted, rows_of, image_height=float(size.height()), **placed,
+                    raw, boxes, rows_of, image_height=float(size.height()), **placed,
                 )
-                if reached != fitted:
-                    fitted = end_where_counting_ends(raw, reached, rows_of, **placed)
+                if reached != boxes:
+                    boxes = end_where_counting_ends(raw, reached, rows_of, **placed)
+                return boxes
+
+            for _round in range(2 if low_to_low else 1):
+                fitted = top_and_bottom(fitted)
+                if not low_to_low:
+                    break
                 # The sides once more, now that every box sits on its own band
                 # (a box that began on the flank of the band above was taken
                 # for an empty one, and kept the side Detect Band gave it).
@@ -511,6 +517,11 @@ class QuantifyMixin:
                 if met == fitted:
                     break
                 fitted = met
+            else:
+                # The sides were moved last: a baseline is found in the columns
+                # of its box, so its ends may now lie a row from where the box
+                # ends.  Top and bottom once more, for the sides the boxes have.
+                fitted = top_and_bottom(fitted)
         except Exception:  # placing boxes must never take the window down
             log.exception("Making the boxes hold their bands failed")
             return 0
