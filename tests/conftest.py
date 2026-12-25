@@ -28,6 +28,24 @@ if sys.platform == "win32":
     tempfile.TemporaryDirectory.__init__ = _temporary_directory_that_may_stay
 
 
+def pytest_collection_modifyitems(config, items) -> None:
+    """Run the theme tests first, while no window of another test is alive.
+
+    A theme switch restyles every widget alive in the application, and tests
+    keep their windows alive.  At their place in the alphabet the six theme
+    tests restyled the windows of the eleven hundred tests before them: about
+    five minutes of a run on Linux and on macOS, and on Windows six minutes
+    and more for each test, which took the run past its time limit.  Alone
+    they take a tenth of a second each.
+    """
+    def switches_the_theme(item) -> bool:
+        return item.nodeid.split("::", 1)[0].endswith("test_theming.py")
+
+    theme_tests = [item for item in items if switches_the_theme(item)]
+    if theme_tests:
+        items[:] = theme_tests + [item for item in items if not switches_the_theme(item)]
+
+
 @pytest.fixture(autouse=True)
 def _settle_app_after_each_test():
     """Leave nothing behind that a later test's event loop would trip over.
