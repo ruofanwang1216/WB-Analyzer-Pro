@@ -383,7 +383,8 @@ class QuantifyMixin:
 
         Neighbouring boxes whose bands run into each other are then made to
         meet at the lowest point between the two bands (the boxes of such a
-        row then differ in width).
+        row then differ in width), and a side with room beside it, past
+        which its band goes on, is moved out to the end of the band.
 
         A box that begins on the flank of a stronger band is then moved off
         it, to the valley inside the box, and a box that reaches past the
@@ -403,9 +404,10 @@ class QuantifyMixin:
         """
         from core import band_clarity
         from core.box_fit import (
-            MEETING_GAP, MEETING_GAP_BY_HAND, beside_a_stronger_band, end_where_counting_ends,
-            fit_boxes_to_bands, from_low_to_low, hold_the_top, meet_in_the_valley,
-            off_the_flank, off_the_flat, on_the_line_of_the_row, one_band_in_the_box,
+            MEETING_GAP, MEETING_GAP_BY_HAND, as_wide_as_the_band, beside_a_stronger_band,
+            end_where_counting_ends, fit_boxes_to_bands, from_low_to_low, hold_the_top,
+            meet_in_the_valley, off_the_flank, off_the_flat, on_the_line_of_the_row,
+            one_band_in_the_box,
         )
 
         canvas = self._image_panels[slot_index].canvas
@@ -454,6 +456,9 @@ class QuantifyMixin:
                 noise=noise, light_on_dark=light_on_dark,
                 to_canvas=self._quant_to_canvas(slot_index), fixed_rows=fixed,
             )
+            # ... and a band that goes on past a side with room beside it is
+            # held to its end.
+            fitted = as_wide_as_the_band(raw, pixels, fitted, rows_of, seen=has_band, **placed)
             fitted = off_the_flank(raw, fitted, rows_of, **placed)
             if low_to_low:
                 # The top of a band a row or two outside its box is taken in.
@@ -1652,8 +1657,15 @@ class QuantifyMixin:
             log.exception("Looking beside the boxes failed")
             return [False] * len(band_rois), [], nothing
 
-    def _quant_bands_wider(self, slot_index: int, band_rois: list[dict]) -> list[tuple[int, int]]:
-        """For each box, the columns its band goes on past its left and right edge."""
+    def _quant_bands_wider(
+        self, slot_index: int, band_rois: list[dict], results: list[dict] | None = None,
+    ) -> list[tuple[int, int]]:
+        """For each box, the columns its band goes on past its left and right edge.
+
+        ``results`` are the measurements of the boxes, in the same order: the
+        membrane beside a box is taken at the baseline the box was measured
+        with.
+        """
         from core import box_notes
 
         nothing = [(0, 0)] * len(band_rois)
@@ -1663,15 +1675,23 @@ class QuantifyMixin:
                 return nothing
             cached = self._quant_noise_cache.get(slot_index)
             noise = cached[1] if cached is not None and cached[0] is pixels else None
+            measured = results if results is not None and len(results) == len(band_rois) else None
             by_row: dict[int, list[tuple]] = {}
-            for roi in band_rois:
+            baselines: dict[int, list] = {}
+            for position, roi in enumerate(band_rois):
                 by_row.setdefault(int(roi["band"]), []).append(
                     (roi["x"], roi["y"], roi["width"], roi["height"])
+                )
+                one = measured[position] if measured is not None else {}
+                baselines.setdefault(int(roi["band"]), []).append(
+                    None if one.get("Background") is None
+                    else (one["Background"], one.get("Baseline rows"))
                 )
             numbers = sorted(by_row)
             found = box_notes.bands_wider(
                 pixels, [by_row[number] for number in numbers],
                 light_on_dark=bool(self._quant_state(slot_index)["light_on_dark"]), noise=noise,
+                baselines=[baselines[number] for number in numbers],
             )
             of = {
                 (number, position): sides
@@ -1882,7 +1902,7 @@ class QuantifyMixin:
             canvas.set_auto_band_curves(curves)
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
-            wider = self._quant_bands_wider(slot_index, band_rois)
+            wider = self._quant_bands_wider(slot_index, band_rois, results)
             by_row: dict[int, list[dict]] = {}
             for roi, measured, band_seen, doubled, parted, sides in zip(
                 band_rois, results, seen, second, divides, wider,

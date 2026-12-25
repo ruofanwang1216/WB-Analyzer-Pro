@@ -32,6 +32,15 @@ box of the other.  That side is put at the lowest point between the two
 bands, and the two boxes are as wide as their bands.  The tops and bottoms
 stay as they were fitted.
 
+A side with room beside it goes out to the end of its band
+(``as_wide_as_the_band``).  Boxes of one width cannot hold the bands of a
+row from end to end where the bands differ in length, so the faint end of a
+band can lie outside its box although nothing but membrane lies beyond it:
+what the note "Band wider than its box" names.  Such a side is moved down
+the flank of the band to its foot, never nearer another box than half the
+gap between the two.  The membrane is taken at the baseline the box is
+measured with, so a side is moved only for what a wider box would count.
+
 Then a box is taken off the flank of a stronger band (``off_the_flank``).  A
 box whose first or last row is its strongest is measured as a band that leans
 on a stronger one, with a level baseline from its other end; one row up or
@@ -50,6 +59,8 @@ from typing import Any, Sequence
 
 import numpy as np
 
+from core import band_clarity
+from core.box_notes import WIDER_SHARE, goes_on_past, line_across
 from core.measure import (
     ANCHOR_SHOULDER, ANCHOR_VALLEY, ON_THE_CURVE, STEP_GRAIN, lane_curve, lane_profile,
     profile_background, profile_grain, set_baseline_reach,
@@ -115,6 +126,13 @@ STILL_STANDING = 0.5
 #: many rows nearer to or further from the top of the one box than of the
 #: other (``one_band_in_the_box`` with ``row_agrees``).
 SAME_LOW_ROWS = 2
+
+#: What a box is widened by at a side is the rest of its band: no more than
+#: this share of what the box holds above its baseline, so that the box held
+#: the larger part of what it then holds.  More than that beside a box is the
+#: band itself, or another one: the box is not on its band, which is not for
+#: a wider box to mend.
+END_SHARE = 0.5
 
 Rect = tuple[float, float, float, float]
 
@@ -429,6 +447,183 @@ def to_the_end_of_the_band(
     if outward:
         return float(min(float(width), max(far, a + end + float(room))))
     return float(max(0.0, min(far, b - end - float(room))))
+
+
+def _in_the_way(
+    boxes: Sequence[Rect], rows_of: Sequence[Any], index: int, position: int,
+) -> tuple[bool, bool]:
+    """Whether box ``position`` lies in the way of box ``index`` on its left, on its right.
+
+    The other boxes of its band row do, and any box of another row that
+    shares rows with it and lies beside it.
+    """
+    if position == index:
+        return False, False
+    x, y, w, h = boxes[index]
+    ox, oy, ow, oh = boxes[position]
+    if rows_of[position] == rows_of[index]:
+        return ox < x, ox > x
+    if min(y + h, oy + oh) - max(y, oy) > 0:
+        return ox + ow <= x + w / 2.0, ox >= x + w / 2.0
+    return False, False
+
+
+def as_wide_as_the_band(
+    raw_image: np.ndarray,
+    pixels: np.ndarray,
+    rects: Sequence[Rect],
+    rows_of: Sequence[Any],
+    *,
+    noise: float,
+    light_on_dark: bool = True,
+    to_canvas: Any = None,
+    fixed_rows: Sequence[Any] = (),
+    seen: Sequence[bool] | None = None,
+) -> list[Rect]:
+    """The boxes of Detect Band, a side moved out to the end of a band that goes on past it.
+
+    ``raw_image`` is what is measured, ``pixels`` the image as shown,
+    ``rects`` the boxes (x, y, width, height) on it, ``rows_of`` the band row
+    of each box, ``noise`` the pixel noise of the image.  The band of a box
+    is followed as for the note "Band wider than its box"
+    (``box_notes.bands_wider``), with its numbers: on the line across the
+    band, from a side outwards, over the baseline the box is measured with
+    (``box_notes.line_across``, ``box_notes.goes_on_past``).  The band goes
+    on past a side when the line still stands ``box_notes.WIDER_SHARE`` of
+    its top above that baseline for ``box_notes.WIDER_PX`` columns or more,
+    and ends in the columns looked at.  The side is then moved out to that
+    end: down the flank of the band to where the line has fallen to
+    ``box_notes.BAND_FOOT`` of the top or stops falling, or to the lowest
+    point before another band begins.
+
+    The last column of the box counts with the columns past it (the note
+    counts those past the side only): a side on the flank of its band, with
+    one column of the flank past it, is moved out too.  Left there, a box
+    that ends where its band is half way down reads the band some 4% low, and
+    whether a second column past the side still stands at that share is a
+    matter of the noise, so one box of two would be widened.
+
+    A side stays where it is
+
+    - where a box lies in the way: it is never moved past the next box of
+      its band row, or any other box in its rows, nor by more than half the
+      width of its box, nor off the image;
+    - with fewer than ``2 * box_notes.WIDER_PX`` columns of such room (the
+      band cannot be told from what lies beside it);
+    - where the line stands at that share as far as that room goes and is
+      not coming down there (a smear, or the band of a neighbour: there is
+      no end to go to), or is still coming down half a box width from the
+      side with no box there (the band is much wider than its box, and where
+      it ends is not seen);
+    - where what lies beside the box is not above its baseline: the membrane
+      between two lanes, the edge of the membrane, or beyond it;
+    - where the line falls below that share between the top of the band and
+      the side: what lies at the side is another band, half in the box, and
+      which of the two is meant is not for Detect Band to say;
+    - where the columns to be added hold more than ``END_SHARE`` of what the
+      box holds above its baseline: that is not the rest of its band but the
+      band itself or another one (a box beside its band, or on the flank of
+      a neighbour), which the note is left to say;
+    - in a box without a band (``seen``, one answer per box, where it is
+      given), in a box that cannot be measured, and in the band rows of
+      ``fixed_rows``.
+
+    A band that is still coming down where the next box begins ends in that
+    box or at it: the side goes as far as that box.
+
+    Two boxes with a gap between them may both have a band that goes on
+    into it.  Each side is moved to the end found for it; where the two ends
+    lie past each other (two bands that run into each other, each followed
+    down to the lowest point between them on its own line), the two sides
+    meet half way between them, so that no two boxes overlap.
+
+    Returns the boxes in the same order; their tops and bottoms are
+    unchanged.  Every side is judged on the boxes as they were given, so the
+    order of the boxes does not matter.
+    """
+    boxes: list[Rect] = [tuple(float(value) for value in rect) for rect in rects]
+    image = band_clarity.to_gray(pixels)
+    if image.ndim != 2 or not boxes:
+        return boxes
+    width = image.shape[1]
+    fixed = set(fixed_rows)
+    has_band = [True] * len(boxes) if seen is None else [bool(answer) for answer in seen]
+    found, _specs = _measured(
+        raw_image, boxes, rows_of, noise=noise, light_on_dark=light_on_dark, to_canvas=to_canvas,
+    )
+    out = list(boxes)
+    # The boxes with a side moved out: first column, the column after the last.
+    sides: dict[int, list[int]] = {}
+    went: dict[int, tuple[int, int]] = {}
+    for index, (x, y, w, h) in enumerate(boxes):
+        if rows_of[index] in fixed or not has_band[index]:
+            continue
+        if found[index]["net"] is None or found[index]["level"] is None:
+            continue
+        across = line_across(
+            image, boxes[index], light_on_dark=light_on_dark,
+            baseline=(found[index]["level"], found[index]["rows"]),
+        )
+        if across is None:
+            continue
+        line, x0, x1, count, floor = across
+        top_at = x0 + int(np.argmax(line[x0:x1]))
+        top_value = float(line[top_at])
+        line_noise = float(noise) / np.sqrt(count)
+        held = float((line[x0:x1] - floor).sum())
+        room_left = room_right = w
+        for position in range(len(boxes)):
+            left, right = _in_the_way(boxes, rows_of, index, position)
+            ox, _oy, ow, _oh = boxes[position]
+            if left:
+                room_left = min(room_left, x - (ox + ow))
+            if right:
+                room_right = min(room_right, ox - (x + w))
+        add = []
+        for step, start, room, edge, inside in (
+            (-1, x0 - 1, room_left, x0, range(x0, top_at + 1)),
+            (1, x1, room_right, x1 - 1, range(top_at, x1)),
+        ):
+            # Looked at as far as the next box, or half a box width.
+            reach = int(min(max(0.0, room), w / 2.0))
+            columns = [start + step * n for n in range(reach) if 0 <= start + step * n < width]
+            stands, ends = goes_on_past(
+                line, columns, top_value, line_noise, floor, float(line[edge]),
+                from_the_side=True,
+            )
+            if stands and ends is None and room <= w / 2.0 and len(columns) == reach:
+                # The band stands as far as the next box.  Still coming down there
+                # (told from the lowest place on the way, as the note tells it), it
+                # ends in that box or at it: the side goes as far as it can.
+                if goes_on_past(
+                    line, columns, top_value, line_noise, None, float(line[edge]),
+                    from_the_side=True,
+                )[1] is not None:
+                    ends = reach
+            if ends and any(
+                line[column] - floor < WIDER_SHARE * (top_value - floor) for column in inside
+            ):
+                ends = 0        # what lies at the side is another band, half in the box
+            if ends and sum(line[column] - floor for column in columns[:ends]) > END_SHARE * held:
+                ends = 0        # more than the end of a band: the box is not on its band
+            add.append(int(ends or 0))
+        if any(add):
+            sides[index] = [x0 - add[0], x1 + add[1]]
+            went[index] = (add[0], add[1])
+    # Two sides that went into the same gap and past each other meet half
+    # way between the two ends found.
+    for one in sides:
+        for other in sides:
+            if not (went[one][1] and went[other][0]):
+                continue
+            if not _in_the_way(boxes, rows_of, one, other)[1]:
+                continue
+            if sides[one][1] > sides[other][0]:
+                sides[one][1] = sides[other][0] = (sides[one][1] + sides[other][0]) // 2
+    for index, (first, after) in sides.items():
+        _x, y, _w, h = boxes[index]
+        out[index] = (float(first), y, float(after - first), h)
+    return out
 
 
 def _free_rows(rect: Rect, others: Sequence[Rect]) -> tuple[float, float]:
