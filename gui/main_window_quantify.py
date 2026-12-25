@@ -2005,6 +2005,9 @@ class QuantifyMixin:
                     box_width=roi["width"], box_height=roi["height"],
                     band_seen=band_seen,
                     second_band=doubled,
+                    # Bands brighter than the membrane, or darker (a chart of
+                    # box means says so: a darker band has a lower mean).
+                    light_on_dark=bool(roi.get("light_on_dark", True)),
                 )
                 by_row.setdefault(int(roi["band"]), []).append(measured)
             rows = [by_row[key] for key in sorted(by_row)]
@@ -2031,7 +2034,9 @@ class QuantifyMixin:
             # With one target protein the table also lists loading rows that
             # nothing is divided by yet, as it always did.
             key = shown if len(targets) > 1 else None
-            table.set_measured_rows(session.table(key), session.describe(key))
+            table.set_measured_rows(
+                {**session.table(key), **session.box_means(key)}, session.describe(key)
+            )
 
     def _quant_export_sheets(self) -> dict:
         """Extra sheets of the exported workbook: every box, and how it was measured."""
@@ -2062,6 +2067,27 @@ class QuantifyMixin:
             or not targets
             or any(session.describe(protein.id)["reference"] for protein in targets)
         )
+        # What the bars of a target that is not divided are.
+        from gui.figure_generation import CHART_MEAN, CHART_MEASURED, CHART_RELATIVE
+
+        alone = [p for p in targets if not session.describe(p.id)["reference"]]
+        shows = CHART_RELATIVE
+        if alone and table is not None and table.auto_fill_enabled():
+            shows = table.undivided_chart()
+        not_divided = {
+            CHART_MEAN: "mean pixel value of each target box (raw volume ÷ box area; the "
+                        "background is not subtracted), as measured",
+            CHART_MEASURED: f"target {volume} as measured",
+            CHART_RELATIVE: f"target {volume} ÷ mean target {volume} of the control group",
+        }[shows]
+        if shows == CHART_MEAN and any(session.box_means(p.id)["dark_bands"] for p in alone):
+            not_divided += " (dark bands on a light membrane: a stronger band has a lower mean)"
+        if not divided:
+            chart_shows = not_divided[0].upper() + not_divided[1:]
+        else:
+            chart_shows = "Ratio ÷ mean ratio of the control group"
+            if alone and shows != CHART_RELATIVE:
+                chart_shows += f" (a target that is not divided: {not_divided})"
         method = [
             ("Software", f"{APP_NAME} {provenance.version_text(VERSION)}"),
             ("Libraries", ", ".join(
@@ -2081,15 +2107,14 @@ class QuantifyMixin:
             ("Ratio", f"Target {volume} ÷ loading-control {volume} of the same lane and replicate"
                       if divided else
                       f"Not calculated: no target is divided by a loading control. The data table "
-                      f"and the chart use the target {volume} as measured"),
+                      f"holds the target {volume} as measured"),
             *[
                 (f"Ratio: {protein.name}",
                  f"÷ {session.describe(protein.id)['reference_name']}"
                  if session.describe(protein.id)["reference"] else "not divided")
                 for protein in session.proteins(ROLE_TARGET) if protein.name
             ],
-            ("Chart", ("Ratio ÷ mean ratio of the control group" if divided else
-                       f"Target {volume} ÷ mean target {volume} of the control group")
+            ("Chart", chart_shows
                       + "; bars show the mean, error bars the "
                       + error_label(table.error_kind() if table is not None else "sd")
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),

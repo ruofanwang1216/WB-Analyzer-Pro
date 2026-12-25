@@ -161,10 +161,27 @@ CHART_NEEDS_A_CONTROL_ABOVE_ZERO = (
     "No chart: the values of the control group average 0, so nothing can be shown "
     "relative to it. Choose another control group."
 )
+# What the bars of a target that is not divided show (kept in the experiment file).
+CHART_MEAN = "mean"            # the mean pixel value of each box
+CHART_MEASURED = "measured"    # the value of the data table: net or raw volume
+CHART_RELATIVE = "relative"    # the value of the data table ÷ the mean of the control group
+Y_AXIS_TOOLTIP = (
+    "What the bars show. Net volume or Raw volume: the value of the data table. Mean: the "
+    "mean pixel value of each box (raw volume ÷ area, background included), as in the Band "
+    "rows list. Relative: the value of the data table ÷ the mean of the control group."
+)
+DARK_BANDS_MEAN_NOTE = "Dark bands on a light membrane: a stronger band has a lower Mean."
+MEAN_Y_TITLE = "Mean pixel intensity (a.u.)"
+MEAN_COLUMN = "Mean pixel value of the box"
+# Every kind of value keeps its own axis range: a range set for one means
+# nothing on another.
+_AXIS_RANGE_FIELDS = ("y_auto", "y_min", "y_max", "y_major_interval", "y_minor_interval")
+_AXIS_RANGE_DEFAULT = (True, None, None, None, None)
+_AXIS_SCALES = (CHART_RELATIVE, CHART_MEAN, METRIC_NET, METRIC_RAW)
 DIVIDE_BY_TOOLTIP = "What this protein is divided by in the data table and the chart."
 NOTHING_TO_DIVIDE_BY_TOOLTIP = (
-    "No loading control was measured for this protein, so it is shown as it was measured, "
-    "relative to the control group. Measure a loading control row to divide by it."
+    "No loading control was measured for this protein, so it is shown as it was measured. "
+    "Measure a loading control row to divide by it."
 )
 BLANK_MARK_TOOLTIP = (
     "Mark lanes that are not above blank with a dagger in the table and the chart. "
@@ -1443,10 +1460,12 @@ class _PrismBarPlotWidget(QWidget):
             if all(abs(round(t, d) - t) <= 1e-9 * max(1.0, abs(t)) for t in ticks):
                 decimals = d
                 break
+        # Measured volumes run into the millions: 1,500,000 can be read.
+        grouping = "," if max(abs(t) for t in ticks) >= 10000 else ""
         labels = []
         for t in ticks:
-            text = f"{t:.{decimals}f}"
-            if text.startswith("-") and float(text) == 0:
+            text = f"{t:{grouping}.{decimals}f}"
+            if text.startswith("-") and float(text.replace(",", "")) == 0:
                 text = text[1:]
             labels.append(text)
         return labels
@@ -2078,6 +2097,18 @@ CONTROL_CHOSEN = "chosen by the user"
 CONTROL_AUTOMATIC = "automatic: the first group with a valid ratio"
 
 
+def _axis_range(saved) -> tuple:
+    """A saved axis range (see _AXIS_RANGE_FIELDS), or the automatic one."""
+    if not isinstance(saved, (list, tuple)) or len(saved) != len(_AXIS_RANGE_FIELDS):
+        return _AXIS_RANGE_DEFAULT
+    numbers = [
+        float(value) if isinstance(value, (int, float)) and not isinstance(value, bool)
+        and math.isfinite(value) else None
+        for value in saved[1:]
+    ]
+    return (saved[0] is not False, *numbers)
+
+
 def join_group_names(names: list[str]) -> str:
     """"A", "A and B", "A, B and C"."""
     names = [str(name) for name in names]
@@ -2088,6 +2119,10 @@ def join_group_names(names: list[str]) -> str:
 
 # Stands in the chart where a group has no valid ratio at all (n = 0).
 NO_VALUE_MARK = "NA"
+NO_VALUE_NOTE = (
+    "No value (n = 0): no replicate of this group was measured. No mean is given; "
+    "the chart shows NA, not a bar."
+)
 # The same in the workbook (sheet Figure Summary) and the analysis record.
 NO_VALID_RATIO_NOTE = (
     "No valid ratio (n = 0): no replicate of this group has both a target value and a "
@@ -2174,6 +2209,19 @@ class ColumnTableWindow(QMainWindow):
         self._reference_id: str | None = None
         self._reference_choices: list[tuple[str, str, str]] = []
         self._unnormalized = False
+        # What the bars of a target that is not divided show: CHART_MEAN,
+        # CHART_MEASURED or CHART_RELATIVE (None: not chosen, the measured value).
+        self._undivided_chart: str | None = None
+        # The mean pixel value of the target boxes, per replicate and lane, and
+        # whether a target row lies on an image with dark bands.
+        self._mean_lines: list = []
+        self._dark_bands = False
+        # The kind of value the axis range of the style belongs to, and the
+        # ranges set for the other kinds.
+        self._axis_scale = CHART_RELATIVE
+        self._axis_ranges: dict[str, tuple] = {}
+        self._y_axis_combo: QComboBox | None = None
+        self._y_axis_label: QLabel | None = None
         self._divide_combo: QComboBox | None = None
         self._divide_label: QLabel | None = None
         self._divide_note: QLabel | None = None
@@ -2206,6 +2254,12 @@ class ColumnTableWindow(QMainWindow):
             translate_widget_tree(self._figure_preview_host, language, combo_items=False)
         self._refresh_table_language()
         self._sync_divide_by()
+        combo = self._y_axis_combo
+        if combo is not None and isValid(combo):
+            for index in range(combo.count()):
+                combo.setItemText(index, self._y_axis_text(str(combo.itemData(index))))
+            if self._y_axis_label is not None and isValid(self._y_axis_label):
+                self._y_axis_label.setText(tr("Y axis", language))
         if self._figure_control_dialog is not None:
             self._figure_control_dialog.set_language(language)
 
@@ -2562,6 +2616,9 @@ class ColumnTableWindow(QMainWindow):
         root = QVBoxLayout(panel)
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
+        shows = self.chart_shows()
+        relative = shows == CHART_RELATIVE
+        muted = f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;"
         control_name = self._group_names[self._negative_control_group_index] if self._negative_control_group_index is not None else "N/A"
         note = QLabel(
             tr(
@@ -2572,9 +2629,49 @@ class ColumnTableWindow(QMainWindow):
                 value=f"{baseline_mean:.4g}",
             )
         )
-        note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED}; background: transparent;")
-        root.addWidget(note)
-        why = self.control_group_note(self._language)
+        note.setStyleSheet(muted)
+        self._y_axis_combo = None
+        self._y_axis_label = None
+        if self._can_show_measured():
+            # Not divided: the mean of each box, the value of the table, or
+            # that value relative to the control group.
+            axis_row = QHBoxLayout()
+            axis_row.setContentsMargins(0, 0, 0, 0)
+            axis_row.setSpacing(6)
+            axis_label = QLabel(tr("Y axis", self._language))
+            axis_label.setObjectName("chartYAxisLabel")
+            axis_label.setStyleSheet(muted)
+            self._y_axis_label = axis_label
+            axis_row.addWidget(axis_label)
+            axis_combo = QComboBox()
+            axis_combo.setObjectName("chartYAxisCombo")
+            for kind in self._y_axis_kinds():
+                axis_combo.addItem(self._y_axis_text(kind), kind)
+            axis_combo.setCurrentIndex(max(0, axis_combo.findData(shows)))
+            axis_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+            axis_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+            axis_combo.setToolTip(Y_AXIS_TOOLTIP)
+            axis_combo.currentIndexChanged.connect(self._on_y_axis_combo_changed)
+            axis_row.addWidget(axis_combo)
+            self._y_axis_combo = axis_combo
+            axis_row.addSpacing(10)
+            if relative:
+                beside = note
+            else:
+                # Which group is the control says nothing about measured values.
+                beside = QLabel(
+                    tr(DARK_BANDS_MEAN_NOTE, self._language)
+                    if shows == CHART_MEAN and self._dark_bands else ""
+                )
+                beside.setObjectName("chartDarkBandsNote")
+                beside.setStyleSheet(muted)
+            # A long line takes a second line rather than widen the panel.
+            beside.setWordWrap(True)
+            axis_row.addWidget(beside, 1)
+            root.addLayout(axis_row)
+        else:
+            root.addWidget(note)
+        why = self.control_group_note(self._language) if relative else ""
         if why:
             # The control group is not the first group, or not the chosen one: say why.
             why_label = QLabel(why)
@@ -2814,6 +2911,105 @@ class ColumnTableWindow(QMainWindow):
         if combo is not None and isValid(combo):
             self.set_error_kind(combo.currentData() or ERROR_SD)
 
+    # ── What the bars show ────────────────────────────────────────────────────
+
+    def _can_show_measured(self) -> bool:
+        """Only a target that is not divided can be charted as it was measured.
+
+        A ratio is shown relative to the control group, and so is a table
+        typed by hand.
+        """
+        return self._auto_fill_checked and not self._divided
+
+    def _has_means(self) -> bool:
+        """True when the mean of the charted boxes is known.
+
+        Not while a value is typed over the measured one: no box has that mean.
+        """
+        if not any(value is not None for line in self._mean_lines if line for value in line):
+            return False
+        return not self._typed_cells()
+
+    def chart_shows(self) -> str:
+        """What the bars are: CHART_MEAN, CHART_MEASURED or CHART_RELATIVE."""
+        if not self._can_show_measured():
+            return CHART_RELATIVE
+        choice = self._undivided_chart
+        if choice == CHART_RELATIVE:
+            return CHART_RELATIVE
+        if choice == CHART_MEAN and self._has_means():
+            return CHART_MEAN
+        return CHART_MEASURED
+
+    def undivided_chart(self) -> str:
+        """What the chart of a target that is not divided is set to show (for the exports)."""
+        return self._undivided_chart or CHART_MEASURED
+
+    def _metric_name(self) -> str:
+        return "Net volume" if self._metric == METRIC_NET else "Raw volume"
+
+    def _y_axis_kinds(self) -> list[str]:
+        kinds = [CHART_MEAN] if self._has_means() else []
+        return [CHART_MEASURED] + kinds + [CHART_RELATIVE]
+
+    def _y_axis_text(self, kind: str) -> str:
+        name = {CHART_MEAN: "Mean", CHART_RELATIVE: "Relative"}.get(kind) or self._metric_name()
+        return tr(name, self._language)
+
+    def set_undivided_chart(self, choice: str) -> None:
+        """Show a target that is not divided by its box means, its values, or relative."""
+        if choice not in (CHART_MEAN, CHART_MEASURED, CHART_RELATIVE):
+            return
+        before, shown = self._undivided_chart, self.chart_shows()
+        self._undivided_chart = choice
+        if self.chart_shows() == shown:
+            return
+        if not self.auto_generate_figure():
+            # Nothing can be shown relative to a control group that averages 0:
+            # the chart, and this choice with it, stays.
+            self._undivided_chart = before
+            if not self.auto_generate_figure():
+                self._clear_chart()
+
+    def _on_y_axis_combo_changed(self, index: int) -> None:
+        combo = self._y_axis_combo
+        if combo is None or not isValid(combo) or index < 0:
+            return
+        choice = str(combo.itemData(index))
+        # The chart is built again, and this chooser with it: only once it is done.
+        QTimer.singleShot(0, self, lambda: self.set_undivided_chart(choice))
+
+    def _collect_means(self) -> list[list[float]]:
+        """Per group, the box mean of every replicate that has a target value."""
+        target, _reference = self._table_lines()
+        out: list[list[float]] = [[] for _ in range(self._samples)]
+        for rep_index, line in enumerate(self._mean_lines[: len(target)]):
+            for group, value in enumerate((line or [])[: self._samples]):
+                if value is not None and target[rep_index][group] is not None:
+                    out[group].append(float(value))
+        return out
+
+    def _axis_range_for_scale(self) -> None:
+        """Bring the axis range that belongs to the kind of value the bars show now."""
+        shows = self.chart_shows()
+        scale = self._metric if shows == CHART_MEASURED else shows
+        if scale == self._axis_scale:
+            return
+        cfg = self._figure_style_config
+        now = tuple(getattr(cfg, name) for name in _AXIS_RANGE_FIELDS)
+        if now != _AXIS_RANGE_DEFAULT:
+            self._axis_ranges[self._axis_scale] = now
+        self._axis_scale = scale
+        wanted = self._axis_ranges.pop(scale, _AXIS_RANGE_DEFAULT)
+        if wanted == now:
+            return
+        for name, value in zip(_AXIS_RANGE_FIELDS, wanted):
+            setattr(cfg, name, value)
+        # Undo must not bring back the range of another kind of value.
+        self._figure_style_history.clear()
+        self._figure_style_last_snapshot = _clone_style_config(cfg)
+        self._refresh_figure_control_dialog()
+
     def _sync_divide_by(self) -> None:
         """ "Divide by" under the table: a loading control, another protein, or nothing.
 
@@ -2970,7 +3166,19 @@ class ColumnTableWindow(QMainWindow):
     def _apply_auto_y_title(self) -> None:
         """Name the protein on the Y axis until the user types a title of their own."""
         cfg = self._figure_style_config
-        if not self._target_name:
+        shows = self.chart_shows()
+        if shows == CHART_MEAN:
+            wanted = (
+                f"{self._target_name} mean pixel intensity (a.u.)" if self._target_name
+                else MEAN_Y_TITLE
+            )
+        elif shows == CHART_MEASURED:
+            volume = self._metric_name()
+            wanted = (
+                f"{self._target_name} {volume.lower()} (a.u.)" if self._target_name
+                else f"{volume} (a.u.)"
+            )
+        elif not self._target_name:
             wanted = DEFAULT_Y_TITLE
         elif self._divided and self._reference_name:
             wanted = f"{self._target_name} / {self._reference_name} (relative)"
@@ -3325,14 +3533,16 @@ class ColumnTableWindow(QMainWindow):
                     "ratio": plain(row.get("Target/Loading Ratio")),
                     "relative_to_control": plain(row.get("Normalized Value")),
                 })
+                if MEAN_COLUMN in row:
+                    points[-1]["box_mean"] = plain(row.get(MEAN_COLUMN))
             for row in summary_df.to_dict("records"):
                 summary.append({
                     "group": row.get("Group"),
                     "n": plain(row.get("Valid Replicates")),
                     # None without a valid ratio (n = 0): see "note".
-                    "mean": plain(row.get("Normalized Mean")),
-                    "sd": plain(row.get("Normalized SD")),
-                    "sem": plain(row.get("Normalized SEM")),
+                    "mean": plain(row.get("Normalized Mean", row.get("Mean"))),
+                    "sd": plain(row.get("Normalized SD", row.get("SD"))),
+                    "sem": plain(row.get("Normalized SEM", row.get("SEM"))),
                     "ci95_half_width": plain(row.get("95% CI half-width")),
                     "note": row.get("Note") or None,
                 })
@@ -3341,6 +3551,10 @@ class ColumnTableWindow(QMainWindow):
             "protein": self._target_name or name,
             "divided_by": (self._reference_name or None) if self._divided else None,
             "divided": bool(self._divided),
+            # What the bars, and the summary below, are: "relative" (to the
+            # control group), "measured" (the target values as they are) or
+            # "mean" (the mean pixel value of each box, points[]["box_mean"]).
+            "chart_shows": self.chart_shows(),
             "values_from": (
                 "the images (the table follows the boxes)" if following
                 else "typed by hand (the table does not follow the images)"
@@ -3839,7 +4053,7 @@ class ColumnTableWindow(QMainWindow):
 
     def _populate_normalized_result_rows(self, baseline_mean: float) -> None:
         """Write each replicate's (target ÷ reference) ÷ baseline value into the table."""
-        if self._table is None or baseline_mean == 0:
+        if self._table is None:
             return
         target, reference = self._table_lines()
         for rep_index in range(self._replicates):
@@ -3856,7 +4070,9 @@ class ColumnTableWindow(QMainWindow):
                     target[rep_index][group_index], reference[rep_index][group_index],
                     divided=self._divided,
                 )
-                result_item.setText("" if value is None else f"{value / baseline_mean:.6g}")
+                result_item.setText(
+                    "" if value is None or not baseline_mean else f"{value / baseline_mean:.6g}"
+                )
 
     def _build_figure_export_frames(self) -> tuple[pd.DataFrame, pd.DataFrame] | None:
         if self._table is None or self._negative_control_group_index is None:
@@ -3865,6 +4081,8 @@ class ColumnTableWindow(QMainWindow):
         detail_rows: list[dict[str, float | int | str | None]] = []
         ratios_by_group: list[list[float]] = [[] for _ in range(self._samples)]
         target, reference = self._table_lines()
+        shows = self.chart_shows()
+        means_by_group: list[list[float]] = [[] for _ in range(self._samples)]
 
         for group_index in range(self._samples):
             group_name = self._group_names[group_index]
@@ -3889,6 +4107,12 @@ class ColumnTableWindow(QMainWindow):
                     "Loading Control Intensity": loading_val if self._divided else None,
                     "Target/Loading Ratio": ratio,
                 })
+                if shows == CHART_MEAN:
+                    line = self._mean_lines[rep_index] if rep_index < len(self._mean_lines) else None
+                    box_mean = line[group_index] if line and group_index < len(line) else None
+                    row[MEAN_COLUMN] = box_mean
+                    if box_mean is not None:
+                        means_by_group[group_index].append(float(box_mean))
                 detail_rows.append(row)
 
         if not detail_rows:
@@ -3900,18 +4124,43 @@ class ColumnTableWindow(QMainWindow):
             return None
 
         baseline_mean = float(np.mean(control_ratios))
-        if baseline_mean == 0:
+        relative = shows == CHART_RELATIVE
+        if baseline_mean == 0 and relative:
             return None
+        shown_by_group = means_by_group if shows == CHART_MEAN else ratios_by_group
+        shown_as = (
+            f"{MEAN_COLUMN} (raw volume ÷ area), as measured" if shows == CHART_MEAN
+            else f"{self._metric_name()}, as measured"
+        )
 
         detail_df = pd.DataFrame(detail_rows)
         detail_df["Control group"] = control_group_name
         detail_df["Control group is"] = self.control_group_source()
         detail_df["Control group mean (Target/Loading)"] = baseline_mean
-        detail_df["Normalized Value"] = detail_df["Target/Loading Ratio"] / baseline_mean
+        detail_df["Normalized Value"] = (
+            detail_df["Target/Loading Ratio"] / baseline_mean if baseline_mean else None
+        )
 
         shown = normalization.error_label(self._figure_style_config.error_kind)
         summary_rows: list[dict[str, float | int | str | None]] = []
         for group_index, group_name in enumerate(self._group_names):
+            if not relative:
+                # The bars are measured values: so is the summary.
+                stats = normalization.summary(shown_by_group[group_index])
+                row = {"Protein": self._target_name} if self._target_name else {}
+                row.update({
+                    "Group": group_name,
+                    "Shown on the chart": shown_as,
+                    "Mean": stats["mean"],
+                    "SD": stats["sd"],
+                    "SEM": stats["sem"],
+                    "95% CI half-width": stats["ci95"],
+                    "Valid Replicates": int(stats["n"] or 0),
+                    "Error bars on the chart": shown,
+                    "Note": "" if stats["n"] else NO_VALUE_NOTE,
+                })
+                summary_rows.append(row)
+                continue
             values = [value / baseline_mean for value in ratios_by_group[group_index]]
             stats = normalization.summary(values)
             row = {"Protein": self._target_name} if self._target_name else {}
@@ -3976,6 +4225,9 @@ class ColumnTableWindow(QMainWindow):
             "baseline_chosen": self._control_choice is not None,
             "follow_images": self._auto_fill_checked,
             "metric": self._metric,
+            "undivided_chart": self.undivided_chart(),
+            "axis_scale": self._axis_scale,
+            "axis_ranges": {key: list(kept) for key, kept in sorted(self._axis_ranges.items())},
             "style": style_config_to_dict(cfg),
             "auto_y_title": self._auto_y_title,
             "protein": self._protein_id,
@@ -3998,6 +4250,23 @@ class ColumnTableWindow(QMainWindow):
         self._divided = True
         if state.get("metric") in (METRIC_NET, METRIC_RAW):
             self._metric = state["metric"]
+        choice = state.get("undivided_chart")
+        if choice in (CHART_MEAN, CHART_MEASURED, CHART_RELATIVE):
+            self._undivided_chart = choice
+        else:
+            # A table saved before this choice existed showed a target that is
+            # not divided relative to the control group, and stays so.
+            self._undivided_chart = CHART_RELATIVE if "groups" in state else None
+        scale = state.get("axis_scale")
+        self._axis_scale = scale if scale in _AXIS_SCALES else CHART_RELATIVE
+        ranges = state.get("axis_ranges")
+        self._axis_ranges = {
+            key: _axis_range(kept)
+            for key, kept in (ranges.items() if isinstance(ranges, dict) else ())
+            if key in _AXIS_SCALES
+        }
+        self._mean_lines = []
+        self._dark_bands = False
         # The size the table had, whatever it was: cutting it to the size of
         # the fields would drop the values beyond it without a word.  (A size
         # no table of this app can have is not believed.)
@@ -4068,13 +4337,12 @@ class ColumnTableWindow(QMainWindow):
             return
         # Typed by hand, a target is divided by the values typed under it, as
         # it always was: only "Divide by: Nothing" leaves them out.
-        divided = not self._unnormalized
-        if divided != self._divided:
-            self._divided = divided
-            self._apply_auto_y_title()
-            self._refresh_table_language()
-            if not self.auto_generate_figure():
-                self._clear_chart()
+        # It is shown relative to the control group, too.
+        self._divided = not self._unnormalized
+        self._apply_auto_y_title()
+        self._refresh_table_language()
+        if not self.auto_generate_figure():
+            self._clear_chart()
 
     def _sync_fill_controls(self) -> None:
         """A table that follows the images sizes itself and is not cleared by hand."""
@@ -4133,6 +4401,8 @@ class ColumnTableWindow(QMainWindow):
             # fields offer for a table typed by hand.
             self.resize_table(lanes, replicates, redraw=False)
         self._measured_cells = {}
+        self._mean_lines = [list(line) if line else None for line in measured.get("mean") or []]
+        self._dark_bands = bool(measured.get("dark_bands"))
         self._suppress_item_changed = True
         try:
             for rep_index in range(self._replicates):
@@ -4311,8 +4581,11 @@ class ColumnTableWindow(QMainWindow):
             self._refresh_header_visuals()
             self._refresh_row_and_column_highlights()
         baseline_mean = float(np.mean(ratios_by_group[baseline]))
-        if baseline_mean == 0:
+        shows = self.chart_shows()
+        if baseline_mean == 0 and shows == CHART_RELATIVE:
             return False
+        self._apply_auto_y_title()
+        self._axis_range_for_scale()
 
         self._suppress_item_changed = True
         try:
@@ -4320,12 +4593,18 @@ class ColumnTableWindow(QMainWindow):
         finally:
             self._suppress_item_changed = False
 
-        normalized_by_group = [
-            [float(value / baseline_mean) for value in values] for values in ratios_by_group
-        ]
+        # The mean of each box, the values as they are, or these relative to
+        # the control group.
+        if shows == CHART_MEAN:
+            shown_by_group = self._collect_means()
+        else:
+            scale = baseline_mean if shows == CHART_RELATIVE else 1.0
+            shown_by_group = [
+                [float(value / scale) for value in values] for values in ratios_by_group
+            ]
         means: list[float | None] = []
         errors: list[float] = []
-        for values in normalized_by_group:
+        for values in shown_by_group:
             if not values:
                 # No replicate of this group has a valid ratio: there is no
                 # mean, and 0 would be read as "no signal".
@@ -4339,7 +4618,7 @@ class ColumnTableWindow(QMainWindow):
 
         self._blank_marks = self._collect_blank_marks()
         preview = self._build_figure_preview_widget(
-            grouped_values=normalized_by_group,
+            grouped_values=shown_by_group,
             means=means,
             errors=errors,
             baseline_mean=baseline_mean,
