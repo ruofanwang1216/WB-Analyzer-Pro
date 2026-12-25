@@ -572,10 +572,16 @@ class QuantifyFlowTests(FlowCase):
 
         self.assertEqual([r.role for r in self._rows(window)], [ROLE_TARGET, ROLE_IGNORE])
         self.assertEqual(self._cell(window, 1, 0), "")
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The target alone is charted as measured: nothing is left to divide it by.
+        table = window._embedded_column_table
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertEqual(self._cell(window, 2, 0), "1")
 
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
-        self.assertTrue(window._embedded_column_table.has_generated_figure())
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Ratio")
+        self.assertNotEqual(self._cell(window, 1, 0), "")
 
     @staticmethod
     def _band_numbers(window) -> list[str]:
@@ -837,7 +843,12 @@ class QuantifyFlowTests(FlowCase):
 
         rows = self._rows(window)
         self.assertEqual([(r.image_name, r.role) for r in rows], [("blot1.tif", ROLE_TARGET)])
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The loading control went with its image: the target is charted as measured.
+        table = window._embedded_column_table
+        self.assertEqual(self._cell(window, 1, 0), "")
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertFalse(table._divide_combo.isEnabled())
 
     # ── Export ─────────────────────────────────────────────────────────────────
 

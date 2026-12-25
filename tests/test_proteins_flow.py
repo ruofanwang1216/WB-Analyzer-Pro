@@ -164,6 +164,147 @@ class ProteinFlowTests(FlowCase):
         self.assertEqual(table.current_protein(), protein_id(ROLE_TARGET, "ERK"))
 
 
+class WithAndWithoutLoadingControlTests(FlowCase):
+    """One band row is enough for a chart; a loading control can be left out of it."""
+
+    @staticmethod
+    def _labels(table) -> list[str]:
+        return [table._table.item(row, 1).text() for row in range(3)]
+
+    def test_one_target_row_alone_gets_its_table_and_chart(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+
+        self.assertEqual([row.role for row in self._rows(window)], [ROLE_TARGET])
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        # The values as measured, and each relative to the control group (the first group).
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+        relative = [float(self._cell(window, 2, group)) for group in range(6)]
+        self.assertEqual([self._cell(window, 1, group) for group in range(6)], [""] * 6)
+        for value, shown in zip(measured, relative):
+            self.assertAlmostEqual(shown, value / measured[0], delta=1e-4)
+        # Nothing to divide by: the chooser under the table is greyed and says why.
+        combo = table._divide_combo
+        self.assertFalse(combo.isHidden())
+        self.assertFalse(combo.isEnabled())
+        self.assertEqual(combo.currentText(), "Nothing")
+        self.assertFalse(table._divide_note.isHidden())
+
+    def test_the_loading_control_can_be_left_out_and_taken_back(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        image = self._rows(window)[0].image_key
+        combo = table._divide_combo
+
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        ratios = [self._cell(window, 2, group) for group in range(6)]
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+
+        self.assertIsNone(self._rows(window)[0].divided_by)
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        self.assertEqual(self._cell(window, 1, 0), "")
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._divide_combo.currentText(), "Nothing")
+        for group, value in enumerate(measured):
+            self.assertAlmostEqual(
+                float(self._cell(window, 2, group)), value / measured[0], delta=1e-4
+            )
+
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Loading control"))
+        self._pump(0.05)
+
+        self.assertEqual(self._rows(window)[0].divided_by, (image, 2))
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertEqual([self._cell(window, 2, group) for group in range(6)], ratios)
+        self.assertTrue(table.has_generated_figure())
+
+    def test_a_loading_control_measured_later_is_divided_by_at_once(self) -> None:
+        window = self._open(self._one_row_blot(), self._one_row_blot([15000.0] * 6, seed=3))
+        table = window._embedded_column_table
+
+        # The second image is taken for the loading control of the first.
+        self.assertEqual([row.role for row in self._rows(window)], [ROLE_TARGET, ROLE_LOADING])
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertEqual(table._divide_combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_combo.isEnabled())
+        self.assertTrue(table._divide_note.isHidden())
+
+    def test_the_export_of_a_target_alone_speaks_of_no_ratio(self) -> None:
+        window = self._open(self._one_row_blot())
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, written, _skipped = window.export_package(Path(parent))
+            self.assertIn("chart.pdf", [name for name, _what in written])
+            self.assertGreater((folder / "chart.pdf").stat().st_size, 0)
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            self.assertEqual(
+                list(sheets["Data table"]["Role"]), ["Target band", "Not divided", "Relative"]
+            )
+            self.assertEqual(set(sheets["Figure Calculations"]["Divided by"]), {"Nothing"})
+            self.assertEqual(len(sheets["Figure Summary"]), 6)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertTrue(method["Ratio"].startswith(
+                "Not calculated: no target is divided by a loading control."
+            ))
+            self.assertTrue(method["Chart"].startswith(
+                "Target net volume ÷ mean target net volume of the control group; "
+            ))
+            self.assertNotIn("Ratio left empty", method)
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            self.assertIn("is reported without normalization to a loading control", methods)
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            self.assertEqual([p["divided_by"] for p in record["proteins"]], [None])
+
+    def test_a_table_typed_by_hand_keeps_the_wording_of_the_ratio(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+        # Loading values from elsewhere, typed under the measured target row.
+        table._auto_fill_checkbox.setChecked(False)
+        for group in range(6):
+            table._table.item(1, 2 + group).setText("5")
+        table.auto_generate_figure()
+
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table.has_generated_figure())
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertEqual(
+                method["Ratio"],
+                "Target net volume ÷ loading-control net volume of the same lane and replicate",
+            )
+            self.assertIn("Ratio left empty", method)
+            self.assertEqual(
+                list(sheets["Data table"]["Role"]), ["Target band", "Loading control", "Ratio"]
+            )
+
+    def test_the_export_of_a_divided_target_describes_the_ratio(self) -> None:
+        window = self._open(self._two_row_blot())
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertEqual(
+                method["Ratio"],
+                "Target net volume ÷ loading-control net volume of the same lane and replicate",
+            )
+            self.assertTrue(method["Chart"].startswith("Ratio ÷ mean ratio of the control group; "))
+            self.assertIn("Ratio left empty", method)
+            self.assertNotIn("Divided by", sheets["Figure Calculations"].columns)
+
+
 class _ReplicateCase(FlowCase):
     def _replicate_window(self):
         window = self._open(

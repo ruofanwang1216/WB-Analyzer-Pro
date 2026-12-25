@@ -354,6 +354,54 @@ class ProteinTests(unittest.TestCase):
         session.set_reference(perk, None)
         self.assertEqual(session.describe(perk)["reference_name"], "Vinculin")
 
+    def test_a_target_row_alone_is_not_divided_and_has_nothing_to_choose_from(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30])])
+
+        alone = session.describe()
+
+        # One target row and nothing else: shown as measured, and nothing is missing.
+        self.assertIsNone(alone["reference"])
+        self.assertFalse(alone["divided"])
+        self.assertFalse(alone["unnormalized"])          # not a choice of the user
+        self.assertEqual(alone["choices"], [])
+        self.assertEqual(session.table()["target"], [[10.0, 20.0, 30.0]])
+        self.assertEqual(session.table()["loading"], [None])
+        self.assertEqual(session.warnings(), [])
+
+    def test_describe_says_what_a_target_is_divided_by_and_what_it_can_be(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
+        loading = protein_id(ROLE_LOADING, "")
+
+        paired = session.describe()
+
+        self.assertEqual(paired["reference"], loading)
+        self.assertTrue(paired["divided"])
+        self.assertEqual(paired["choices"], [(loading, ROLE_LOADING, "")])
+
+        # "Divide by: Nothing": not divided by choice, and the loading control stays on offer.
+        session.set_reference(paired["id"], REFERENCE_NONE)
+        chosen = session.describe()
+        self.assertFalse(chosen["divided"])
+        self.assertTrue(chosen["unnormalized"])
+        self.assertEqual(chosen["choices"], [(loading, ROLE_LOADING, "")])
+        self.assertEqual(session.table()["loading"], [None])
+
+        session.set_reference(paired["id"], loading)
+        self.assertTrue(session.describe()["divided"])
+        self.assertEqual(session.table()["loading"], [[5.0, 5.0, 5.0]])
+
+    def test_describe_without_a_target_offers_nothing(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30])])
+        session.set_role("a.tif", 1, ROLE_LOADING)
+
+        described = session.describe()
+
+        self.assertIsNone(described["id"])
+        self.assertEqual(described["choices"], [])
+
     def test_rows_with_one_name_are_replicates_each_with_its_own_blot(self) -> None:
         session = QuantSession()
         for order, (name, target, loading) in enumerate(

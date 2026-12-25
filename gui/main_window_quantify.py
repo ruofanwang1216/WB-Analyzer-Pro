@@ -1975,6 +1975,17 @@ class QuantifyMixin:
         profiled = session.background_method == METHOD_PROFILE
         table = self._embedded_column_table
         used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
+        volume = "net volume" if session.metric == METRIC_NET else "raw volume"
+        # Not one target is divided (no loading control was measured, or every
+        # target is set to "Divide by: Nothing"): the sheet does not speak of
+        # a ratio that was never calculated.  A table typed by hand is divided
+        # by the row typed under the target, whatever the images hold.
+        targets = session.proteins(ROLE_TARGET)
+        divided = (
+            (table is not None and not table.auto_fill_enabled())
+            or not targets
+            or any(session.describe(protein.id)["reference"] for protein in targets)
+        )
         method = [
             ("Software", f"{APP_NAME} {provenance.version_text(VERSION)}"),
             ("Libraries", ", ".join(
@@ -1991,16 +2002,19 @@ class QuantifyMixin:
              "bands, or that was made lower by hand, keeps the baseline of the box as it was "
              "(Baseline found on box)"
              if profiled else "Raw volume minus background per pixel × box area"),
-            ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
-                      if session.metric == METRIC_NET else
-                      "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
+            ("Ratio", f"Target {volume} ÷ loading-control {volume} of the same lane and replicate"
+                      if divided else
+                      f"Not calculated: no target is divided by a loading control. The data table "
+                      f"and the chart use the target {volume} as measured"),
             *[
                 (f"Ratio: {protein.name}",
                  f"÷ {session.describe(protein.id)['reference_name']}"
                  if session.describe(protein.id)["reference"] else "not divided")
                 for protein in session.proteins(ROLE_TARGET) if protein.name
             ],
-            ("Chart", "Ratio ÷ mean ratio of the control group; bars show the mean, error bars the "
+            ("Chart", ("Ratio ÷ mean ratio of the control group" if divided else
+                       f"Target {volume} ÷ mean target {volume} of the control group")
+                      + "; bars show the mean, error bars the "
                       + error_label(table.error_kind() if table is not None else "sd")
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
@@ -2067,8 +2081,10 @@ class QuantifyMixin:
                                "compared with blank boxes that ended the same way, every "
                                "other box with the others" if profiled else
                                "Blank boxes without a free strip are left out")),
-            ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
-                                 "holds no band or measures zero or less"),
+            *([
+                ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
+                                     "holds no band or measures zero or less"),
+            ] if divided else []),
             ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "
                                  "box (the largest value for bright bands, 0 for dark bands on a "
                                  "light ground); a band with saturated pixels is under-estimated"),

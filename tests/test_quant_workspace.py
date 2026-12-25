@@ -10,9 +10,14 @@ import pandas as pd
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
 
-from gui.figure_generation import ColumnTableWindow
+from core.quant_session import REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET
+from utils.i18n import LANG_EN, LANG_ZH_CN
+from gui.figure_generation import (
+    CHART_NEEDS_A_CONTROL_ABOVE_ZERO, CHART_NEEDS_A_PARTNER, CHART_NEEDS_A_TARGET,
+    CHART_NEEDS_TYPED_PAIR, ColumnTableWindow,
+)
 from gui.main_window import MainWindow
 
 
@@ -75,6 +80,188 @@ class DataTableTests(unittest.TestCase):
         self.assertFalse(table.has_generated_figure())
         self.assertEqual([_cell(table, 1, g) for g in range(3)], ["", "", ""])
         self.assertEqual([_cell(table, 2, g) for g in range(3)], ["", "", ""])
+
+    # ── With and without the loading control ──────────────────────────────────
+
+    @staticmethod
+    def _names(
+        *, reference: str | None = None, unnormalized: bool = False,
+        choices: list[tuple[str, str, str]] | None = None,
+    ) -> dict:
+        """What ``QuantSession.describe()`` says of a target without a name."""
+        return {
+            "id": "target:", "name": "", "reference": reference, "reference_name": "",
+            "reference_role": ROLE_LOADING if reference else None,
+            "unnormalized": unnormalized, "divided": reference is not None,
+            "choices": choices or [],
+        }
+
+    @staticmethod
+    def _placeholder(table: ColumnTableWindow) -> str:
+        return table._figure_preview_host.findChild(QLabel, "chartPlaceholder").text()
+
+    @staticmethod
+    def _labels(table: ColumnTableWindow) -> list[str]:
+        return [table._table.item(row, 1).text() for row in range(3)]
+
+    def test_a_target_row_alone_is_charted_as_measured(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        # Relative to the control group (the first group): no loading control in it.
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
+        # Nothing to choose from: the chooser is greyed and the line says why.
+        combo = table._divide_combo
+        self.assertFalse(combo.isHidden())
+        self.assertFalse(combo.isEnabled())
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["Nothing"])
+        self.assertFalse(table._divide_note.isHidden())
+        self.assertEqual(table._divide_note.text(), "No loading control measured")
+
+    def test_divide_by_under_the_table_offers_the_loading_control_and_nothing(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+        combo = table._divide_combo
+
+        self.assertTrue(combo.isEnabled())
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+
+        seen: list[tuple[str, str]] = []
+        table.referenceChanged.connect(lambda *args: seen.append(args))
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        QTest.qWait(20)
+
+        # The session is asked; the table is filled again with what it then says.
+        self.assertEqual(seen, [("target:", REFERENCE_NONE)])
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [None]), self._names(unnormalized=True, choices=loading)
+        )
+        QTest.qWait(20)
+        combo = table._divide_combo
+        self.assertEqual(combo.currentText(), "Nothing")
+        self.assertTrue(combo.isEnabled())
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
+        self.assertEqual(seen, [("target:", REFERENCE_NONE)])     # filling asks nothing
+
+    def test_divide_by_lists_proteins_by_their_names(self) -> None:
+        table = self._table()
+        names = self._names(reference="loading:gapdh", choices=[
+            ("loading:gapdh", ROLE_LOADING, "GAPDH"), ("target:erk", ROLE_TARGET, "ERK"),
+        ])
+        names.update(name="pERK", reference_name="GAPDH")
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]), names)
+        combo = table._divide_combo
+
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["GAPDH", "ERK", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "GAPDH")
+        seen: list[tuple[str, str]] = []
+        table.referenceChanged.connect(lambda *args: seen.append(args))
+        combo.setCurrentIndex(1)
+        QTest.qWait(20)
+        self.assertEqual(seen, [("target:", "target:erk")])
+
+    def test_divide_by_follows_the_display_language(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+
+        table.set_language(LANG_ZH_CN)
+        combo = table._divide_combo
+        self.assertEqual(table._divide_label.text(), "除以")
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["内参条带", "不除"])
+        # Filled again in that language, the choice stays where it was.
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+        self.assertEqual(table._divide_combo.currentText(), "内参条带")
+
+        table.set_language(LANG_EN)
+        combo = table._divide_combo
+        self.assertEqual(table._divide_label.text(), "Divide by")
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+
+    def test_a_table_typed_by_hand_has_no_divide_by_and_needs_both_rows(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+        self.assertTrue(table.has_generated_figure())
+
+        table._auto_fill_checkbox.setChecked(False)
+
+        self.assertTrue(table._divide_combo.isHidden())
+        self.assertTrue(table._divide_note.isHidden())
+        # As it always was: typed by hand, a target is divided by the row under it.
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_TYPED_PAIR)
+
+    def test_a_restored_hand_typed_table_is_divided_whatever_was_shown_before(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+
+        # An experiment with a table typed by hand is opened in the same window.
+        table.restore_state({
+            "follow_images": False, "groups": 3, "replicates": 1,
+            "values": [[0, 0, 0, "10"], [0, 0, 1, "40"], [0, 1, 0, "5"], [0, 1, 1, "10"]],
+        })
+
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", ""])
+        self.assertTrue(table._divide_combo.isHidden())
+
+    def test_measured_rows_without_a_description_are_divided_as_before(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]))
+
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table._divide_combo.isHidden())
+
+    def test_the_empty_chart_says_what_it_waits_for(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+
+        # Nothing measured yet.
+        table.set_measured_rows(_measured([None], [[5, 5, 5]]), self._names())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_TARGET)
+
+        # A target that is divided, and no lane with both values.
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [None]), self._names(reference="loading:", choices=loading)
+        )
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_PARTNER)
+
+        # Values to draw, and nothing to show them relative to.
+        table.set_measured_rows(_measured([[0, 20, 30]], [None]), self._names())
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_CONTROL_ABOVE_ZERO)
 
     def test_missing_box_leaves_its_cell_empty(self) -> None:
         table = self._table()

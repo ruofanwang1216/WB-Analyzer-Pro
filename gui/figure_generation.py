@@ -65,7 +65,7 @@ from config.settings import (
 from gui import theming
 from core import normalization
 from core.normalization import ERROR_KINDS, ERROR_SD
-from core.quant_session import METRIC_NET, METRIC_RAW
+from core.quant_session import METRIC_NET, METRIC_RAW, REFERENCE_NONE, ROLE_LOADING
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr
 from gui.localization import MessageBox, translate_widget_tree
 
@@ -146,6 +146,26 @@ NO_SPREAD_TOOLTIP = (
     "all need at least two replicates of the protein."
 )
 DATA_POINTS_TOOLTIP = "Show every replicate as a point on its bar."
+# Why the chart is empty.  A table that follows the images draws a target row
+# also when nothing was measured to divide it by; a table typed by hand needs
+# the two rows, as it always did.
+CHART_NEEDS_A_TARGET = "The chart appears here once a target row is measured."
+CHART_NEEDS_TYPED_PAIR = (
+    "The chart appears here once a target row and its loading control are measured."
+)
+CHART_NEEDS_A_PARTNER = (
+    "No chart yet: no lane has both a target value and a value to divide it by. "
+    "To chart the target alone, set Divide by to Nothing."
+)
+CHART_NEEDS_A_CONTROL_ABOVE_ZERO = (
+    "No chart: the values of the control group average 0, so nothing can be shown "
+    "relative to it. Choose another control group."
+)
+DIVIDE_BY_TOOLTIP = "What this protein is divided by in the data table and the chart."
+NOTHING_TO_DIVIDE_BY_TOOLTIP = (
+    "No loading control was measured for this protein, so it is shown as it was measured, "
+    "relative to the control group. Measure a loading control row to divide by it."
+)
 BLANK_MARK_TOOLTIP = (
     "Mark lanes that are not above blank with a dagger in the table and the chart. "
     "Untick to use the table and chart without the mark; the workbook still says which they are."
@@ -2095,6 +2115,7 @@ class ColumnTableWindow(QMainWindow):
     metricChanged = Signal(str)       # METRIC_NET or METRIC_RAW
     groupNamesChanged = Signal()      # a lane / group was renamed
     proteinChanged = Signal(str)      # another target protein was picked (its id)
+    referenceChanged = Signal(str, str)   # target protein id, protein id or REFERENCE_NONE
     errorKindChanged = Signal(str)    # sd, sem or ci95
     _ROWS_PER_REPLICATE = 3
 
@@ -2146,6 +2167,16 @@ class ColumnTableWindow(QMainWindow):
         self._target_name = ""
         self._reference_name = ""
         self._divided = True          # False: the target is reported without dividing
+        # The protein shown as the session names it, what it can be divided by
+        # (protein id, role, name), what it is divided by, and whether
+        # "Divide by: Nothing" was chosen for it.
+        self._target_id: str | None = None
+        self._reference_id: str | None = None
+        self._reference_choices: list[tuple[str, str, str]] = []
+        self._unnormalized = False
+        self._divide_combo: QComboBox | None = None
+        self._divide_label: QLabel | None = None
+        self._divide_note: QLabel | None = None
         self._titles_by_protein: dict[str, dict[str, str]] = {}
         self._auto_y_title = DEFAULT_Y_TITLE
         self._error_combo: QComboBox | None = None
@@ -2174,6 +2205,7 @@ class ColumnTableWindow(QMainWindow):
         if self._figure_preview_host is not None:
             translate_widget_tree(self._figure_preview_host, language, combo_items=False)
         self._refresh_table_language()
+        self._sync_divide_by()
         if self._figure_control_dialog is not None:
             self._figure_control_dialog.set_language(language)
 
@@ -2428,6 +2460,29 @@ class ColumnTableWindow(QMainWindow):
         options_row.addStretch(1)
         options_row.addWidget(self._negative_btn)
         root.addLayout(options_row)
+        # With or without the loading control: what the target is divided by.
+        divide_label = QLabel("Divide by")
+        divide_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
+        bottom_row.addWidget(divide_label)
+        self._divide_label = divide_label
+        divide_combo = QComboBox()
+        divide_combo.setObjectName("columnTableDivideByCombo")
+        # Greyed when there is nothing to choose from.
+        divide_combo.setStyleSheet(
+            _VALUES_COMBO_STYLE + f"QComboBox:disabled {{ color: {COLOR_TEXT_MUTED}; }}"
+        )
+        divide_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        divide_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        divide_combo.setFixedHeight(samples_spin.sizeHint().height())
+        divide_combo.currentIndexChanged.connect(self._on_divide_combo_changed)
+        bottom_row.addWidget(divide_combo)
+        self._divide_combo = divide_combo
+        divide_note = QLabel("No loading control measured")
+        divide_note.setObjectName("columnTableDivideByNote")
+        divide_note.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
+        divide_note.setToolTip(NOTHING_TO_DIVIDE_BY_TOOLTIP)
+        bottom_row.addWidget(divide_note)
+        self._divide_note = divide_note
         bottom_row.addStretch(1)
         reset_btn = QPushButton("Clear table")
         reset_btn.setObjectName("columnTableClearButton")
@@ -2758,6 +2813,69 @@ class ColumnTableWindow(QMainWindow):
         combo = self._error_combo
         if combo is not None and isValid(combo):
             self.set_error_kind(combo.currentData() or ERROR_SD)
+
+    def _sync_divide_by(self) -> None:
+        """ "Divide by" under the table: a loading control, another protein, or nothing.
+
+        Offered for the protein a table that follows the images shows.  It is
+        the choice of the Band rows list (kept by the session), so the table
+        and the chart can be had with and without the loading control also
+        when there is one target and one loading control.  With nothing to
+        divide by, the chooser is greyed and the line says why.
+        """
+        combo, label, note = self._divide_combo, self._divide_label, self._divide_note
+        if combo is None or not isValid(combo):
+            return
+        shown = self._auto_fill_checked and self._target_id is not None
+        choosing = bool(self._reference_choices)
+        for widget in (label, combo):
+            if widget is not None and isValid(widget):
+                widget.setVisible(shown)
+        if note is not None and isValid(note):
+            note.setVisible(shown and not choosing)
+        if not shown:
+            return
+        # Written here in the language shown, not looked up backwards from the
+        # other language: "Divide by" shares its Chinese with "Divided by".
+        if label is not None and isValid(label):
+            label.setText(tr("Divide by", self._language))
+        if note is not None and isValid(note):
+            note.setText(tr("No loading control measured", self._language))
+            note.setToolTip(tr(NOTHING_TO_DIVIDE_BY_TOOLTIP, self._language))
+        entries = [
+            (
+                name or tr("Loading control" if role == ROLE_LOADING else "Target", self._language),
+                key,
+            )
+            for key, role, name in self._reference_choices
+        ]
+        entries.append((tr("Nothing", self._language), REFERENCE_NONE))
+        current = self._reference_id if self._divided and self._reference_id else REFERENCE_NONE
+        combo.blockSignals(True)
+        try:
+            if entries != [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]:
+                combo.clear()
+                for text, key in entries:
+                    combo.addItem(text, key)
+            combo.setCurrentIndex(max(0, combo.findData(current)))
+        finally:
+            combo.blockSignals(False)
+        combo.setEnabled(choosing)
+        combo.setToolTip(tr(
+            DIVIDE_BY_TOOLTIP if choosing else NOTHING_TO_DIVIDE_BY_TOOLTIP, self._language
+        ))
+
+    def _on_divide_combo_changed(self, index: int) -> None:
+        combo = self._divide_combo
+        if (
+            combo is None or not isValid(combo) or index < 0
+            or self._target_id is None or not self._auto_fill_checked
+        ):
+            return
+        target, choice = self._target_id, str(combo.itemData(index))
+        # What follows fills the table again, and may rebuild it with this
+        # chooser: only once the chooser is done with this change.
+        QTimer.singleShot(0, self, lambda: self.referenceChanged.emit(target, choice))
 
     def _sync_error_combo(self) -> None:
         """The chooser on the chart follows a choice made in the settings window."""
@@ -3479,6 +3597,9 @@ class ColumnTableWindow(QMainWindow):
         self._measured_cells = {}
         self._negative_control_selection_mode = False
         self._negative_btn = None
+        self._divide_combo = None
+        self._divide_label = None
+        self._divide_note = None
         self._header_view = None
         self._table_zoom_factor = 1.0
         self._figure_zoom_factor = 1.0
@@ -3758,6 +3879,9 @@ class ColumnTableWindow(QMainWindow):
                 if self._target_name:
                     row["Protein"] = self._target_name
                     row["Divided by"] = self._reference_name if self._divided else "Nothing"
+                elif not self._divided:
+                    # Not named, and not divided: the sheet says so all the same.
+                    row["Divided by"] = "Nothing"
                 row.update({
                     "Group": group_name,
                     "Replicate": rep_index + 1,
@@ -3864,6 +3988,14 @@ class ColumnTableWindow(QMainWindow):
         if self._table is None or not isinstance(state, dict):
             return
         self._auto_fill_checked = bool(state.get("follow_images", True))
+        # What a target is divided by comes with the measured rows
+        # (set_measured_rows), never from the table shown before: a table
+        # typed by hand is divided by the row typed under the target.
+        self._target_id = None
+        self._reference_id = None
+        self._reference_choices = []
+        self._unnormalized = False
+        self._divided = True
         if state.get("metric") in (METRIC_NET, METRIC_RAW):
             self._metric = state["metric"]
         # The size the table had, whatever it was: cutting it to the size of
@@ -3933,6 +4065,16 @@ class ColumnTableWindow(QMainWindow):
         if checked:
             # Ask for the measured values again.
             self.metricChanged.emit(self._metric)
+            return
+        # Typed by hand, a target is divided by the values typed under it, as
+        # it always was: only "Divide by: Nothing" leaves them out.
+        divided = not self._unnormalized
+        if divided != self._divided:
+            self._divided = divided
+            self._apply_auto_y_title()
+            self._refresh_table_language()
+            if not self.auto_generate_figure():
+                self._clear_chart()
 
     def _sync_fill_controls(self) -> None:
         """A table that follows the images sizes itself and is not cleared by hand."""
@@ -3942,6 +4084,7 @@ class ColumnTableWindow(QMainWindow):
                 spin.setEnabled(not following)
         if self._reset_btn is not None:
             self._reset_btn.setVisible(not following)
+        self._sync_divide_by()
 
     def value_metric(self) -> str:
         return self._metric
@@ -3971,7 +4114,16 @@ class ColumnTableWindow(QMainWindow):
         names = names or {}
         self._target_name = str(names.get("name") or "")
         self._reference_name = str(names.get("reference_name") or "")
-        self._divided = not names.get("unnormalized", False)
+        self._target_id = str(names["id"]) if names.get("id") else None
+        self._reference_id = str(names["reference"]) if names.get("reference") else None
+        self._reference_choices = [
+            (str(key), str(role), str(name)) for key, role, name in names.get("choices") or []
+        ]
+        self._unnormalized = bool(names.get("unnormalized", False))
+        # A target with nothing to divide it by (no loading control was
+        # measured) is shown as it was measured, like one set to
+        # "Divide by: Nothing".
+        self._divided = bool(names.get("divided", not self._unnormalized))
         self._apply_auto_y_title()
         lanes = int(measured.get("lanes") or 0)
         replicates = int(measured.get("replicates") or 0)
@@ -4001,14 +4153,15 @@ class ColumnTableWindow(QMainWindow):
         self._below_blank = [list(line or ()) for line in (measured.get("below_blank") or [])]
         self._write_blank_marks()
         self._refresh_table_language()
+        self._sync_divide_by()
         if not self.auto_generate_figure():
             self._clear_chart()
 
     def _show_chart_placeholder(self) -> None:
         if self._figure_preview_host is None:
             return
-        placeholder = QLabel(tr("The chart appears here once a target row and its "
-                                "loading control are measured.", self._language))
+        placeholder = QLabel(tr(self._chart_placeholder_text(), self._language))
+        placeholder.setObjectName("chartPlaceholder")
         placeholder.setWordWrap(True)
         placeholder.setStyleSheet(
             f"color: {COLOR_TEXT_MUTED}; font-size: 12px; padding: 10px; background: transparent;"
@@ -4016,8 +4169,21 @@ class ColumnTableWindow(QMainWindow):
         placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._replace_host_widget(self._figure_preview_host, placeholder)
 
+    def _chart_placeholder_text(self) -> str:
+        """Why there is no chart, and what brings one."""
+        if any(self._collect_target_loading_ratios()):
+            return CHART_NEEDS_A_CONTROL_ABOVE_ZERO
+        if not self._auto_fill_checked:
+            return CHART_NEEDS_TYPED_PAIR
+        measured = self._table is not None and any(
+            not self._row_is_empty(row)
+            for row in range(0, self._table.rowCount(), self._ROWS_PER_REPLICATE)
+        )
+        # A target that is divided, without one lane that has both values.
+        return CHART_NEEDS_A_PARTNER if measured else CHART_NEEDS_A_TARGET
+
     def _clear_chart(self) -> None:
-        """No target ÷ loading pair is left: empty the ratio rows and the chart."""
+        """Nothing is left to draw: empty the ratio rows and the chart."""
         if self._table is not None:
             self._suppress_item_changed = True
             try:
@@ -4028,12 +4194,13 @@ class ColumnTableWindow(QMainWindow):
                             item.setText("")
             finally:
                 self._suppress_item_changed = False
-        if self._preview_plot is None:
-            return
-        self._preview_plot = None
-        self._preview_plot_base_size = None
-        self._preview_scroll_area = None
-        self._refresh_figure_control_dialog()
+        if self._preview_plot is not None:
+            self._preview_plot = None
+            self._preview_plot_base_size = None
+            self._preview_scroll_area = None
+            self._refresh_figure_control_dialog()
+        # Shown again each time: what the placeholder says goes by the rows
+        # that are measured now.
         self._show_chart_placeholder()
 
     def table_dimensions(self) -> tuple[int, int]:

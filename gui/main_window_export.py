@@ -654,7 +654,7 @@ class ExportMixin:
                     written.append((chart.name, "bar chart (vector)"))
                 if not charts:
                     skipped.append(tr(
-                        "Chart: there is no chart yet (it needs target and loading values).", language
+                        "Chart: there is no chart yet (the chart area says what is missing).", language
                     ))
             attempt(CHART_FILE, write_chart)
         else:

@@ -115,7 +115,8 @@ The app has two workspaces and one Export button.
      replicates of that protein. With more than one target, each target has
      a **Divide by** chooser (the loading control, another target such as the
      total protein, or nothing), and the data table and the chart switch
-     between the proteins;
+     between the proteins. The protein the data table shows has the same
+     chooser under the table (see **With or without a loading control**);
    - set each row's **role** (target, loading control, ignore). Beside each
      row the **Band rows** list has one line per box, under the number the
      box carries on the image (#1, #2, …), with everything measured in it:
@@ -135,6 +136,20 @@ which one was drawn. An error bar needs at least two replicates of the
 protein (two rows with the same name, usually on two blots): with one, none
 is drawn and the chooser is greyed. **Data points** beside the chooser draws
 every replicate as a point on its bar.
+
+**With or without a loading control.** One measured target row is enough for
+the table and the chart. While no loading control is measured, the target is
+shown as it was measured (net or raw volume, by the **Values** chooser), each
+lane relative to the control group, and the line under the data table reads
+*No loading control measured*. Once a loading control is measured, the target
+is divided by it. **Divide by** under the data table then switches between the
+loading control (or another protein) and **Nothing**, so the same rows give
+the table and the chart with and without the loading control. It is the same
+choice as **Divide by** in the Band rows list, and the export follows it: the
+workbook, the methods text and the analysis record say when a target is
+reported without normalization to a loading control. A table typed by hand
+(**Fill from the images** unticked) needs a target and a loading row, as
+before.
 
 **The control group.** Every ratio is shown relative to the mean ratio of one
 group. Unless you choose one (**Choose control group**, then a click on the

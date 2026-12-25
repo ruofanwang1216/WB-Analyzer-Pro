@@ -881,15 +881,24 @@ class QuantSession:
         """Names for the data table of one target protein (the first by default).
 
         ``{"id", "name", "reference", "reference_name", "reference_role",
-        "unnormalized"}``; "reference" is None when there is nothing to divide
-        by, and "unnormalized" is True when that was chosen (Divide by: Nothing).
+        "unnormalized", "divided", "choices"}``; "reference" is None when there
+        is nothing to divide by, and "unnormalized" is True when that was
+        chosen (Divide by: Nothing).
+
+        "divided" says whether the table and the chart divide the target: they
+        do whenever it has something to be divided by.  A target with nothing
+        to divide it by (no loading control was measured, or Divide by:
+        Nothing) is shown as it was measured.  "choices" is everything the
+        target can be divided by, as ``(protein id, role, name)``, the loading
+        controls first.
         """
         proteins = self._proteins_of(self._numbered_rows())
         targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
         chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
         if chosen is None or chosen.role != ROLE_TARGET:
             return {"id": None, "name": "", "reference": None, "reference_name": "",
-                    "reference_role": None, "unnormalized": False}
+                    "reference_role": None, "unnormalized": False, "divided": True,
+                    "choices": []}
         reference = self._reference_of(chosen, proteins)
         other = proteins.get(reference) if reference else None
         return {
@@ -899,6 +908,11 @@ class QuantSession:
             "reference_name": other.name if other else "",
             "reference_role": other.role if other else None,
             "unnormalized": self._references.get(chosen.id) == REFERENCE_NONE,
+            "divided": reference is not None,
+            "choices": [
+                (choice.id, choice.role, choice.name)
+                for choice in self.reference_choices(chosen.id)
+            ],
         }
 
     def warnings(self) -> list[tuple[str, dict[str, Any]]]:
