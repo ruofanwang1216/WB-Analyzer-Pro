@@ -118,10 +118,11 @@ All three work on the computer itself; no image is sent to a server.
 
 The images are 16-bit TIFFs that `three_ways.py` leaves in its WORK folder:
 `syn/` (made-up blots), `under/`, `set_e/`, `added/` and `raw_tif/` (the 24 scans).
-A subset is enough for tools worked by hand; proposed, to be fixed before anyone
-measures: the 10 made-up blots without their copies, the 12 "under" blots without
-their copies, and the first row of each set E blot (`E01_p00` ... `E10_p00`): 32
-images, about 400 bands with a known amount.
+A subset is enough for tools worked by hand. It was set on Dec 24 2026 and is
+not changed once anyone has measured: the 32 images of `sets/hand_subset.csv`,
+that is the 10 made-up blots without their copies, the 12 "under" blots without
+their copies (6 under_open, 6 under_between) and the first row of each set E blot
+(`E01_p00` ... `E10_p00`): 424 bands with a known amount (152 + 192 + 80).
 
 Whatever a tool exports is brought into one file per tool,
 `results/<tool>/<tool>_<set>.csv`, with the columns `image,row,lane,value` (row =

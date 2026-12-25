@@ -1,0 +1,33 @@
+set,image,folder,bands_with_known_amount,rows_to_measure
+made-up blots,S01_dilution_flat.tif,syn,16,Target and Loading
+made-up blots,S02_dilution_gradient.tif,syn,16,Target and Loading
+made-up blots,S03_dilution_uneven.tif,syn,16,Target and Loading
+made-up blots,S04_two_groups_fold2.tif,syn,12,Target and Loading
+made-up blots,S05_unequal_loading.tif,syn,16,Target and Loading
+made-up blots,S06_smile_tilt.tif,syn,16,Target and Loading
+made-up blots,S07_saturated_top.tif,syn,12,Target and Loading
+made-up blots,S08_low_signal.tif,syn,16,Target and Loading
+made-up blots,S09_fuzzy_wide.tif,syn,16,Target and Loading
+made-up blots,S10_close_rows.tif,syn,16,Target and Loading
+under_open,U_d10_s05.tif,under,16,Target (the weak band) and Loading
+under_between,U_d10_s05_b.tif,under,16,Target (the weak band) and Loading
+under_open,U_d10_s10.tif,under,16,Target (the weak band) and Loading
+under_between,U_d10_s10_b.tif,under,16,Target (the weak band) and Loading
+under_open,U_d12_s05.tif,under,16,Target (the weak band) and Loading
+under_between,U_d12_s05_b.tif,under,16,Target (the weak band) and Loading
+under_open,U_d12_s10.tif,under,16,Target (the weak band) and Loading
+under_between,U_d12_s10_b.tif,under,16,Target (the weak band) and Loading
+under_open,U_d15_s05.tif,under,16,Target (the weak band) and Loading
+under_between,U_d15_s05_b.tif,under,16,Target (the weak band) and Loading
+under_open,U_d15_s10.tif,under,16,Target (the weak band) and Loading
+under_between,U_d15_s10_b.tif,under,16,Target (the weak band) and Loading
+set E,E01_p00.tif,set_e,8,the row of eight added bands
+set E,E02_p00.tif,set_e,8,the row of eight added bands
+set E,E03_p00.tif,set_e,8,the row of eight added bands
+set E,E04_p00.tif,set_e,8,the row of eight added bands
+set E,E05_p00.tif,set_e,8,the row of eight added bands
+set E,E06_p00.tif,set_e,8,the row of eight added bands
+set E,E07_p00.tif,set_e,8,the row of eight added bands
+set E,E08_p00.tif,set_e,8,the row of eight added bands
+set E,E09_p00.tif,set_e,8,the row of eight added bands
+set E,E10_p00.tif,set_e,8,the row of eight added bands
