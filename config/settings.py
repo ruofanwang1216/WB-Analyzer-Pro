@@ -10,14 +10,19 @@ APP_URL = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
 # Where newer versions are listed (the About window opens it in the browser).
 RELEASES_URL = APP_URL + "/releases"
 APP_LICENSE = "MIT License"
-# The archived release to cite.  CITATION.cff and "How to cite" in the README
-# say the same (tests/test_about_dialog.py compares them): change all three
-# when a release is archived.
-CITED_VERSION = "1.0.0"
-CITED_DOI = "10.5281/zenodo.24988538"
-CITATION = (
-    f"Wang, R. (2026). {APP_NAME} (v{CITED_VERSION}). Zenodo. "
-    f"https://doi.org/{CITED_DOI}"
+# The release to cite.  The About window, CITATION.cff and "How to cite" in
+# the README say the same (tests/test_about_dialog.py compares them): change
+# them together at a release, by the steps at the end of CHANGELOG.md.
+# CITED_YEAR is the year in which that release is published.
+# CITED_DOI is the DOI of that one version.  Zenodo issues it when the release
+# is published, so it is not known while a release is prepared: it stays ""
+# until then, and the citation is given without a DOI, never with the DOI of
+# another version (the numbers of two versions can differ).
+CITED_VERSION = "1.1.0"
+CITED_YEAR = "2026"
+CITED_DOI = ""
+CITATION = f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo." + (
+    f" https://doi.org/{CITED_DOI}" if CITED_DOI else ""
 )
 
 PROJECT_FOLDER_NAME = APP_FOLDER_NAME

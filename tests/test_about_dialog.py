@@ -1,8 +1,11 @@
 """The About window: which version runs, how to cite it, where newer versions are.
 
-The citation is written in three places (the About window, CITATION.cff and
-the README); they must say the same.  The window also tells the user that the
-app does not go online by itself, so the source is checked for that too.
+The citation is written in four places (the About window, CITATION.cff, the
+README and CHANGELOG.md); they must say the same.  The DOI of a version is
+issued only when that version is published: until then it is left out of all
+four, and never stands in one of them alone.  The window also tells the user
+that the app does not go online by itself, so the source is checked for that
+too.
 """
 from __future__ import annotations
 
@@ -15,7 +18,8 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication, QLabel
 
 from config.settings import (
-    APP_LICENSE, APP_NAME, APP_URL, CITATION, CITED_DOI, CITED_VERSION, RELEASES_URL, VERSION,
+    APP_LICENSE, APP_NAME, APP_URL, CITATION, CITED_DOI, CITED_VERSION, CITED_YEAR,
+    RELEASES_URL, VERSION,
 )
 from core import provenance
 from gui.about_dialog import AboutDialog, environment_text
@@ -64,6 +68,34 @@ class AboutDialogTests(unittest.TestCase):
         self.assertIn("v0.0.1", other._cited_version_lbl.text())
         self.assertIn(VERSION, other._cited_version_lbl.text())
 
+    def test_says_where_the_doi_is_only_while_the_build_has_none(self) -> None:
+        dialog = AboutDialog()
+        self.assertEqual(dialog._doi_pending_lbl.isHidden(), bool(CITED_DOI))
+        with patch("gui.about_dialog.CITED_DOI", "10.5281/zenodo.1"):
+            with_doi = AboutDialog()
+        self.assertTrue(with_doi._doi_pending_lbl.isHidden())
+        with patch("gui.about_dialog.CITED_DOI", ""):
+            without = AboutDialog()
+            in_chinese = AboutDialog(language=LANG_ZH_CN)
+        self.assertFalse(without._doi_pending_lbl.isHidden())
+        self.assertEqual(
+            without._doi_pending_lbl.text(),
+            f"v{CITED_VERSION} had no DOI yet when this build was made. "
+            "Its DOI is given on the Releases page.",
+        )
+        self.assertEqual(
+            in_chinese._doi_pending_lbl.text(),
+            f"制作这个版本时，v{CITED_VERSION} 还没有 DOI。它的 DOI 见发布页面。",
+        )
+
+    def test_citation_has_a_doi_link_only_when_the_doi_is_known(self) -> None:
+        start = f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo."
+        if CITED_DOI:
+            self.assertEqual(CITATION, f"{start} https://doi.org/{CITED_DOI}")
+        else:
+            self.assertEqual(CITATION, start)
+            self.assertNotIn("doi", CITATION.lower())
+
     def test_copy_citation_puts_the_citation_on_the_clipboard(self) -> None:
         dialog = AboutDialog()
         QGuiApplication.clipboard().setText("something else")
@@ -92,12 +124,15 @@ class AboutDialogTests(unittest.TestCase):
 
     def test_no_line_is_cut_off_in_either_language(self) -> None:
         for language in (LANG_EN, LANG_ZH_CN):
-            with patch("gui.about_dialog.CITED_VERSION", "0.0.1"):
+            # The window with every line it can have.
+            with patch("gui.about_dialog.CITED_VERSION", "0.0.1"), patch(
+                "gui.about_dialog.CITED_DOI", ""
+            ):
                 dialog = AboutDialog(language=language)
             dialog.show()
             self._app.processEvents()
             wrapped = [label for label in dialog.findChildren(QLabel) if label.wordWrap()]
-            self.assertGreaterEqual(len(wrapped), 6)
+            self.assertGreaterEqual(len(wrapped), 7)
             for label in wrapped:
                 with self.subTest(language=language, text=label.text()[:30]):
                     self.assertGreaterEqual(label.height(), label.heightForWidth(label.width()))
@@ -167,14 +202,32 @@ class AboutButtonTests(unittest.TestCase):
 
 
 class CitationInOnePieceTests(unittest.TestCase):
-    """The About window, CITATION.cff and the README name the same release."""
+    """The About window, CITATION.cff, the README and the changelog name the same release."""
+
+    # The DOI of each archived version.  Numbers differ between versions, so a
+    # version is never cited with the DOI of another one.
+    ARCHIVED = {"1.0.0": "10.5281/zenodo.24988538"}
 
     def test_citation_file_names_the_same_release(self) -> None:
         cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
         self.assertIn(f"\nversion: {CITED_VERSION}\n", cff)
-        self.assertIn(f"\ndoi: {CITED_DOI}\n", cff)
         self.assertIn(f'repository-code: "{APP_URL}"', cff)
         self.assertIn(f'title: "{APP_NAME}"', cff)
+        # A DOI that is not known yet is left out, not filled with another one.
+        dois = re.findall(r"^doi:\s*(\S*)\s*$", cff, re.MULTILINE)
+        self.assertEqual(dois, [CITED_DOI] if CITED_DOI else [])
+        # The day of the release: there once the DOI is, and in the year the
+        # citation gives.
+        days = [
+            day.strip("'\"")
+            for day in re.findall(r"^date-released:\s*(.*?)\s*$", cff, re.MULTILINE)
+        ]
+        self.assertLessEqual(len(days), 1)
+        if CITED_DOI:
+            self.assertEqual(len(days), 1)
+        for day in days:
+            self.assertRegex(day, r"^\d{4}-\d{2}-\d{2}$")
+            self.assertEqual(day[:4], CITED_YEAR)
 
     def test_readme_gives_the_same_citation(self) -> None:
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -183,6 +236,39 @@ class CitationInOnePieceTests(unittest.TestCase):
             line.lstrip("> ").strip() for line in section.splitlines() if line.startswith(">")
         )
         self.assertEqual(quoted, CITATION)
+        # It says that the DOI is still to come exactly as long as that is so.
+        self.assertEqual(
+            f"The DOI of version {CITED_VERSION} is not known yet" in section, not CITED_DOI
+        )
+        # The badge at the top is the DOI of the cited version, or is not there.
+        badges = re.findall(r"zenodo\.org/badge/DOI/([^)\s]+?)\.svg", readme)
+        self.assertEqual(badges, [CITED_DOI] if CITED_DOI else [])
+
+    def test_a_version_is_never_cited_with_the_doi_of_another(self) -> None:
+        if CITED_DOI:
+            self.assertRegex(CITED_DOI, r"^10\.5281/zenodo\.\d+$")
+        for version, doi in self.ARCHIVED.items():
+            if version == CITED_VERSION:
+                self.assertEqual(CITED_DOI, doi)
+            else:
+                self.assertNotEqual(CITED_DOI, doi)
+
+    def test_changelog_names_the_running_version_first_and_the_same_doi(self) -> None:
+        log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        versions = re.findall(r"^## (\d+\.\d+\.\d+)\b", log, re.MULTILINE)
+        self.assertEqual(versions[0], VERSION)
+        numbers = [tuple(int(part) for part in version.split(".")) for version in versions]
+        self.assertEqual(numbers, sorted(numbers, reverse=True))
+        section = log.split(f"\n## {CITED_VERSION}", 1)[1].split("\n## ", 1)[0]
+        if CITED_DOI:
+            self.assertIn(f"https://doi.org/{CITED_DOI}", section)
+            self.assertNotIn("not known yet", section)
+            self.assertNotIn("not released yet", section.splitlines()[0])
+        else:
+            self.assertIn("DOI: not known yet", section)
+        for version, doi in self.ARCHIVED.items():
+            archived = log.split(f"\n## {version}", 1)[1].split("\n## ", 1)[0]
+            self.assertIn(f"https://doi.org/{doi}", archived)
 
     def test_licence_named_is_the_licence_shipped(self) -> None:
         self.assertTrue((ROOT / "LICENSE").read_text(encoding="utf-8").startswith(APP_LICENSE))

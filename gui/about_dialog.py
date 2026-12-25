@@ -8,8 +8,8 @@ from PySide6.QtWidgets import (
 )
 
 from config.settings import (
-    APP_LICENSE, APP_NAME, CITATION, CITED_VERSION, COLOR_BORDER, COLOR_TEXT_MUTED,
-    RELEASES_URL, VERSION,
+    APP_LICENSE, APP_NAME, CITATION, CITED_DOI, CITED_VERSION, COLOR_BORDER,
+    COLOR_TEXT_MUTED, RELEASES_URL, VERSION,
 )
 from core import provenance
 from utils.i18n import LANG_EN, tr
@@ -99,6 +99,18 @@ class AboutDialog(QDialog):
         # A released build is the archived release: there is nothing to add.
         self._cited_version_lbl.setVisible(CITED_VERSION != VERSION)
         root.addWidget(self._cited_version_lbl)
+
+        # Zenodo issues the DOI of a version when that version is published,
+        # so a build can be older than its DOI: it then says where to find it.
+        self._doi_pending_lbl = self._text(tr(
+            "v{cited} had no DOI yet when this build was made. Its DOI is "
+            "given on the Releases page.",
+            language, cited=CITED_VERSION,
+        ))
+        self._doi_pending_lbl.setObjectName("about_doi_pending")
+        self._doi_pending_lbl.setStyleSheet(_SMALL)
+        self._doi_pending_lbl.setVisible(not CITED_DOI)
+        root.addWidget(self._doi_pending_lbl)
 
         root.addSpacing(6)
         root.addWidget(self._rule())

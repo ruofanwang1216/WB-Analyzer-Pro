@@ -598,6 +598,7 @@ _ZH_CN: dict[str, str] = {
     "Version {version}": "版本 {version}",
     "How to cite": "如何引用",
     "The citation names the archived release, v{cited}. This build is {running}: give that version in your methods.": "引用信息对应已存档的发布版本 v{cited}。当前运行的是 {running}，请在方法部分写明这个版本。",
+    "v{cited} had no DOI yet when this build was made. Its DOI is given on the Releases page.": "制作这个版本时，v{cited} 还没有 DOI。它的 DOI 见发布页面。",
     "Released under the {license}.": "以 {license} 发布。",
     "Newer versions are listed on the Releases page. The app does not go online by itself; the button opens the page in your browser.": "新版本列在发布页面上。软件本身不会联网；点击按钮会在浏览器中打开该页面。",
     "Copy Citation": "复制引用信息",
