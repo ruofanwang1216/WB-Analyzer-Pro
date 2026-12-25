@@ -99,19 +99,34 @@ def numbers_commit(given: str | None) -> str:
     """The app commit that measured the tables: given, or read from the results README."""
     if given:
         return given
-    text = (DATA / "README.md").read_text(encoding="utf-8")
-    found = re.search(r"at\s+`([0-9a-f]{7,40})`", text)
+    readme = DATA / "README.md"
+    if not readme.exists():
+        return "unknown"
+    found = re.search(r"at\s+`([0-9a-f]{7,40})`", readme.read_text(encoding="utf-8"))
     return found.group(1) if found else "unknown"
 
 
+NOTE = ""  # what the build that measured the tables holds, set with --note
+
+
+def tables_source() -> str:
+    """Where the tables lie and the commit that last changed them, for the stamp."""
+    try:
+        inside = DATA.resolve().relative_to(ROOT)
+    except ValueError:
+        return f"{DATA.name} (a folder outside the repository)"
+    changed = git("status", "--porcelain", "--", str(inside))
+    if changed and changed != "unknown":
+        return f"{inside.as_posix()} (tables not committed yet)"
+    return f"{inside.as_posix()} (tables last changed in {git('log', '-1', '--format=%h', '--', str(inside))})"
+
+
 def stamp(fig, numbers: str, extra: str = "") -> None:
-    data_commit = git("log", "-1", "--format=%h", "--", str(DATA.relative_to(ROOT)))
     height = fig.get_figheight()
     fig.text(0.0, -0.1 / height, f"DRAFT 草图 — 数字来自 commit {numbers}，tag 之后要重跑",
              ha="left", va="top", fontsize=9, color="#000000", fontweight="bold")
-    note = (f"Numbers: benchmark/results/imagej_three_ways (tables last changed in {data_commit}), measured by the app "
-            f"at {numbers}: lane-profile baseline without the nearest-low ends, no blank correction. "
-            f"Script at {script_commit()}." + (f" {extra}" if extra else ""))
+    note = (f"Numbers: {tables_source()}, measured by the app at {numbers}" + (f" ({NOTE})" if NOTE else "")
+            + f". Script at {script_commit()}." + (f" {extra}" if extra else ""))
     fig.text(0.0, -0.36 / height, note, ha="left", va="top", fontsize=7, color=META_GREY, wrap=True)
 
 
@@ -489,11 +504,16 @@ def fig5(tables: dict[str, pd.DataFrame], numbers: str, out: Path) -> Path:
 
 
 def main() -> None:
+    global DATA, NOTE
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--out", type=Path, default=HERE / "out", help="folder for the PNGs")
-    parser.add_argument("--numbers-commit", help="app commit that measured the tables (default: read from the results README)")
+    parser.add_argument("--data", type=Path, default=DATA,
+                        help="folder with syn.csv, under.csv, real.csv and added.csv of three_ways.py")
+    parser.add_argument("--numbers-commit", help="app commit that measured the tables (default: read from the README beside them)")
+    parser.add_argument("--note", default="", help="a few words for the stamp on what that build holds")
     parser.add_argument("--example", help="row of Fig. 2d as IMAGE:ROW (default: chosen by the script)")
     args = parser.parse_args()
+    DATA, NOTE = args.data.resolve(), args.note
     args.out.mkdir(parents=True, exist_ok=True)
     style()
     tables = load()
