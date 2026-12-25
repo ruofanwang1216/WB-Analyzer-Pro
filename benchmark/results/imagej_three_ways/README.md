@@ -16,9 +16,13 @@ the methods differ) and point 5 (numbers older than the present baseline).
   boxes of the made-up blots and 10 of the 234 boxes of the raw scans are wider
   (their values moved by -1.2 to +0.8% and by -0.4 to +24.9%). In the tables only
   the lines that hold those boxes moved: blot S02, the summary of the made-up
-  blots (the app's median error from 0.5 to 0.4%) and the raw scans. The
+  blots (the app's median error 0.451 to 0.446%, which only happens to round from 0.5
+  to 0.4: it did not get more accurate) and the raw scans. The
   two "under" sets and the added bands are the same to the last digit (their boxes
   lie on known places). Set E is new.
+- Made twice on Dec 24 2026 by two sessions that did not share files, from the
+  same code, the same 24 scans and ImageJ 1.54p: `syn.csv`, `under.csv`, `real.csv`
+  and `added.csv` came out byte for byte the same (set E was run once).
 - ImageJ 1.54p (`net.imagej:ij:1.54p`), run without a window with
   `benchmark/imagej_three_ways.ijm` on the same boxes as the app.
 - Everything is made again with one command (about 5 minutes; see `../../README.md`):
@@ -40,8 +44,8 @@ the methods differ) and point 5 (numbers older than the present baseline).
 ## What came out
 
 1. **Done carefully by hand, the Gel Analyzer of ImageJ is as accurate as the app.**
-   Made-up blots (760 bands): target / loading against lane 1 is off by 0.4% (median)
-   and 4.4% (mean) in the app, 0.5% and 4.5% with `gel_dips`. Bands added on real
+   Made-up blots (760 bands): target / loading against lane 1 is off by 0.45% (median)
+   and 4.4% (mean) in the app, 0.53% and 4.5% with `gel_dips`. Bands added on real
    membrane (432 bands on 21 scans): the same error at every strength, from 0.6% and
    0.5% for the strongest to 33% and 32% where the band is about half as high as the
    pixel noise. On the raw scans the two differ by 7.5% (median) in the ratio of a
