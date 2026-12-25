@@ -1,18 +1,31 @@
-# The app against three ways of measuring a band in ImageJ (Dec 24 2026)
+# The app against three ways of measuring a band in ImageJ
+
+> **Pre-run of Dec 24 2026 (late evening), not the final tables.** Made on the code
+> of the dev app of that evening, before the release tag. Everything here is made
+> again on the tag (v1.1.0) and these numbers are replaced then.
 
 Answers SR-005, point 1 (the unfair "Gel-Analyzer style" macro), point 4 (cases where
 the methods differ) and point 5 (numbers older than the present baseline).
 
-- App: branch `claude/project-thread-quutip` at `40caedc`. Its measuring code is that
-  of the dev app (`core/measure.py` unchanged since `0b34a82`); the batch on the 24
-  raw scans gives the 234 boxes and numbers of the dev app. The baseline ends of
-  branch `claude/project-thread-xi7w0x` are **not** in these numbers.
+- App: branch `claude/project-thread-861ktz` at `6ee69a8`, the code of the dev app
+  of Dec 24 2026 evening (dev folder commit `bef6643`, same files). It holds the
+  baseline that ends at the nearest low, the boxes of a hand-dragged row that no
+  longer depend on how the region was dragged, the lane count of a band with two
+  ends and the box sides moved out to the end of the band.
+- Against the tables of the morning of Dec 24 (app at `40caedc`): 3 of the 760
+  boxes of the made-up blots and 10 of the 234 boxes of the raw scans are wider
+  (their values moved by -1.2 to +0.8% and by -0.4 to +24.9%). In the tables only
+  the lines that hold those boxes moved: blot S02, the summary of the made-up
+  blots (the app's median error from 0.5 to 0.4%) and the raw scans. The
+  two "under" sets and the added bands are the same to the last digit (their boxes
+  lie on known places). Set E is new.
 - ImageJ 1.54p (`net.imagej:ij:1.54p`), run without a window with
   `benchmark/imagej_three_ways.ijm` on the same boxes as the app.
-- Everything is made again with one command (about half a minute once the app's
-  batch has run): `python benchmark/three_ways.py WORK --ij ij.jar --scn FOLDER_OF_SCN`.
-  `tables.md` is its output; `syn.csv`, `under.csv`, `real.csv`, `added.csv` hold one
-  line per box with every way's number, so every table can be made again from them.
+- Everything is made again with one command (about 5 minutes; see `../../README.md`):
+  `python benchmark/three_ways.py WORK --ij ij.jar --scn FOLDER_OF_SCN --set-e LIST.json --raw FOLDER`.
+  `tables.md` is its output; `syn.csv`, `under.csv` (and its two halves
+  `under_open.csv`, `under_between.csv`), `real.csv`, `added.csv` and `set_e.csv` hold
+  one line per box with every way's number, so every table can be made again from them.
 
 ## The ways
 
@@ -27,11 +40,11 @@ the methods differ) and point 5 (numbers older than the present baseline).
 ## What came out
 
 1. **Done carefully by hand, the Gel Analyzer of ImageJ is as accurate as the app.**
-   Made-up blots (760 bands): target / loading against lane 1 is off by 0.5% (median)
+   Made-up blots (760 bands): target / loading against lane 1 is off by 0.4% (median)
    and 4.4% (mean) in the app, 0.5% and 4.5% with `gel_dips`. Bands added on real
    membrane (432 bands on 21 scans): the same error at every strength, from 0.6% and
    0.5% for the strongest to 33% and 32% where the band is about half as high as the
-   pixel noise. On the raw scans the two differ by 7.6% (median) in the ratio of a
+   pixel noise. On the raw scans the two differ by 7.5% (median) in the ratio of a
    lane to lane 1. The 12% of the earlier table came from the macro, not from ImageJ.
    What the app adds is not accuracy over a careful person: it places the boxes and
    the baseline by rule, the same way every time, and writes down where they are.
@@ -51,6 +64,14 @@ the methods differ) and point 5 (numbers older than the present baseline).
    stated in the README ("Known limits"); the test of Dec 23 with bands added on the
    real tails of strong bands found no way that was better there. At 15 px all ways
    are within 3 to 6%.
+4. **Set E (1,152 bands added on 10 real blots of different noise) says the same
+   as the 24 sample scans.** Absolute error (median) of the app and of `gel_dips`:
+   0.5% and 0.5% for a band 64 times as high as the pixel noise, 2.0% and 2.2% at
+   16 times, 6.9% and 6.9% at 4 times, 12.9% and 13.6% at twice, 25.9% and 28.9%
+   where the band is as high as the noise. Rolling ball 50: 4.1%, 17%, 73%, 153%,
+   307%. Box minus a background box: 0.8%, 4.1%, 15%, 30%, 66%. The app reads the
+   faintest bands a little high and `gel_dips` a little low (signed, at twice the
+   noise: +10% and -6%).
 
 ## What this does not show
 

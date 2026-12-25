@@ -16,6 +16,13 @@ In the two "under" sets and in the two sets with added bands the boxes lie on th
 known places of the bands and are the same for every way of measuring. On the
 made-up blots and the raw scans the boxes are those of Detect Band.
 
+## The images measured by hand
+
+`hand_subset.csv`: the 32 images (424 bands with a known amount) on which the
+tools that are worked by hand are run (a person in Fiji, Image Lab, IOCBIO Gel,
+GelGenie, GelBox; see `../OTHER_TOOLS.md`). Set on Dec 24 2026, before anyone
+measured.
+
 ## Set E
 
 The 10 blots are unpublished scans of Skye's and their file names tell what was
