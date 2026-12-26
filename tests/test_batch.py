@@ -118,8 +118,8 @@ class BatchRunTests(FlowCase):
         self.assertEqual([record["Lane"] for record in bands[:6]], list("123456"))
         # The same numbers as the window shows for this blot.
         window = self._open(self._two_row_blot())
-        shown = [record["Net volume (Net IntDen)"] for record in window._quant_session.records()]
-        self.assertEqual([float(record["Net volume (Net IntDen)"]) for record in bands], shown)
+        shown = [record["Band intensity (net volume)"] for record in window._quant_session.records()]
+        self.assertEqual([float(record["Band intensity (net volume)"]) for record in bands], shown)
 
     def test_a_saved_experiment_is_repeated_with_its_names_and_boxes(self) -> None:
         window = self._open(self._two_row_blot())
@@ -130,7 +130,7 @@ class BatchRunTests(FlowCase):
         self._pump()
         saved = window.save_experiment(self.folder / "run one.wbexp")
         expected = [
-            (record["Protein"], record["Lane"], record["Net volume (Net IntDen)"])
+            (record["Protein"], record["Lane"], record["Band intensity (net volume)"])
             for record in window._quant_session.records()
         ]
 
@@ -141,7 +141,7 @@ class BatchRunTests(FlowCase):
         self.assertEqual((line["Kind"], line["Status"]), ("experiment", "exported"))
         bands = _table(self.out / batch.BANDS_FILE)
         self.assertEqual(
-            [(r["Protein"], int(r["Lane"]), float(r["Net volume (Net IntDen)"])) for r in bands],
+            [(r["Protein"], int(r["Lane"]), float(r["Band intensity (net volume)"])) for r in bands],
             expected,
         )
         self.assertNotIn("Size (kDa)", bands[0])
@@ -149,7 +149,8 @@ class BatchRunTests(FlowCase):
         self.assertEqual(record["experiment_file"], str(saved))
 
     def test_one_input_leaves_nothing_in_the_data_table_for_the_next(self) -> None:
-        # An experiment with its own group names, control group and raw volumes,
+        # An experiment with its own group names and control group, saved by a build
+        # that still offered raw volumes and with them chosen,
         # then a plain blot: the blot is worked out as if it had been run alone.
         import pandas as pd
 
@@ -177,7 +178,8 @@ class BatchRunTests(FlowCase):
         first, second = chart("with choices"), chart("blot")
         self.assertEqual(first["chart"][0]["control_group"], "Rescue")
         self.assertEqual(first["chart"][0]["control_group_is"], CONTROL_CHOSEN)
-        self.assertEqual(first["value_used"], "raw_volume")
+        # Raw volumes are no longer offered: the file opens with the band intensity.
+        self.assertEqual(first["value_used"], "net_volume")
         # The blot after it: default names, the first group as control group, net volumes.
         self.assertEqual(second["chart"][0]["control_group"], "Group A")
         self.assertEqual(second["chart"][0]["control_group_is"], CONTROL_AUTOMATIC)

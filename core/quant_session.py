@@ -27,9 +27,14 @@ METRIC_NET = "net"   # band volume minus local background (default)
 METRIC_RAW = "raw"   # band volume as measured
 METRIC_MEAN = "mean"  # mean pixel value of the box (raw volume ÷ area, background included)
 _METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen", METRIC_MEAN: "Mean"}
-METRICS = tuple(_METRIC_COLUMN)
-# As the choosers name them, and as a sentence does.
-METRIC_LABEL = {METRIC_NET: "Net volume", METRIC_RAW: "Raw volume", METRIC_MEAN: "Mean"}
+# The one value the data table and the chart offer.  The raw volume and the
+# mean stay in the exported tables, for checking; a file saved with one of
+# them chosen opens with the band intensity.
+METRICS = (METRIC_NET,)
+# As the screen names them, and as a sentence does.  "Band intensity" is the
+# net volume: the area of the peak above the baseline, as the Gel Analyzer of
+# ImageJ reports under "Area".
+METRIC_LABEL = {METRIC_NET: "Band intensity", METRIC_RAW: "Raw volume", METRIC_MEAN: "Mean"}
 METRIC_TEXT = {
     METRIC_NET: "net volume", METRIC_RAW: "raw volume", METRIC_MEAN: "mean pixel value",
 }
@@ -1183,7 +1188,7 @@ class QuantSession:
                         "rows {:g} to {:g}".format(m["Baseline box"][0], m["Baseline box"][1] - 1)
                         if m.get("Baseline box") else ""
                     ),
-                    "Net volume (Net IntDen)": m.get("Net IntDen"),
+                    "Band intensity (net volume)": m.get("Net IntDen"),
                     "Net volume low": m.get("Net low"),
                     "Net volume high": m.get("Net high"),
                     "Net volume range (±%)": net_range_percent(m),

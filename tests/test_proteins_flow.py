@@ -191,29 +191,20 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         self.assertEqual(combo.currentText(), "Nothing")
         self.assertFalse(table._divide_note.isHidden())
 
-    def test_one_target_row_alone_is_charted_as_measured_or_by_the_mean_of_each_box(self) -> None:
+    def test_one_target_row_alone_is_charted_as_measured_or_relative(self) -> None:
         window = self._open(self._one_row_blot())
         table = window._embedded_column_table
 
-        # The bars are the net volumes of the data table.
+        # The bars are the band intensities of the data table.
         self.assertEqual(table.chart_shows(), "net")
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
         measured = [float(self._cell(window, 0, group)) for group in range(6)]
         bars = [row["mean"] for row in table.chart_record()["summary"]]
         for bar, value in zip(bars, measured):
             self.assertAlmostEqual(bar, value, delta=0.006)
-        self.assertEqual(table._figure_style_config.y_title, "Net volume (a.u.)")
-
-        # Mean instead: the Mean column of the Band rows list.
-        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Mean"))
-        self._pump(0.05)
-        means = [m["Mean"] for m in self._rows(window)[0].measurements]
-        self.assertEqual(table.chart_shows(), "mean")
-        bars = [row["mean"] for row in table.chart_record()["summary"]]
-        self.assertEqual(len(bars), 6)
-        for bar, mean in zip(bars, means):
-            self.assertAlmostEqual(bar, mean, places=9)
-        self.assertEqual(table._figure_style_config.y_title, "Mean pixel intensity (a.u.)")
+        self.assertEqual(table._figure_style_config.y_title, "Band intensity (a.u.)")
+        items = [table._y_axis_combo.itemText(i) for i in range(table._y_axis_combo.count())]
+        self.assertEqual(items, ["Band intensity", "Relative"])
 
         # Relative instead: the third row of the data table.
         table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
@@ -223,65 +214,6 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         for bar, shown in zip(bars, relative):
             self.assertAlmostEqual(bar, shown, delta=1e-4)
         self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
-
-    def test_mean_in_the_table_is_the_mean_of_each_box_and_so_is_its_ratio(self) -> None:
-        window = self._open(self._two_row_blot())
-        table = window._embedded_column_table
-
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        self._pump(0.05)
-
-        target, loading = ([m["Mean"] for m in row.measurements] for row in self._rows(window))
-        ratios = [a / b for a, b in zip(target, loading)]
-        for group in range(6):
-            self.assertAlmostEqual(float(self._cell(window, 0, group)), target[group], delta=0.006)
-            self.assertAlmostEqual(float(self._cell(window, 1, group)), loading[group], delta=0.006)
-            self.assertAlmostEqual(
-                float(self._cell(window, 2, group)), ratios[group] / ratios[0], delta=1e-4
-            )
-
-        with tempfile.TemporaryDirectory() as parent:
-            folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
-            self.assertTrue(
-                method["Value in the table and chart"].startswith("Mean pixel value of the box")
-            )
-            self.assertTrue(method["Ratio"].startswith("Target mean pixel value ÷ loading-control"))
-            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
-            self.assertEqual(record["value_used"], "mean")
-            methods = (folder / "methods.txt").read_text(encoding="utf-8")
-            self.assertIn("the mean pixel value of", methods)
-            self.assertIn("its raw volume divided by its area", methods)
-            self.assertIn("No background was subtracted.", methods)
-
-    def test_a_chart_of_net_volumes_beside_a_table_of_means_is_exported_as_such(self) -> None:
-        window = self._open(self._one_row_blot())
-        table = window._embedded_column_table
-        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Net volume"))
-        self._pump(0.05)
-        table.set_undivided_chart("net")
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        self._pump(0.05)
-
-        boxes = self._rows(window)[0].measurements
-        bars = [row["mean"] for row in table.chart_record()["summary"]]
-        for bar, box in zip(bars, boxes):
-            self.assertAlmostEqual(bar, box["Net IntDen"], places=6)
-        self.assertAlmostEqual(
-            float(self._cell(window, 2, 1)), boxes[1]["Mean"] / boxes[0]["Mean"], delta=1e-4
-        )
-
-        with tempfile.TemporaryDirectory() as parent:
-            folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
-            self.assertIn("Value in the table", method)
-            self.assertTrue(method["Chart"].startswith("Target net volume as measured; "))
-            self.assertIn("Net volume of the box", sheets["Figure Calculations"].columns)
-            methods = (folder / "methods.txt").read_text(encoding="utf-8")
-            self.assertIn("The chart shows the net volume of each box.", methods)
-            self.assertNotIn("No background was subtracted.", methods)
 
     def test_a_loading_control_brings_the_ratio_back_onto_the_chart(self) -> None:
         window = self._open(self._two_row_blot())
@@ -293,7 +225,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         combo.setCurrentIndex(combo.findText("Nothing"))
         self._pump(0.05)
         self.assertEqual(table.chart_shows(), "net")
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
         combo = table._divide_combo
         combo.setCurrentIndex(combo.findText("Loading control"))
         self._pump(0.05)
@@ -373,24 +305,8 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             self.assertNotIn("The chart shows the mean pixel value", methods)
             self.assertIn("not normalized to a loading control, as measured", methods)
 
-        # The mean of each box instead.
-        table = window._embedded_column_table
-        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Mean"))
-        self._pump(0.05)
-        with tempfile.TemporaryDirectory() as parent:
-            folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
-            self.assertTrue(method["Chart"].startswith(
-                "Mean pixel value of each target box (raw volume ÷ box area; the background "
-                "is not subtracted), as measured"
-            ))
-            self.assertIn("Mean pixel value of the box", sheets["Figure Calculations"].columns)
-            self.assertEqual(method["Value in the table"], "Net volume (Net IntDen)")
-            methods = (folder / "methods.txt").read_text(encoding="utf-8")
-            self.assertIn("The chart shows the mean pixel value of each box", methods)
-
         # Relative to the control group instead: the wording of before.
+        table = window._embedded_column_table
         table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
         self._pump(0.05)
         with tempfile.TemporaryDirectory() as parent:

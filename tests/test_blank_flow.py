@@ -98,7 +98,7 @@ class BlankFlowTests(FlowCase):
             sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         self.assertEqual(sheet["Blank"][3], blank.TIER_CAUTION)
-        self.assertFalse(pd.isna(sheet["Net volume (Net IntDen)"][3]))
+        self.assertFalse(pd.isna(sheet["Band intensity (net volume)"][3]))
         self.assertIn("Detected, quantify with caution: blot1.tif (row 1, lane 4)", methods)
 
     def test_the_export_keeps_every_value_and_says_what_was_done(self) -> None:
@@ -122,9 +122,9 @@ class BlankFlowTests(FlowCase):
             self.assertNotIn(gone, sheet.columns)
         above, below = blank.TIER_ABOVE, blank.TIER_NOT_ABOVE
         self.assertEqual(list(sheet["Blank"]), [above, above, above, below, above, above])
-        self.assertFalse(sheet["Net volume (Net IntDen)"].isna().any())
+        self.assertFalse(sheet["Band intensity (net volume)"].isna().any())
         self.assertLessEqual(
-            sheet["Net volume (Net IntDen)"][3], sheet["Blank limit (95th percentile)"][3]
+            sheet["Band intensity (net volume)"][3], sheet["Blank limit (95th percentile)"][3]
         )
         self.assertFalse(pd.isna(sheet["Net volume low"][3]))
         self.assertTrue((sheet["Blank boxes"] >= blank.MIN_BLANK_BOXES).all())

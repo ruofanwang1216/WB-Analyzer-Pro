@@ -169,8 +169,7 @@ class ResultsPanelTests(unittest.TestCase):
         headers = self._headers()
         first = headers.index("Band")
         self.assertEqual(headers[first:], [
-            "Band", "Area (px)", "Mean", "Min", "Max",
-            "Raw volume", "Background", "Net volume", "Saturated pixels",
+            "Band", "Band intensity", "Saturated pixels",
         ])
         # Shown at once, without a click.
         self.assertFalse(table.isHidden())
@@ -179,11 +178,7 @@ class ResultsPanelTests(unittest.TestCase):
             for title in headers[first:]
         }
         self.assertEqual(values["Band"], ["1", "2", "3", "1", "2", "3"])
-        self.assertEqual(values["Net volume"], ["10", "20", "30", "5", "5", "5"])
-        self.assertEqual(values["Raw volume"], ["90", "100", "110", "85", "85", "85"])
-        self.assertEqual(values["Background"], ["2"] * 6)
-        self.assertEqual(values["Area (px)"], ["40"] * 6)
-        self.assertEqual(values["Mean"][:2], ["0.25", "0.5"])
+        self.assertEqual(values["Band intensity"], ["10", "20", "30", "5", "5", "5"])
         self.assertEqual(values["Saturated pixels"], ["0", "0", "0", "0", "4", "1"])
         self.assertEqual([record["Lane"] for record in self.panel._records], [1, 2, 3, 1, 2, 3])
 

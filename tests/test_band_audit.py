@@ -191,7 +191,7 @@ class AuditPagesTests(unittest.TestCase):
         record = {
             "Row": 2, "Protein": "GAPDH", "Lane": 3,
             "Box x": 40.0, "Box y": 60.0, "Box width": 30.0, "Box height": 18.0,
-            "Net volume (Net IntDen)": 123456.4, "Net volume range (±%)": 6.5,
+            "Band intensity (net volume)": 123456.4, "Net volume range (±%)": 6.5,
             "Raw volume (IntDen)": 654321.0, "Background (per px)": 248.04, "Area (px)": 540,
             "Baseline first row": 51, "Baseline last row": 88,
             "Background from": "lane profile: valley above, foot below",
@@ -249,7 +249,7 @@ class AuditInTheExportTests(FlowCase):
         text = "".join(pages)
         for index, record in enumerate(records, start=1):
             self.assertIn(f"Lanecurveof#{index}", text)       # the curve of the box is on its panel
-            self.assertIn(f"Netvolume{record['Net volume (Net IntDen)']:,.0f}", text)
+            self.assertIn(f"Netvolume{record['Band intensity (net volume)']:,.0f}", text)
             self.assertIn(
                 f"Baselinerows{int(record['Baseline first row'])}to{int(record['Baseline last row'])}",
                 text,

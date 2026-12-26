@@ -63,7 +63,7 @@ COLUMNS = (
     "Row", "Role", "Lane", "Box x", "Box y", "Box width", "Box height",
     "Area (px)", "Mean", "Min", "Max", "Raw volume (IntDen)",
     "Background (per px)", "Background from", "Baseline first row", "Baseline last row",
-    "Net volume (Net IntDen)", "Net volume low", "Net volume high",
+    "Band intensity (net volume)", "Net volume low", "Net volume high",
     "Saturated pixels", "Band seen", "Box cuts band", "Band wider than box",
     "Second band", "Two bands in box",
 )
@@ -200,7 +200,7 @@ class SameNumbersOnEverySystemTests(unittest.TestCase):
         for blot in self.stored["blots"].values():
             for box in blot["boxes"]:
                 self.assertEqual(box["Band seen"], "yes")
-                self.assertGreater(box["Net volume (Net IntDen)"], 0)
+                self.assertGreater(box["Band intensity (net volume)"], 0)
 
     def test_the_example_blots_measure_as_stored(self) -> None:
         self._compare("example target protein", "example loading control")
@@ -227,21 +227,21 @@ class SameNumbersOnEverySystemTests(unittest.TestCase):
     def test_a_difference_a_user_would_see_is_reported_and_a_last_digit_is_not(self) -> None:
         stored = self.stored["blots"]["made-up 16-bit"]
         nudged = json.loads(json.dumps(stored))
-        nudged["boxes"][0]["Net volume (Net IntDen)"] += 0.001
+        nudged["boxes"][0]["Band intensity (net volume)"] += 0.001
         nudged["boxes"][0]["Background (per px)"] -= 0.001
         nudged["boxes"][1]["Raw volume (IntDen)"] *= 1 + 1e-12
         self.assertEqual(differences("blot", stored, nudged), [])
 
         moved = json.loads(json.dumps(stored))
         moved["boxes"][2]["Box y"] += 1
-        moved["boxes"][3]["Net volume (Net IntDen)"] *= 1.0001
+        moved["boxes"][3]["Band intensity (net volume)"] *= 1.0001
         moved["boxes"][4]["Background from"] = "somewhere else"
         moved["rotation"] += 0.01
         told = differences("blot", stored, moved)
         self.assertEqual(len(told), 4)
         self.assertTrue(told[0].startswith("blot: turned by"))
         self.assertTrue(told[1].startswith("blot #3 Box y:"))
-        self.assertTrue(told[2].startswith("blot #4 Net volume (Net IntDen):"))
+        self.assertTrue(told[2].startswith("blot #4 Band intensity (net volume):"))
         self.assertTrue(told[3].startswith("blot #5 Background from:"))
         self.assertEqual(differences("blot", stored, dict(stored, boxes=stored["boxes"][:-1])),
                          ["blot: 15 boxes here, 16 stored"])

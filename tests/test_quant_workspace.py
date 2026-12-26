@@ -13,12 +13,12 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QToolButton, QWidget
 
 from core.quant_session import (
-    METRIC_MEAN, METRIC_NET, METRIC_RAW, REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET,
+    METRIC_NET, REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET,
 )
 from utils.i18n import LANG_EN, LANG_ZH_CN
 from gui.figure_generation import (
     CHART_NEEDS_A_CONTROL_ABOVE_ZERO, CHART_NEEDS_A_PARTNER,
-    CHART_NEEDS_A_TARGET, CHART_NEEDS_TYPED_PAIR, CHART_RELATIVE, DARK_BANDS_MEAN_NOTE,
+    CHART_NEEDS_A_TARGET, CHART_NEEDS_TYPED_PAIR, CHART_RELATIVE,
     ColumnTableWindow,
 )
 from gui.main_window import MainWindow
@@ -297,36 +297,20 @@ class DataTableTests(unittest.TestCase):
         combo.setCurrentIndex(combo.findText(text))
         QTest.qWait(20)
 
-    def test_a_target_alone_is_charted_by_its_volume_as_measured(self) -> None:
+    def test_a_target_alone_is_charted_by_its_band_intensity(self) -> None:
         table = self._table()
 
         table.set_measured_rows(self._alone(), self._names())
 
         self.assertEqual(table.chart_shows(), METRIC_NET)
-        self.assertEqual(self._y_axis(table), ["Net volume", "Raw volume", "Mean", "Relative"])
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        # One measured value, and it relative to the control group: no raw volume, no mean.
+        self.assertEqual(self._y_axis(table), ["Band intensity", "Relative"])
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
         self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
-        self.assertEqual(table._figure_style_config.y_title, "Net volume (a.u.)")
+        self.assertEqual(table._figure_style_config.y_title, "Band intensity (a.u.)")
         self.assertEqual(table.chart_record()["chart_shows"], "net")
 
-    def test_the_y_axis_can_show_the_mean_of_each_box(self) -> None:
-        table = self._table()
-        table.set_measured_rows(self._alone(), self._names())
-
-        self._choose(table, "Mean")
-
-        self.assertEqual(table.chart_shows(), METRIC_MEAN)
-        self.assertEqual(table._y_axis_combo.currentText(), "Mean")
-        self.assertEqual(self._bars(table), [101.0, 102.0, 104.0])
-        self.assertEqual(table._figure_style_config.y_title, "Mean pixel intensity (a.u.)")
-        self.assertEqual(table.chart_record()["chart_shows"], "mean")
-        # The data table is what it was: the volume, and it relative to the control group.
-        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
-        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
-        # Light bands: nothing to warn of.
-        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
-
-    def test_the_y_axis_can_show_the_volume_or_relative_values_instead(self) -> None:
+    def test_the_y_axis_can_show_relative_values_instead(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
 
@@ -336,90 +320,42 @@ class DataTableTests(unittest.TestCase):
         self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
         self.assertEqual(table._y_axis_combo.currentText(), "Relative")
 
-        self._choose(table, "Mean")
-        self.assertEqual(self._bars(table), [101.0, 102.0, 104.0])
-        self._choose(table, "Net volume")
+        self._choose(table, "Band intensity")
         self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
         # The choice outlives new measurements.
         self._choose(table, "Relative")
         table.set_measured_rows(self._alone(target=((10, 30, 50),)), self._names())
         self.assertEqual(self._bars(table), [1.0, 3.0, 5.0])
 
-    def test_the_mean_of_replicates_is_the_mean_of_their_box_means(self) -> None:
-        table = self._table()
-
-        table.set_measured_rows(
-            self._alone(((100.0, 110.0, 120.0), (104.0, 118.0, None)),
-                        target=((10, 20, 30), (12, 22, None))),
-            self._names(),
-        )
-        self._choose(table, "Mean")
-
-        self.assertEqual(self._bars(table), [102.0, 114.0, 120.0])
-        self.assertEqual([row["n"] for row in table.chart_record()["summary"]], [2, 2, 1])
-
-    def test_a_chart_of_means_says_so_on_dark_bands(self) -> None:
-        table = self._table()
-
-        table.set_measured_rows(self._alone(dark=True), self._names())
-        self._choose(table, "Mean")
-        note = table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote")
-        self.assertEqual(note.text(), DARK_BANDS_MEAN_NOTE)
-
-        self._choose(table, "Net volume")
-        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
-
-    def test_the_chart_and_the_table_choose_their_values_separately(self) -> None:
+    def test_band_intensity_is_what_the_table_and_the_chart_show(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
-        self._choose(table, "Raw volume")
-        self.assertEqual(self._bars(table), [1010.0, 1020.0, 1030.0])
-        self.assertEqual(table._figure_style_config.y_title, "Raw volume (a.u.)")
-        self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
-
-        # The table goes over to Mean: the chart keeps its choice, Relative follows the table.
-        seen: list[str] = []
-        table.metricChanged.connect(seen.append)
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        self.assertEqual(seen, ["mean"])
-        table.set_measured_rows(self._alone(target=((100, 150, 200),)), self._names())
-        self.assertEqual(table.chart_shows(), METRIC_RAW)
-        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "1.5", "2"])
-        self._choose(table, "Relative")
-        self.assertEqual(self._bars(table), [1.0, 1.5, 2.0])
-
-    def test_net_volume_is_the_default_of_the_table_and_of_the_chart(self) -> None:
-        table = self._table()
-        table.set_measured_rows(self._alone(), self._names())
-        self.assertEqual(table._metric_combo.currentText(), "Net volume")
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
-        # Another value in the table leaves the chart at its default.
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        means = self._alone()
-        means["target"] = means["box_values"]["mean"]
-        table.set_measured_rows(means, self._names())
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        # Named beside the table, with nothing to choose.
+        self.assertEqual(table._values_label.text(), "Band intensity")
+        self.assertEqual(table._metric_combo.count(), 1)
+        self.assertTrue(table._metric_combo.isHidden())
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
         self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
 
         state = table.state()
-        self.assertEqual((state["metric"], state["undivided_chart"]), ("mean", "net"))
-        # Saved by a build of Dec 25 2026 without a choice: the value of the table.
-        for saved in ("measured", None):
-            other = self._table()
-            other.restore_state({**state, "undivided_chart": saved})
-            other.set_measured_rows(means, self._names())
-            self.assertEqual(other.chart_shows(), METRIC_MEAN)
+        self.assertEqual((state["metric"], state["undivided_chart"]), ("net", "net"))
 
-    def test_a_typed_cell_takes_the_chart_and_its_export_to_the_value_of_the_table(self) -> None:
-        table = self._table()
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Raw volume"))
-        table.set_measured_rows(self._alone(), self._names())
-        self.assertEqual(table.undivided_chart(), METRIC_NET)
+    def test_a_table_saved_with_raw_volume_or_mean_opens_with_the_band_intensity(self) -> None:
+        state = self._table().state()
+        for metric, chart in (("raw", "raw"), ("mean", "mean"), ("mean", "measured"), ("raw", None)):
+            table = self._table()
+            table.restore_state({
+                **state, "metric": metric, "undivided_chart": chart,
+                "axis_ranges": {"mean": {"y_auto": False, "y_min": 90.0, "y_max": 110.0}},
+            })
+            table.set_measured_rows(self._alone(), self._names())
 
-        table._table.item(0, 2).setText("55")
-
-        self.assertEqual(table.chart_shows(), METRIC_RAW)
-        self.assertEqual(table.undivided_chart(), METRIC_RAW)
+            self.assertEqual(table.value_metric(), "net")
+            self.assertEqual(table.chart_shows(), METRIC_NET)
+            self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
+            # The axis range set for the mean does not pass to the band intensity.
+            self.assertTrue(table._figure_style_config.y_auto)
+            self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
 
     def test_the_question_marks_explain_every_value(self) -> None:
         table = self._table()
@@ -430,7 +366,7 @@ class DataTableTests(unittest.TestCase):
             place.findChild(QToolButton, "value_help_btn")
             for place in (table._metric_combo.parentWidget(), table._figure_preview_host)
         ]
-        self.assertEqual(len(set(buttons) - {None}), 2)     # beside Values and beside Y axis
+        self.assertEqual(len(set(buttons) - {None}), 2)     # beside the table's value and Y axis
 
         for button in buttons:
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
@@ -438,12 +374,13 @@ class DataTableTests(unittest.TestCase):
             self.assertTrue(popup.isVisible())
             for name in self._y_axis(table):
                 self.assertIn(f"<b>{name}</b>", popup.text())
-            self.assertEqual(popup.text().count("Background included."), 2)
-            self.assertEqual(popup.text().count("Background removed."), 1)
+            self.assertIn("above the baseline on the lane curve", popup.text())
+            self.assertIn("Area in the ImageJ Gel Analyzer", popup.text())
+            self.assertNotIn("Raw volume", popup.text())
             button.close_help()
 
         table.set_language(LANG_ZH_CN)
-        self.assertIn("<b>净体积</b>", buttons[0].help_html())
+        self.assertIn("<b>条带强度</b>", buttons[0].help_html())
         self.assertNotIn("Background", buttons[0].help_html())
         self.assertEqual(table._metric_combo.toolTip(), "")
 
@@ -482,41 +419,6 @@ class DataTableTests(unittest.TestCase):
             QTest.mouseClick(button._popup, Qt.MouseButton.LeftButton)   # on the note itself
             self.assertFalse(button.help_is_open())
 
-    def test_a_ratio_of_means_on_dark_bands_says_so(self) -> None:
-        table = self._table()
-        measured = _measured([[10, 20, 30]], [[5, 5, 5]])
-        measured["dark_bands"] = True
-        names = self._names(reference="loading:", choices=[("loading:", ROLE_LOADING, "")])
-        table.set_measured_rows(measured, names)
-        self.assertIsNone(table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote"))
-
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        table.set_measured_rows(measured, names)
-        note = table._figure_preview_host.findChild(QLabel, "chartDarkBandsNote")
-        self.assertEqual(note.text(), DARK_BANDS_MEAN_NOTE)
-
-    def test_net_volumes_on_the_chart_keep_their_blank_mark(self) -> None:
-        table = self._table()
-        measured = {**self._alone(), "net_below_blank": [[True, False, False]]}
-        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        table.set_measured_rows(measured, self._names())
-        self._choose(table, "Raw volume")
-        self.assertFalse(any(table._blank_marks))
-
-        self._choose(table, "Net volume")
-        self.assertEqual(table._blank_marks, ["all", "", ""])
-        table.set_blank_mark_shown(False)
-        self.assertFalse(any(table._blank_marks))
-
-    def test_without_box_means_the_volume_is_charted(self) -> None:
-        table = self._table()
-
-        table.set_measured_rows(self._alone(means=None), self._names())
-
-        self.assertEqual(table.chart_shows(), METRIC_NET)
-        self.assertEqual(self._y_axis(table), ["Net volume", "Relative"])
-        self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
-
     def test_a_divided_target_has_no_y_axis_choice(self) -> None:
         table = self._table()
         measured = _measured([[10, 20, 30]], [[5, 5, 5]])
@@ -540,14 +442,13 @@ class DataTableTests(unittest.TestCase):
 
         self.assertTrue(table.has_generated_figure())
         self.assertEqual(table.chart_shows(), METRIC_NET)
-        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
 
     def test_every_kind_of_value_keeps_its_own_axis_range(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
-        self._choose(table, "Mean")
         cfg = table._figure_style_config
-        cfg.y_auto, cfg.y_min, cfg.y_max = False, 90.0, 110.0
+        cfg.y_auto, cfg.y_min, cfg.y_max = False, 0.0, 40.0
         table._on_style_config_changed()
 
         self._choose(table, "Relative")
@@ -555,21 +456,21 @@ class DataTableTests(unittest.TestCase):
         self.assertTrue(cfg.y_auto)
         self.assertIsNone(cfg.y_max)
 
-        self._choose(table, "Mean")
+        self._choose(table, "Band intensity")
         cfg = table._figure_style_config
-        self.assertEqual((cfg.y_auto, cfg.y_min, cfg.y_max), (False, 90.0, 110.0))
+        self.assertEqual((cfg.y_auto, cfg.y_min, cfg.y_max), (False, 0.0, 40.0))
 
     def test_the_y_axis_choice_is_kept_with_the_table(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
-        self._choose(table, "Mean")
+        self._choose(table, "Relative")
         state = table.state()
-        self.assertEqual(state["undivided_chart"], "mean")
+        self.assertEqual(state["undivided_chart"], "relative")
 
         other = self._table()
         other.restore_state(state)
         other.set_measured_rows(self._alone(), self._names())
-        self.assertEqual(other.chart_shows(), METRIC_MEAN)
+        self.assertEqual(other.chart_shows(), CHART_RELATIVE)
 
         # A table saved before the choice existed showed relative values, and still does.
         old = {key: value for key, value in state.items()
@@ -585,23 +486,9 @@ class DataTableTests(unittest.TestCase):
         table.set_measured_rows(self._alone(), self._names())
 
         table.set_language(LANG_ZH_CN)
-        self.assertEqual(self._y_axis(table), ["净体积", "原始体积", "平均灰度", "相对值"])
+        self.assertEqual(self._y_axis(table), ["条带强度", "相对值"])
         table.set_language(LANG_EN)
-        self.assertEqual(self._y_axis(table), ["Net volume", "Raw volume", "Mean", "Relative"])
-
-    def test_the_workbook_of_a_chart_of_means_holds_the_means(self) -> None:
-        table = self._table()
-        table.set_measured_rows(self._alone(), self._names())
-        self._choose(table, "Mean")
-
-        detail, summary = table._build_figure_export_frames()
-
-        self.assertEqual(list(detail["Mean pixel value of the box"]), [101.0, 102.0, 104.0])
-        self.assertEqual(list(summary["Mean"]), [101.0, 102.0, 104.0])
-        self.assertTrue(all(
-            text.startswith("Mean pixel value of the box") for text in summary["Shown on the chart"]
-        ))
-        self.assertNotIn("Normalized Mean", summary.columns)
+        self.assertEqual(self._y_axis(table), ["Band intensity", "Relative"])
 
     def test_missing_box_leaves_its_cell_empty(self) -> None:
         table = self._table()
@@ -755,17 +642,6 @@ class DataTableTests(unittest.TestCase):
 
         self.assertFalse(plot.is_editing_text())
         self.assertIn("general", opened)
-
-    def test_value_choice_is_net_by_default_and_reports_a_change(self) -> None:
-        table = self._table()
-        seen: list[str] = []
-        table.metricChanged.connect(seen.append)
-
-        self.assertEqual(table.value_metric(), "net")
-        table._metric_combo.setCurrentIndex(1)
-
-        self.assertEqual(seen, ["raw"])
-        self.assertEqual(table.value_metric(), "raw")
 
     def test_the_value_chooser_is_drawn_like_the_two_number_fields_beside_it(self) -> None:
         table = self._table()

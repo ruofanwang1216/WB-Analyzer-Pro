@@ -54,7 +54,7 @@ METHODS = {
     "box_minus_bg": "ImageJ, box minus an equal box on empty membrane",
     "rawintden": "ImageJ, the box with no background taken off",
 }
-NET = "Net volume (Net IntDen)"
+NET = "Band intensity (net volume)"
 
 
 # ── The app ──────────────────────────────────────────────────────────────────

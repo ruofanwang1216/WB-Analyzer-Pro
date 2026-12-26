@@ -97,8 +97,8 @@ class EditTakenBackTests(FlowCase):
                 during = self._records(window)
                 # The boxes of its row follow the edge: their numbers are other numbers now.
                 self.assertNotEqual(
-                    [record["Net volume (Net IntDen)"] for record in during[:6]],
-                    [record["Net volume (Net IntDen)"] for record in before[:6]],
+                    [record["Band intensity (net volume)"] for record in during[:6]],
+                    [record["Band intensity (net volume)"] for record in before[:6]],
                 )
                 self._drag(window, self._items(window)[1], edge, -out)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 
 from core.quant_session import (
-    METRIC_MEAN, METRIC_RAW, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession,
+    METRIC_RAW, REFERENCE_NONE, ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET, QuantSession,
     lane_ranges, protein_id,
 )
 
@@ -118,19 +118,20 @@ class QuantSessionTests(unittest.TestCase):
         session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
 
         values = session.box_values()
-        means = values["box_values"]
+        boxes = values["box_values"]
 
-        # One line per replicate of table(): the Mean of every target box.
-        self.assertEqual(means["mean"], [[2.2, 2.4, 2.6]])
+        # One line per replicate of table(): the band intensity of every target
+        # box, and no other kind of value.
+        self.assertEqual(boxes, {"net": [[10.0, 20.0, 30.0]]})
         self.assertFalse(values["dark_bands"])
 
-        # A second target row, on an image with dark bands; a missing box has no mean.
+        # A second target row, on an image with dark bands; a missing box has no value.
         session.set_image_rows("b.tif", "b.tif", [dark[:2]])
         values = session.box_values()
-        means = values["box_values"]
-        self.assertEqual(means["mean"], [[2.2, 2.4, 2.6], [2.08, 2.1, None]])
+        boxes = values["box_values"]
+        self.assertEqual(boxes["net"], [[10.0, 20.0, 30.0], [4.0, 5.0, None]])
         self.assertTrue(values["dark_bands"])
-        self.assertEqual(len(session.table()["target"]), len(means["mean"]))
+        self.assertEqual(len(session.table()["target"]), len(boxes["net"]))
 
     def test_net_volume_is_the_default_and_raw_is_a_choice(self) -> None:
         session = QuantSession()
@@ -140,28 +141,15 @@ class QuantSessionTests(unittest.TestCase):
         session.metric = METRIC_RAW
         self.assertEqual(session.table()["target"], [[110.0, 120.0]])
 
-    def test_the_table_can_show_the_mean_of_the_boxes(self) -> None:
-        session = QuantSession()
-        session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100), _row([5, 5])])
-        session.set_role("a.tif", 2, ROLE_LOADING)
-        every = session.box_values()["box_values"]
-        self.assertEqual(every["net"], [[10.0, 20.0]])
-        self.assertEqual(every["raw"], [[110.0, 120.0]])
+    def test_a_file_saved_with_raw_volume_or_mean_opens_with_the_band_intensity(self) -> None:
+        for saved in ("raw", "mean"):
+            session = QuantSession()
+            session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100)])
 
-        session.metric = METRIC_MEAN
+            session.import_state({"metric": saved})
 
-        # Target and loading rows alike; the other values stay at hand for the chart.
-        self.assertEqual(session.table()["target"], every["mean"])
-        self.assertEqual(
-            session.table()["loading"],
-            [[box["Mean"] for box in session.rows()[1].measurements]],
-        )
-        self.assertEqual(session.box_values()["box_values"], every)
-
-        # Kept in the experiment file.
-        other = QuantSession()
-        other.import_state(session.export_state())
-        self.assertEqual(other.metric, METRIC_MEAN)
+            self.assertEqual(session.metric, "net")
+            self.assertEqual(session.table()["target"], [[10.0, 20.0]])
 
     def test_deleted_box_leaves_a_gap_instead_of_shifting_lanes(self) -> None:
         session = QuantSession()
@@ -196,7 +184,7 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual((first["Row"], first["Protein"], first["Role"], first["Replicate"], first["Lane"]),
                          (1, "pERK", "Target", 1, 1))
         self.assertEqual((first["Box x"], first["Box y"], first["Box width"], first["Box height"]), (10, 5, 10, 5))
-        self.assertEqual(first["Net volume (Net IntDen)"], 10)
+        self.assertEqual(first["Band intensity (net volume)"], 10)
         self.assertEqual(first["Raw volume (IntDen)"], 110)
         self.assertEqual(records[2]["Role"], "Loading control")
 

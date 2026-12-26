@@ -73,7 +73,7 @@ def box_from_record(label: str, record: dict, curve: dict | None) -> AuditBox:
         f"Row {record.get('Row')}", protein, f"lane {record.get('Lane')}",
     ) if part)
     spread = record.get("Net volume range (±%)")
-    net = number(record.get("Net volume (Net IntDen)"))
+    net = number(record.get("Band intensity (net volume)"))
     facts = [
         f"Net volume {net}" + (f" (±{spread:g}% when the box is redrawn)" if spread is not None else ""),
         f"Raw volume {number(record.get('Raw volume (IntDen)'))} · "

@@ -69,7 +69,7 @@ from gui import theming
 from core import normalization
 from core.normalization import ERROR_KINDS, ERROR_SD
 from core.quant_session import (
-    METRIC_LABEL, METRIC_MEAN, METRIC_NET, METRIC_RAW, METRIC_TEXT, METRICS,
+    METRIC_LABEL, METRIC_MEAN, METRIC_NET, METRIC_RAW, METRICS,
     REFERENCE_NONE, ROLE_LOADING,
 )
 from utils.i18n import LANG_EN, LANG_ZH_CN, tr
@@ -267,23 +267,18 @@ CHART_NEEDS_A_CONTROL_ABOVE_ZERO = (
 # of the control group.
 CHART_RELATIVE = "relative"
 CHART_KINDS = METRICS + (CHART_RELATIVE,)
-# Behind the "?" beside Values and Y axis: how each value is made, and whether
-# the background is in it.
+# Behind the "?" beside the name of the value and beside Y axis: how each
+# value is made.
 VALUE_HELP = (
-    ("Net volume", "Sum of all pixels in the box − background. Background removed."),
-    ("Raw volume", "Sum of all pixels in the box. Background included."),
-    ("Mean", "Raw volume ÷ box area. Background included."),
-    ("Relative", "The value chosen under Values (÷ loading control, if there is one) "
+    ("Band intensity", "Area of the band's peak above the baseline on the lane curve. "
+                       "Background removed."),
+    ("Relative", "Band intensity (÷ loading control, if there is one) "
                  "÷ mean of the control group."),
 )
-VALUE_HELP_NOTE = (
-    "With the background included, faint and strong bands look more alike than they are."
-)
-DARK_BANDS_MEAN_NOTE = "Dark bands on a light membrane: a stronger band has a lower Mean."
-MEAN_Y_TITLE = "Mean pixel intensity (a.u.)"
+VALUE_HELP_NOTE = "Band intensity is the same quantity as Area in the ImageJ Gel Analyzer."
 # The column of the exported points when the bars show another value than the table.
 CHART_COLUMN = {
-    METRIC_NET: "Net volume of the box",
+    METRIC_NET: "Band intensity of the box",
     METRIC_RAW: "Raw volume of the box",
     METRIC_MEAN: "Mean pixel value of the box",
 }
@@ -2444,8 +2439,10 @@ class ColumnTableWindow(QMainWindow):
         self._fill_protein_combo()
         top_row.addStretch(1)
 
-        # Which measured value fills the table and the chart.
-        values_label = QLabel("Values")
+        # The measured value that fills the table and the chart.  There is one,
+        # so it is named and not chosen; the chooser stays for the code that
+        # reads it, out of sight.
+        values_label = QLabel(METRIC_LABEL[METRIC_NET])
         values_label.setStyleSheet(f"font-size: 12px; color: {COLOR_TEXT_MUTED};")
         top_row.addWidget(values_label)
         self._values_label = values_label
@@ -2462,6 +2459,7 @@ class ColumnTableWindow(QMainWindow):
         metric_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         metric_combo.currentIndexChanged.connect(self._on_metric_combo_changed)
         top_row.addWidget(metric_combo)
+        metric_combo.setVisible(len(METRICS) > 1)
         self._metric_combo = metric_combo
 
         # Table size is edited in place; no setup dialog needed.
@@ -2779,13 +2777,6 @@ class ColumnTableWindow(QMainWindow):
             root.addLayout(axis_row)
         else:
             root.addWidget(note)
-        # The bars are means, or are calculated from the means of the table.
-        if self._dark_bands and METRIC_MEAN in (shows, self._metric if relative else shows):
-            dark_label = QLabel(tr(DARK_BANDS_MEAN_NOTE, self._language))
-            dark_label.setObjectName("chartDarkBandsNote")
-            dark_label.setWordWrap(True)
-            dark_label.setStyleSheet(muted)
-            root.addWidget(dark_label)
         why = self.control_group_note(self._language) if relative else ""
         if why:
             # The control group is not the first group, or not the chosen one: say why.
@@ -3284,14 +3275,9 @@ class ColumnTableWindow(QMainWindow):
         """Name the protein on the Y axis until the user types a title of their own."""
         cfg = self._figure_style_config
         shows = self.chart_shows()
-        if shows == METRIC_MEAN:
+        if shows != CHART_RELATIVE:
             wanted = (
-                f"{self._target_name} mean pixel intensity (a.u.)" if self._target_name
-                else MEAN_Y_TITLE
-            )
-        elif shows != CHART_RELATIVE:
-            wanted = (
-                f"{self._target_name} {METRIC_TEXT[shows]} (a.u.)" if self._target_name
+                f"{self._target_name} {METRIC_LABEL[shows].lower()} (a.u.)" if self._target_name
                 else f"{METRIC_LABEL[shows]} (a.u.)"
             )
         elif not self._target_name:

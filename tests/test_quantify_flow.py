@@ -768,15 +768,15 @@ class QuantifyFlowTests(FlowCase):
         self.assertFalse(window._image_panels[1].canvas._auto_band_items)
         self.assertEqual(len(window._image_panels[0].canvas._auto_band_items), 12)
 
-    def test_raw_volume_can_be_chosen_instead_of_net(self) -> None:
+    def test_the_table_holds_the_band_intensity_and_offers_no_other_value(self) -> None:
         window = self._open(self._two_row_blot())
         table = window._embedded_column_table
         first = self._rows(window)[0].measurements[0]
+
         self.assertEqual(float(self._cell(window, 0, 0)), round(first["Net IntDen"], 2))
-
-        table._metric_combo.setCurrentIndex(1)
-
-        self.assertEqual(float(self._cell(window, 0, 0)), round(first["IntDen"], 2))
+        self.assertEqual(table._metric_combo.count(), 1)
+        self.assertFalse(table._metric_combo.isVisible())
+        self.assertEqual(table._values_label.text(), "Band intensity")
 
     def test_unticking_fill_from_the_images_leaves_the_table_alone(self) -> None:
         window = self._open(self._two_row_blot())
@@ -867,13 +867,13 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(len(boxes), 12)
         for column in ("Image", "Row", "Role", "Replicate", "Lane", "Box x", "Box y", "Box width",
                        "Box height", "Area (px)", "Raw volume (IntDen)", "Background (per px)",
-                       "Net volume (Net IntDen)", "Saturated pixels"):
+                       "Band intensity (net volume)", "Saturated pixels"):
             self.assertIn(column, boxes.columns)
         self.assertEqual(set(boxes["Image"]), {"blot1.tif"})
         self.assertEqual(sorted(set(boxes["Role"])), ["Loading control", "Target"])
         items = dict(zip(method["Item"], method["Value"]))
         self.assertIn("WB Analyzer Pro", items["Software"])
-        self.assertEqual(items["Value in the table and chart"], "Net volume (Net IntDen)")
+        self.assertEqual(items["Value in the table and chart"], "Band intensity (net volume)")
         self.assertIn("Lane profile", items["Background (per px)"])
 
     # ── Figure Layout Auto-Fit keeps using the same detector ───────────────────

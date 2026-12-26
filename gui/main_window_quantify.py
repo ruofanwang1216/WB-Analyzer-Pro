@@ -2086,7 +2086,7 @@ class QuantifyMixin:
         profiled = session.background_method == METHOD_PROFILE
         table = self._embedded_column_table
         used = {
-            METRIC_NET: "Net volume (Net IntDen)",
+            METRIC_NET: "Band intensity (net volume)",
             METRIC_RAW: "Raw volume (IntDen)",
             METRIC_MEAN: "Mean pixel value of the box (raw volume ÷ box area; the background "
                          "is not subtracted)",
@@ -2141,7 +2141,10 @@ class QuantifyMixin:
              else "Value in the table", used),
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
             ("Background (per px)", background_method_text(session.background_method)),
-            ("Net volume (Net IntDen)",
+            ("Band intensity (net volume)",
+             "The value the app shows as Band intensity: the area of the band's peak above "
+             "the baseline on the lane curve (with the lane profile background, the same "
+             "quantity as Area in the Gel Analyzer of ImageJ). "
              "What stands above the baseline, summed over the rows of the box only (the "
              "baseline itself may end outside the box; a band that reaches past its box is "
              "counted only as far as the box goes). A box that Detect Band ended between two "

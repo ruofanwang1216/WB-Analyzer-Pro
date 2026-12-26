@@ -124,9 +124,8 @@ The app has two workspaces and one Export button.
      chooser under the table (see **With or without a loading control**);
    - set each row's **role** (target, loading control, ignore). Beside each
      row the **Band rows** list has one line per box, under the number the
-     box carries on the image (#1, #2, …), with everything measured in it:
-     area, mean, min, max, raw volume, background, net volume and saturated
-     pixels. The list scrolls sideways. Rows you box yourself are numbered
+     box carries on the image (#1, #2, …), with its band intensity and
+     its saturated pixels. Rows you box yourself are numbered
      in the order you box them, wherever they sit on the blot: the first
      stays Row 1 with boxes #1, #2, #3…, the next one counts on from there,
      and the first stays the target. **Ignore** keeps a row for later; the ⊗
@@ -142,26 +141,25 @@ protein (two rows with the same name, usually on two blots): with one, none
 is drawn and the chooser is greyed. **Data points** beside the chooser draws
 every replicate as a point on its bar.
 
-**Which value.** **Values** above the data table sets what the Target and
-Loading rows show: **Net volume** (the default), **Raw volume** or **Mean**
-(the mean pixel value of each box, as in the Band rows list). The row under
-them, *Relative* or *Ratio*, is always calculated from the chosen value: with
-**Mean** and a loading control it is the target mean ÷ the loading mean,
-relative to the control group. The mean of a box is its raw volume divided by
-its area: the background is in it, it changes with the size of the box, and
-on a blot with dark bands on a light membrane a stronger band has a *lower*
-mean (the chart says so). Net volume is the one that leaves the background
-out.
+**Which value.** The Target and Loading rows of the data table show one
+value, the **band intensity**: the area of the band's peak above the baseline
+on the lane curve, with the background left out. It is the quantity the Gel
+Analyzer of ImageJ reports under *Area*, and the exported tables call it
+**Band intensity (net volume)**. The row under them, *Relative* or *Ratio*, is
+calculated from it. Nothing else is shown on the screen for a box but its
+saturated pixels; the area, mean, minimum, maximum, raw volume and background
+of every box are in the exported tables, for checking. An experiment file
+saved by an earlier build with Raw volume or Mean chosen opens with the band
+intensity.
 
 **With or without a loading control.** One measured target row is enough for
 the table and the chart. While no loading control is measured, the target is
 shown as it was measured, and the line under the data table reads *No loading
-control measured*. **Y axis** above the chart says what the bars are: **Net
-volume**, **Raw volume** or **Mean** of each box as measured, whatever the
-data table shows, or **Relative** (the third row of the data table). Net volume
-is the default here too. The small **?** beside **Values** and **Y axis** says
-how each value is calculated and whether the background is in it. Each of the four keeps its
-own axis range. Once a loading control is measured, the target
+control measured*. **Y axis** above the chart says what the bars are: the **Band
+intensity** of each box as measured (the default), or **Relative** (the third
+row of the data table). The small **?** beside the name of the value and
+beside **Y axis** says how each is calculated. Each of the two keeps its own
+axis range. Once a loading control is measured, the target
 is divided by it. **Divide by** under the data table then switches between the
 loading control (or another protein) and **Nothing**, so the same rows give
 the table and the chart with and without the loading control. It is the same
@@ -202,9 +200,8 @@ check that pairing in the data table before you report it.
 The data table holds every measured row and lane, however many there are.
 (Only a table typed by hand is limited, to 24 groups and 12 replicates.)
 
-The value in the table and chart is the **net volume**: what stands above a
-baseline drawn under the band on its lane profile. **Raw volume** (the sum of
-the pixel values inside the box) can be chosen instead.
+The value in the table and chart is the **band intensity** (the net volume):
+what stands above a baseline drawn under the band on its lane profile.
 
 The lane profile is the mean pixel value of every row across the width of the
 box, for the rows of the box and the rows above and below it. How far the
