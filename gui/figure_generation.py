@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import re
 
-from PySide6.QtCore import Qt, Signal, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
+from PySide6.QtCore import Qt, Signal, QEvent, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -134,11 +135,21 @@ class _ValueHelpButton(QToolButton):
         )
         return f"{lines}<p style='margin:0'><i>{tr(VALUE_HELP_NOTE, language)}</i></p>"
 
+    def help_is_open(self) -> bool:
+        return self._popup is not None
+
     def show_help(self) -> None:
-        # A popup and not a tooltip: it stays until a click, so it can be read.
-        popup = QLabel(self.help_html(), self, Qt.WindowType.Popup)
+        """Open the note, or close it when it is open."""
+        if self._popup is not None:
+            self.close_help()
+            return
+        # A label inside the app's own window, not a window of its own: a
+        # separate popup window takes every click for itself and, on macOS,
+        # stayed open with the app not answering.  It stays until the next
+        # click or Esc, so it can be read.
+        window = self.window()
+        popup = QLabel(self.help_html(), window)
         popup.setObjectName("valueHelpPopup")
-        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         popup.setTextFormat(Qt.TextFormat.RichText)
         popup.setWordWrap(True)
         popup.setFixedWidth(330)
@@ -147,14 +158,48 @@ class _ValueHelpButton(QToolButton):
             f"border: 1px solid {COLOR_BORDER}; padding: 10px 12px; font-size: 12px; }}"
         )
         popup.adjustSize()
-        corner = self.mapToGlobal(self.rect().bottomLeft()) + QPoint(0, 4)
-        screen = self.screen().availableGeometry()
+        corner = self.mapTo(window, self.rect().bottomLeft()) + QPoint(0, 4)
         popup.move(
-            max(screen.left(), min(corner.x(), screen.right() - popup.width())),
-            max(screen.top(), min(corner.y(), screen.bottom() - popup.height())),
+            max(0, min(corner.x(), window.width() - popup.width())),
+            max(0, min(corner.y(), window.height() - popup.height())),
         )
+        popup.raise_()
         popup.show()
         self._popup = popup
+        self.destroyed.connect(popup.deleteLater)
+        QApplication.instance().installEventFilter(self)
+
+    def close_help(self) -> None:
+        popup, self._popup = self._popup, None
+        if popup is None:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        popup.hide()
+        popup.deleteLater()
+
+    def eventFilter(self, watched, event) -> bool:
+        # Only installed while the note is open.  A click anywhere closes the
+        # note and still does what it would have done; Esc only closes it.
+        if self._popup is None:
+            return False
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            # Widgets only: the same press also passes the window object first.
+            # A press on the "?" itself closes through clicked.
+            if isinstance(watched, QWidget) and watched is not self:
+                self.close_help()
+        elif kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            self.close_help()
+            return True
+        elif kind in (QEvent.Type.WindowDeactivate, QEvent.Type.Resize) and watched is self.window():
+            self.close_help()
+        return False
+
+    def hideEvent(self, event) -> None:
+        self.close_help()
+        super().hideEvent(event)
 
 
 class _PreviewScrollArea(QScrollArea):

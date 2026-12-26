@@ -424,6 +424,8 @@ class DataTableTests(unittest.TestCase):
     def test_the_question_marks_explain_every_value(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
+        table.show()
+        table._figure_preview_host.show()
         buttons = [
             place.findChild(QToolButton, "value_help_btn")
             for place in (table._metric_combo.parentWidget(), table._figure_preview_host)
@@ -438,12 +440,47 @@ class DataTableTests(unittest.TestCase):
                 self.assertIn(f"<b>{name}</b>", popup.text())
             self.assertEqual(popup.text().count("Background included."), 2)
             self.assertEqual(popup.text().count("Background removed."), 1)
-            popup.close()
+            button.close_help()
 
         table.set_language(LANG_ZH_CN)
         self.assertIn("<b>净体积</b>", buttons[0].help_html())
         self.assertNotIn("Background", buttons[0].help_html())
         self.assertEqual(table._metric_combo.toolTip(), "")
+
+    def test_the_note_of_a_question_mark_closes_at_once(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        table.show()
+        table._figure_preview_host.show()
+        for place in (table._metric_combo.parentWidget(), table._figure_preview_host):
+            button = place.findChild(QToolButton, "value_help_btn")
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            popup = button._popup
+            # Inside the app's window: a window of its own kept every click on macOS.
+            self.assertFalse(popup.isWindow())
+            self.assertTrue(popup.isVisible())
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)     # the "?" again
+            self.assertFalse(button.help_is_open())
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.keyClick(table, Qt.Key.Key_Escape)
+            self.assertFalse(button.help_is_open())
+
+            # A click elsewhere closes it, and that click still does its work.
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            cells = table._table
+            cells.setCurrentCell(-1, -1)
+            QTest.mouseClick(
+                cells.viewport(), Qt.MouseButton.LeftButton,
+                pos=cells.visualItemRect(cells.item(0, 2)).center(),
+            )
+            self.assertFalse(button.help_is_open())
+            self.assertEqual((cells.currentRow(), cells.currentColumn()), (0, 2))
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(button._popup, Qt.MouseButton.LeftButton)   # on the note itself
+            self.assertFalse(button.help_is_open())
 
     def test_a_ratio_of_means_on_dark_bands_says_so(self) -> None:
         table = self._table()
