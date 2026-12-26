@@ -23,6 +23,14 @@ tools that are worked by hand are run (a person in Fiji, Image Lab, IOCBIO Gel,
 GelGenie, GelBox; see `../OTHER_TOOLS.md`). Set on Dec 24 2026, before anyone
 measured.
 
+`hand_subset_bands.csv`: the 424 bands of these images, one line each: the box
+(`x`, `y`, `w`, `h`, pixels from the top-left corner), the true amount (`true`, the
+sum of pixel values the band adds) and, where it applies, the distance to the strong
+band or the step of the dilution. The boxes of the made-up blots are those of
+Detect Band (app code of the pre-run of Dec 24 2026); the others lie on the known
+places. `../score_known_bands.py` scores any tool's values against it. It is made
+again from the tables of `three_ways.py` whenever those are made again.
+
 ## Set E
 
 The 10 blots are unpublished scans of Skye's and their file names tell what was
