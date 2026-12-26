@@ -1,10 +1,12 @@
 # IOCBIO Gel, GelGenie and GelBox: how to install and run them
 
 Looked up on Dec 24 2026 for SR-005 (the published open tools a reviewer will ask
-about). None of the three has been run on the benchmark yet. All three are worked
-by hand in a window: a person places lanes, boxes or accepts found bands. They
-cannot be driven by `three_ways.py`; what they give is typed or exported into the
-table every other tool uses (`image,row,lane,value`) and scored with `score.py`.
+about). All three are worked by hand in a window: a person places lanes, boxes or
+accepts found bands. What they give is typed or exported into one table
+(`image,name,lane,value`) and scored with `score_known_bands.py`. IOCBIO Gel has
+been run on the 32 images of `sets/hand_subset.csv` by a script that calls its
+measuring code (`iocbio_gel_ways.py`, pre-run of Dec 25 2026 in
+`results/iocbio_gel/`); the other two have not been run from here.
 
 All three work on the computer itself; no image is sent to a server.
 
@@ -36,11 +38,27 @@ All three work on the computer itself; no image is sent to a server.
   The script makes a Python environment named `iocbio-gel`. Python 3.10 to 3.12;
   another one is chosen with `PYTHON=python3.11 ./install.sh`.
 - Windows: the ZIP from https://gitlab.com/iocbio/gel/-/releases, unpack, run `gel.bat`.
-- Tried in the cloud (Linux, Dec 24 2026): `pip install iocbio.gel` did not finish.
-  With Python 3.13 scikit-image 0.24 has to be built and fails; with 3.12 the
-  package `zeroc-ice` (needed for its OMERO image server link) has no ready wheel
-  for Linux and its build fails. Its pages say macOS and Windows get ready wheels.
-  So it was not started here; the steps below are from its user guide and its code.
+- In the cloud (Linux, Dec 25 2026) version 1.1.1 was installed the way its
+  install script does it, with Python 3.12:
+
+  ```bash
+  python3.12 -m venv iocbio-gel
+  iocbio-gel/bin/pip install <the zeroc-ice 3.6.5 wheel for this system and Python>
+  iocbio-gel/bin/pip install -r requirements.txt     # of the IOCBIO Gel source
+  iocbio-gel/bin/pip install --no-deps iocbio.gel==1.1.1
+  ```
+
+  The wheel is named in `packaging/zeroc-ice/zeroc-ice-wheels.json` of its
+  repository (macOS universal2, Linux and Windows, Python 3.10 to 3.12; `zeroc-ice`
+  is needed for its link to an OMERO image server). A plain `pip install iocbio.gel`
+  fails: with Python 3.13 scikit-image 0.24 has to be built, with 3.12 `zeroc-ice`
+  has to be built. (An earlier note here said it could not be installed on Linux;
+  that was wrong.)
+- Its window starts on a Linux machine without a screen under `xvfb-run` when the Qt
+  libraries for X are installed (`libxcb-cursor0`, `libxkbcommon-x11-0`, ...) and
+  `PYTHON_KEYRING_BACKEND=keyring.backends.null.Keyring` is set (it asks the system
+  keyring for a password at the start). The first thing it shows is the choice of
+  the database (SQLite).
 - First start: Settings > image source "Local files", database "SQLite".
 - One blot: switch to editing mode (button upper right) > Types (add e.g. "Target",
   "Loading") > Projects > Gels "+ New" > add the lanes of the gel > "Add new image"
@@ -55,9 +73,18 @@ All three work on the computer itself; no image is sent to a server.
   lane profile is the sum across the lane; the zero line starts as a flat line at
   the 0.1th percentile of the lane's profile and stays there until the person
   moves it; the value is the area above it between the two limits.
-- For the benchmark: say in the protocol which background was chosen and that the
-  zero line was set by eye at the two dips of each band (its counterpart of the
-  hand baseline in ImageJ), and record the time per blot.
+- What a script can do and what needs a person. Its measuring code can be called
+  without the window (`iocbio_gel_ways.py`): reading the image, the background, the
+  lane profile, the zero line and the area between the limits. Three things are
+  done by eye in the window and have no automatic counterpart in the program:
+  placing each lane, moving the handles of the zero line, and setting the two
+  limits of each band. The script puts them by rule (the lane on the known box, the
+  zero line either left where the program first draws it or moved to the two dips of
+  the band, the limits on the box or on the dips). Its numbers are what the program
+  computes, not what a person gets with it.
+- For a measurement by a person: say in the protocol which background was chosen
+  and that the zero line was set by eye at the two dips of each band (its
+  counterpart of the hand baseline in ImageJ), and record the time per blot.
 
 ## GelGenie
 
@@ -125,11 +152,17 @@ their copies (6 under_open, 6 under_between) and the first row of each set E blo
 (`E01_p00` ... `E10_p00`): 424 bands with a known amount (152 + 192 + 80).
 
 Whatever a tool exports is brought into one file per tool,
-`results/<tool>/<tool>_<set>.csv`, with the columns `image,row,lane,value` (row =
-Target or Loading; lanes left to right) and scored with
-`python benchmark/score.py truth.csv <tool>.csv`. The export of each tool is kept
-beside it unchanged. A converter for each export is written when the first export
-exists (their column names are known only from the manuals so far).
+`results/<tool>/values.csv`, with the columns `image,name,lane,value[,way]` (name =
+Target, Loading, or Added for set E; lanes left to right; `way` when a tool is run
+with more than one setting) and scored with
+
+```bash
+python benchmark/score_known_bands.py results/<tool>/values.csv [results/<other tool>/values.csv ...]
+```
+
+against `sets/hand_subset_bands.csv` (the 424 bands with their boxes and true
+amounts). The export of each tool is kept beside it unchanged. A converter for each
+export is written when the first export exists.
 
 The person who measures must not have seen the app's values or the truth for
 those images, and writes down the time per blot.
