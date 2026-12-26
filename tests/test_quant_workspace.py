@@ -10,7 +10,7 @@ import pandas as pd
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QToolButton, QWidget
 
 from core.quant_session import (
     METRIC_MEAN, METRIC_NET, METRIC_RAW, REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET,
@@ -388,23 +388,62 @@ class DataTableTests(unittest.TestCase):
         self._choose(table, "Relative")
         self.assertEqual(self._bars(table), [1.0, 1.5, 2.0])
 
-    def test_until_it_is_chosen_the_chart_shows_the_value_of_the_table(self) -> None:
+    def test_net_volume_is_the_default_of_the_table_and_of_the_chart(self) -> None:
         table = self._table()
         table.set_measured_rows(self._alone(), self._names())
+        self.assertEqual(table._metric_combo.currentText(), "Net volume")
+        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        # Another value in the table leaves the chart at its default.
         table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
-        table.set_measured_rows(self._alone(target=((101, 102, 104),)), self._names())
-
-        self.assertEqual(table._y_axis_combo.currentText(), "Mean")
-        self.assertEqual(self._bars(table), [101.0, 102.0, 104.0])
+        means = self._alone()
+        means["target"] = means["box_values"]["mean"]
+        table.set_measured_rows(means, self._names())
+        self.assertEqual(table._y_axis_combo.currentText(), "Net volume")
+        self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
 
         state = table.state()
-        self.assertIsNone(state["undivided_chart"])
-        other = self._table()
-        other.restore_state(state)
-        self.assertEqual((other.value_metric(), other.undivided_chart()), ("mean", "mean"))
-        # As written by the build of Dec 25 2026: the value of the table.
-        other.restore_state({**state, "metric": "raw", "undivided_chart": "measured"})
-        self.assertEqual(other.undivided_chart(), "raw")
+        self.assertEqual((state["metric"], state["undivided_chart"]), ("mean", "net"))
+        # Saved by a build of Dec 25 2026 without a choice: the value of the table.
+        for saved in ("measured", None):
+            other = self._table()
+            other.restore_state({**state, "undivided_chart": saved})
+            other.set_measured_rows(means, self._names())
+            self.assertEqual(other.chart_shows(), METRIC_MEAN)
+
+    def test_a_typed_cell_takes_the_chart_and_its_export_to_the_value_of_the_table(self) -> None:
+        table = self._table()
+        table._metric_combo.setCurrentIndex(table._metric_combo.findText("Raw volume"))
+        table.set_measured_rows(self._alone(), self._names())
+        self.assertEqual(table.undivided_chart(), METRIC_NET)
+
+        table._table.item(0, 2).setText("55")
+
+        self.assertEqual(table.chart_shows(), METRIC_RAW)
+        self.assertEqual(table.undivided_chart(), METRIC_RAW)
+
+    def test_the_question_marks_explain_every_value(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        buttons = [
+            place.findChild(QToolButton, "value_help_btn")
+            for place in (table._metric_combo.parentWidget(), table._figure_preview_host)
+        ]
+        self.assertEqual(len(set(buttons) - {None}), 2)     # beside Values and beside Y axis
+
+        for button in buttons:
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            popup = button._popup
+            self.assertTrue(popup.isVisible())
+            for name in self._y_axis(table):
+                self.assertIn(f"<b>{name}</b>", popup.text())
+            self.assertEqual(popup.text().count("Background included."), 2)
+            self.assertEqual(popup.text().count("Background removed."), 1)
+            popup.close()
+
+        table.set_language(LANG_ZH_CN)
+        self.assertIn("<b>净体积</b>", buttons[0].help_html())
+        self.assertNotIn("Background", buttons[0].help_html())
+        self.assertEqual(table._metric_combo.toolTip(), "")
 
     def test_a_ratio_of_means_on_dark_bands_says_so(self) -> None:
         table = self._table()
@@ -424,6 +463,7 @@ class DataTableTests(unittest.TestCase):
         measured = {**self._alone(), "net_below_blank": [[True, False, False]]}
         table._metric_combo.setCurrentIndex(table._metric_combo.findText("Mean"))
         table.set_measured_rows(measured, self._names())
+        self._choose(table, "Raw volume")
         self.assertFalse(any(table._blank_marks))
 
         self._choose(table, "Net volume")
