@@ -14,6 +14,7 @@ Scripts for the comparison asked for on Dec 5 2026. Nothing here is part of the 
 | `three_ways.py WORK --ij ij.jar [--scn FOLDER] [--set-e LIST.json --raw FOLDER]` | everything for that comparison with one command: makes the blots, runs the app and ImageJ on the same boxes, writes `results/imagej_three_ways/` |
 | `score_known_bands.py VALUES.csv [...]` | error tables of any tool on the 424 bands of known amount of the 32 images measured by hand (`sets/hand_subset_bands.csv`); input `image,name,lane,value[,way]` |
 | `iocbio_gel_ways.py WORK RESULTS --iocbio PYTHON` | the same bands measured with the measuring code of IOCBIO Gel 1.1.1 (lanes, zero line and limits put by rule, not by a person); writes `results/iocbio_gel/` |
+| `imagelab_values.py EXPORTS --frames FRAMES.csv` | the Lane and Band tables exported by Bio-Rad Image Lab as values on the same bands (`way,image,name,lane,value`); pre-run of Dec 25 to 26 2026 in `results/imagelab/` |
 | `sets/README.md` | the sets (made-up blots, under_open, under_between, added bands, set E, raw scans), their truth and their tables |
 | `OTHER_TOOLS.md` | how to install and run IOCBIO Gel, GelGenie and GelBox, and how their numbers come into the tables |
 
