@@ -158,8 +158,9 @@ the table and the chart. While no loading control is measured, the target is
 shown as it was measured, and the line under the data table reads *No loading
 control measured*. **Y axis** above the chart says what the bars are: **Net
 volume**, **Raw volume** or **Mean** of each box as measured, whatever the
-data table shows, or **Relative** (the third row of the data table). Until you
-choose, the bars show the value the table shows. Each of the four keeps its
+data table shows, or **Relative** (the third row of the data table). Net volume
+is the default here too. The small **?** beside **Values** and **Y axis** says
+how each value is calculated and whether the background is in it. Each of the four keeps its
 own axis range. Once a loading control is measured, the target
 is divided by it. **Divide by** under the data table then switches between the
 loading control (or another protein) and **Nothing**, so the same rows give

@@ -1,13 +1,14 @@
 """Data table and bar chart of the Quantify & Plot workspace."""
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
 import re
 
-from PySide6.QtCore import Qt, Signal, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
+from PySide6.QtCore import Qt, Signal, QEvent, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -22,6 +23,7 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -42,6 +44,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -102,6 +105,101 @@ class _ColumnTableWidget(QTableWidget):
             event.accept()
             return
         super().keyPressEvent(event)
+
+
+class _ValueHelpButton(QToolButton):
+    """A small "?": a click shows how each value is calculated, until the next click."""
+
+    def __init__(self, language: Callable[[], str], parent=None) -> None:
+        super().__init__(parent)
+        self._language = language
+        self._popup: QLabel | None = None
+        self.setObjectName("value_help_btn")
+        self.setText("?")
+        self.setFixedSize(16, 16)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setStyleSheet(
+            "QToolButton#value_help_btn { background: transparent; "
+            f"border: 1px solid {COLOR_BORDER}; border-radius: 8px; /* exact */ color: {COLOR_TEXT_MUTED}; "
+            "font-size: 10px; font-weight: 600; padding: 0px; }"
+            f"QToolButton#value_help_btn:hover {{ border-color: {COLOR_ACCENT}; "
+            f"color: {COLOR_ACCENT}; }}"
+        )
+        self.clicked.connect(self.show_help)
+
+    def help_html(self) -> str:
+        language = self._language()
+        lines = "".join(
+            f"<p style='margin:0 0 6px 0'><b>{tr(name, language)}</b><br>{tr(text, language)}</p>"
+            for name, text in VALUE_HELP
+        )
+        return f"{lines}<p style='margin:0'><i>{tr(VALUE_HELP_NOTE, language)}</i></p>"
+
+    def help_is_open(self) -> bool:
+        return self._popup is not None
+
+    def show_help(self) -> None:
+        """Open the note, or close it when it is open."""
+        if self._popup is not None:
+            self.close_help()
+            return
+        # A label inside the app's own window, not a window of its own: a
+        # separate popup window takes every click for itself and, on macOS,
+        # stayed open with the app not answering.  It stays until the next
+        # click or Esc, so it can be read.
+        window = self.window()
+        popup = QLabel(self.help_html(), window)
+        popup.setObjectName("valueHelpPopup")
+        popup.setTextFormat(Qt.TextFormat.RichText)
+        popup.setWordWrap(True)
+        popup.setFixedWidth(330)
+        popup.setStyleSheet(
+            f"QLabel#valueHelpPopup {{ background-color: {COLOR_SURFACE}; color: {COLOR_TEXT}; "
+            f"border: 1px solid {COLOR_BORDER}; padding: 10px 12px; font-size: 12px; }}"
+        )
+        popup.adjustSize()
+        corner = self.mapTo(window, self.rect().bottomLeft()) + QPoint(0, 4)
+        popup.move(
+            max(0, min(corner.x(), window.width() - popup.width())),
+            max(0, min(corner.y(), window.height() - popup.height())),
+        )
+        popup.raise_()
+        popup.show()
+        self._popup = popup
+        self.destroyed.connect(popup.deleteLater)
+        QApplication.instance().installEventFilter(self)
+
+    def close_help(self) -> None:
+        popup, self._popup = self._popup, None
+        if popup is None:
+            return
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        popup.hide()
+        popup.deleteLater()
+
+    def eventFilter(self, watched, event) -> bool:
+        # Only installed while the note is open.  A click anywhere closes the
+        # note and still does what it would have done; Esc only closes it.
+        if self._popup is None:
+            return False
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress:
+            # Widgets only: the same press also passes the window object first.
+            # A press on the "?" itself closes through clicked.
+            if isinstance(watched, QWidget) and watched is not self:
+                self.close_help()
+        elif kind == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+            self.close_help()
+            return True
+        elif kind in (QEvent.Type.WindowDeactivate, QEvent.Type.Resize) and watched is self.window():
+            self.close_help()
+        return False
+
+    def hideEvent(self, event) -> None:
+        self.close_help()
+        super().hideEvent(event)
 
 
 class _PreviewScrollArea(QScrollArea):
@@ -169,16 +267,17 @@ CHART_NEEDS_A_CONTROL_ABOVE_ZERO = (
 # of the control group.
 CHART_RELATIVE = "relative"
 CHART_KINDS = METRICS + (CHART_RELATIVE,)
-VALUES_TOOLTIP = (
-    "What the Target and Loading rows show; the row under them (Relative or Ratio) is "
-    "calculated from it. Net volume: the band's summed intensity minus its local background "
-    "(recommended). Raw volume: the summed intensity as measured. Mean: the mean pixel value "
-    "of the box (raw volume ÷ area, background included)."
+# Behind the "?" beside Values and Y axis: how each value is made, and whether
+# the background is in it.
+VALUE_HELP = (
+    ("Net volume", "Sum of all pixels in the box − background. Background removed."),
+    ("Raw volume", "Sum of all pixels in the box. Background included."),
+    ("Mean", "Raw volume ÷ box area. Background included."),
+    ("Relative", "The value chosen under Values (÷ loading control, if there is one) "
+                 "÷ mean of the control group."),
 )
-Y_AXIS_TOOLTIP = (
-    "What the bars show. Net volume, Raw volume or Mean: that value of each box, as in the "
-    "Band rows list (Mean: raw volume ÷ area, background included). Relative: the value "
-    "chosen under Values in the data table ÷ the mean of the control group."
+VALUE_HELP_NOTE = (
+    "With the background included, faint and strong bands look more alike than they are."
 )
 DARK_BANDS_MEAN_NOTE = "Dark bands on a light membrane: a stronger band has a lower Mean."
 MEAN_Y_TITLE = "Mean pixel intensity (a.u.)"
@@ -2224,7 +2323,7 @@ class ColumnTableWindow(QMainWindow):
         self._reference_choices: list[tuple[str, str, str]] = []
         self._unnormalized = False
         # What the bars of a target that is not divided show: one of CHART_KINDS
-        # (None: not chosen, the value the data table shows).
+        # (None: not chosen, the net volume).
         self._undivided_chart: str | None = None
         # The mean pixel value of the target boxes, per replicate and lane, and
         # whether a target row lies on an image with dark bands.
@@ -2351,6 +2450,7 @@ class ColumnTableWindow(QMainWindow):
         top_row.addWidget(values_label)
         self._values_label = values_label
         values_label.setVisible(len(self._proteins) <= 1)
+        top_row.addWidget(_ValueHelpButton(lambda: self._language))
         metric_combo = QComboBox()
         metric_combo.setObjectName("columnTableMetricCombo")
         for metric in METRICS:
@@ -2360,7 +2460,6 @@ class ColumnTableWindow(QMainWindow):
         # Never cut short by the protein chooser that joins this line.
         metric_combo.setMinimumWidth(114)
         metric_combo.setCursor(Qt.CursorShape.PointingHandCursor)
-        metric_combo.setToolTip(VALUES_TOOLTIP)
         metric_combo.currentIndexChanged.connect(self._on_metric_combo_changed)
         top_row.addWidget(metric_combo)
         self._metric_combo = metric_combo
@@ -2656,6 +2755,7 @@ class ColumnTableWindow(QMainWindow):
             axis_label.setStyleSheet(muted)
             self._y_axis_label = axis_label
             axis_row.addWidget(axis_label)
+            axis_row.addWidget(_ValueHelpButton(lambda: self._language))
             axis_combo = QComboBox()
             axis_combo.setObjectName("chartYAxisCombo")
             for kind in self._y_axis_kinds():
@@ -2663,7 +2763,6 @@ class ColumnTableWindow(QMainWindow):
             axis_combo.setCurrentIndex(max(0, axis_combo.findData(shows)))
             axis_combo.setStyleSheet(_VALUES_COMBO_STYLE)
             axis_combo.setCursor(Qt.CursorShape.PointingHandCursor)
-            axis_combo.setToolTip(Y_AXIS_TOOLTIP)
             axis_combo.currentIndexChanged.connect(self._on_y_axis_combo_changed)
             axis_row.addWidget(axis_combo)
             self._y_axis_combo = axis_combo
@@ -2963,12 +3062,12 @@ class ColumnTableWindow(QMainWindow):
         """What the bars are: one of METRICS (as measured), or CHART_RELATIVE."""
         if not self._can_show_measured():
             return CHART_RELATIVE
-        choice = self._undivided_chart
-        return choice if choice in self._y_axis_kinds() else self._metric
+        return self.undivided_chart()
 
     def undivided_chart(self) -> str:
         """What the chart of a target that is not divided is set to show (for the exports)."""
-        return self._undivided_chart or self._metric
+        choice = self._undivided_chart or METRIC_NET
+        return choice if choice in self._y_axis_kinds() else self._metric
 
     def _y_axis_text(self, kind: str) -> str:
         return tr(METRIC_LABEL.get(kind, "Relative"), self._language)
@@ -4255,7 +4354,7 @@ class ColumnTableWindow(QMainWindow):
             "baseline_chosen": self._control_choice is not None,
             "follow_images": self._auto_fill_checked,
             "metric": self._metric,
-            "undivided_chart": self._undivided_chart,
+            "undivided_chart": self._undivided_chart or METRIC_NET,
             "axis_scale": self._axis_scale,
             "axis_ranges": {key: list(kept) for key, kept in sorted(self._axis_ranges.items())},
             "style": style_config_to_dict(cfg),
@@ -4284,8 +4383,9 @@ class ColumnTableWindow(QMainWindow):
         if choice in CHART_KINDS:
             self._undivided_chart = choice
         elif "undivided_chart" in state:
-            # Not chosen: the bars go with the value the table shows.
-            self._undivided_chart = None
+            # Saved by a build of Dec 25 2026 without a choice: its bars went
+            # with the value of the table, and stay so.
+            self._undivided_chart = self._metric
         else:
             # A table saved before this choice existed showed a target that is
             # not divided relative to the control group, and stays so.
