@@ -26,10 +26,11 @@ def shown_baseline_rows(curve: dict, drawn: list | None = None) -> tuple[int, in
 
     The baseline of a box on the tail of a stronger band begins at the edge
     of the box and lies on the curve of the tail itself as far as the low
-    before the band: nothing is counted there.  It is drawn from that low
-    on, where it leaves the curve, so that its end is seen where the band
-    begins.  The value is not changed by it.  Every other baseline is drawn
-    between its two ends.
+    before the band, and it may lie on the curve again after the band has
+    come back down to it: nothing is counted there.  It is drawn between the
+    two rows where it leaves the curve, so that its ends are seen where the
+    band begins and ends.  The value is not changed by it.  Every other
+    baseline is drawn between its two ends.
     """
     end_above, end_below = (int(row) for row in curve["ends"])
     bent = curve.get("baseline")
@@ -45,13 +46,13 @@ def shown_baseline_rows(curve: dict, drawn: list | None = None) -> tuple[int, in
         line = float(bent[row - end_above])
         return value is not None and abs(float(value) - line) <= 1e-6 * max(1.0, abs(line))
 
+    # At either end: also below the band, where the curve goes on falling a
+    # little after the band has come back down to its baseline.
     above, below = end_above, end_below
-    if kinds[0] == ANCHOR_SHOULDER:
-        while above + 1 < below and touches(above) and touches(above + 1):
-            above += 1
-    if kinds[1] == ANCHOR_SHOULDER:
-        while below - 1 > above and touches(below) and touches(below - 1):
-            below -= 1
+    while above + 1 < below and touches(above) and touches(above + 1):
+        above += 1
+    while below - 1 > above and touches(below) and touches(below - 1):
+        below -= 1
     return above, below
 
 

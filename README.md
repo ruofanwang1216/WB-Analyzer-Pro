@@ -264,9 +264,9 @@ under the lane curve itself. That is the line a person draws by hand from low
 to low under such a peak in ImageJ's gel plot. **Background from** then ends
 with "between the lows of the lane curve" (before "along the tail"), and the
 lane curve of the box shows the unsmoothed curve with that line. The baseline
-of a box on a tail is drawn, on the card and on the blot, from the low where
-its band begins: between the box edge and that low it lies on the curve of
-the tail itself and nothing is counted there, so the value is the same. Where the
+of a box on a tail is drawn, on the card and on the blot, between the two
+rows where its band begins and ends: outside them it lies on the lane curve
+itself and nothing is counted there, so the value is the same. Where the
 boxes are placed nothing changes: the ends that decide where a box begins and
 ends stay on the smoothed profile, so no box moves. A band row that does not
 stand beside a stronger band, a box whose top or bottom was set by hand, and
