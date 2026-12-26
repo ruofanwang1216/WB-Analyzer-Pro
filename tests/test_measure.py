@@ -257,7 +257,7 @@ class CanvasScientificIntegrityTests(unittest.TestCase):
             # its moved boxes (the noise of the image, by which a step of
             # the profile is told from grain; whether the band row stands
             # beside a stronger band; where its bands end in a step).
-            noted = ("noise", "beside_stronger", "step_near")
+            noted = ("noise", "beside_stronger", "row_beside_stronger", "step_near")
 
             def as_mapped(value):
                 if isinstance(value, dict):

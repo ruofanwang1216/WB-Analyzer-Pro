@@ -1918,7 +1918,7 @@ class QuantifyMixin:
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
         from core.measure import (
-            METHOD_PROFILE, lane_curve, measure_all_lanes_in_array, set_baseline_reach,
+            METHOD_PROFILE, as_measured, lane_curve, measure_all_lanes_in_array, set_baseline_reach,
         )
 
         slot = self._slot_states[slot_index]
@@ -1974,12 +1974,14 @@ class QuantifyMixin:
             if results and self._quant_session.background_method == METHOD_PROFILE:
                 for roi in mapped:
                     try:
-                        curves.append(
-                            lane_curve(
-                                raw, roi["profile"],
-                                light_on_dark=bool(roi.get("light_on_dark", True)),
-                            ) if "profile" in roi else None
-                        )
+                        # As the value in the table was read (``as_measured``).
+                        with as_measured():
+                            curves.append(
+                                lane_curve(
+                                    raw, roi["profile"],
+                                    light_on_dark=bool(roi.get("light_on_dark", True)),
+                                ) if "profile" in roi else None
+                            )
                     except Exception:
                         log.exception("The lane curve of a box could not be drawn")
                         curves.append(None)

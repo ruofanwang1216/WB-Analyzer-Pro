@@ -76,7 +76,7 @@ MEMBRANE_CLEAR = 4.0
 # How an end of a baseline is named when the band is cut off at the edge of
 # its box (``measure.ANCHOR_SHOULDER``): the membrane is not read there.
 CUT_AT_THE_BOX = "box edge"
-_ENDS_NAMED = re.compile(r"^lane profile: (.+) above, (.+?) below(?:, along the tail)?$")
+_ENDS_NAMED = re.compile(r"^lane profile: (.+) above, (.+?) below(?:, between the lows of the lane curve)?(?:, along the tail)?$")
 # How far beside the box the lane is looked at, in box heights.
 BESIDE_HEIGHTS = 1.0
 

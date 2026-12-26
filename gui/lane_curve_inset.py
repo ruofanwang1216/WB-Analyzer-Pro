@@ -105,6 +105,10 @@ class LaneCurveInset(QWidget):
         valleys beside it, so the ends of the baseline lie on it.  (A curve
         without it, from an older caller, is drawn as it is.)
         """
+        if curve.get("lows"):
+            # A band read between the lows of the lane curve itself
+            # (``measure.as_measured``): its baseline ends on that curve.
+            return curve["values"]
         return curve.get("smooth") or curve["values"]
 
     def _on_the_curve(self) -> tuple[bool, bool]:

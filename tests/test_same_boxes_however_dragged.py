@@ -757,8 +757,12 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
                 self.assertEqual(len(placed), LANES, (slant, left, top, height))
                 seen.append(placed)
             self.assertTrue(all(placed == seen[0] for placed in seen), (slant, seen))
-            # Every lane from the valley above its band to the step below it.
-            self.assertEqual({box[5] for box in seen[0]}, {"lane profile: valley above, step below"})
+            # Every lane from the valley above its band to the step below it,
+            # its value read between the lows of the lane curve itself.
+            self.assertEqual(
+                {box[5] for box in seen[0]},
+                {"lane profile: valley above, step below, between the lows of the lane curve"},
+            )
             tops = [box[1] for box in seen[0]]
             self.assertEqual(tops, sorted(tops))
             self.assertEqual(tops[-1] - tops[0], float(round(slant * (LANES - 1))))

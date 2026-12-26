@@ -251,6 +251,24 @@ lane alone never ends at a step. On the 24 sample blots no baseline ends at a
 step, and every value is what it was (Known limits for what the step does to
 a value).
 
+In such a band row (one that stands beside a stronger band) the **value** of
+every band is read **between the lows of the lane curve itself**. The bands
+of such a row are a few rows high and stand on a slope, and smoothing over
+three rows lifts the low on either side of such a band and takes from its
+top: a line between the smoothed lows reads the band at about half. So, for
+the value only, each end of the baseline that is a valley or a step is moved
+to the lowest row of the unsmoothed lane curve within one row of where the
+smoothed profile has it (never past the top of the band), the baseline takes
+the height of the lane curve in that row, and a line along a tail is drawn
+under the lane curve itself. That is the line a person draws by hand from low
+to low under such a peak in ImageJ's gel plot. **Background from** then ends
+with "between the lows of the lane curve" (before "along the tail"), and the
+lane curve of the box shows the unsmoothed curve with that line. Where the
+boxes are placed nothing changes: the ends that decide where a box begins and
+ends stay on the smoothed profile, so no box moves. A band row that does not
+stand beside a stronger band, a box whose top or bottom was set by hand, and
+the strips method are read as before.
+
 A dip inside the box does not end the band when another top follows it inside
 the box: a box that holds two bands is measured as it stands, both together,
 and the Notices name it (**Two bands in box** in the workbook). Close bands are also
@@ -925,6 +943,28 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   report them as estimates. Values of such boxes (**Background from** ends
   with "along the tail") are not comparable with those of earlier builds,
   which were several times higher.
+- A band row beside a stronger band, read between the lows of the lane curve
+  itself, is read higher than between the smoothed lows, nearer to what it
+  holds, and still not exactly. On the 16 made-up tail blots named above (144
+  bands) the reading went from 0.48 to 0.79 times the band (median; 10th to
+  90th percentile 0.51 to 1.16), in the faint lanes from 0.34 to 0.97 (0.60
+  to 1.90), and no band reads zero or less (five did). A lane compared with
+  the normal lanes of its blot is off by 15% (median; 21% before), one lane
+  in ten by more than 64% (75%), and a faint lane now reads rather too high
+  against its neighbours (1.26 times its true share, 0.41 to 4.4; before
+  0.59, from below zero to 2.4). The same blot with new grain (two blots,
+  eight draws each) gives values that scatter by 21% of the band (median;
+  16% before): the lows of single rows are noisier than smoothed ones. On 23
+  rider and 18 fused made-up blots the reading rose from 0.53 to 0.58 and
+  from 0.63 to 0.68 times the band. On the 24 sample blots 2 of 234 boxes of
+  the whole-image batch change (sample 20, row 3) and 77 of 794 boxes of 180
+  regions dragged by hand (six blots; median +5%), and no box moves. On the
+  faint row of the 1214 scan the nine values rise by 17 to 99%, and lanes 7
+  to 9 (119,298, 54,996, 149,376) agree with a line drawn by hand from low
+  to low in ImageJ's gel plot (93,290, 51,052, 149,206). Values of such rows
+  (**Background from** names "between the lows of the lane curve") are not
+  comparable with those of earlier builds, and such a band is still good to
+  about a factor of two: take a shorter exposure where the amount matters.
 - Values of a faint row under a strong band from builds before these rules
   are not comparable with later ones: the boxes are wider (they hold the band
   from side to side) and may be measured from the valley and not from the

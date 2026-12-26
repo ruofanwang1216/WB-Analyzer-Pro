@@ -48,7 +48,9 @@ BACKGROUND_METHOD_TEXT = {
         "the other end, cut off at the box edge; where the top of that stronger band lies 3 "
         "rows or more outside the box, the box stands on its tail and the baseline is the "
         "lowest line under the lane profile between the two ends, so that the tail itself is "
-        "not counted) and the net volume is what stands above it"
+        "not counted; in a band row beside a stronger band the ends of the baseline are "
+        "read on the unsmoothed lane profile, at its lowest row within one row of each end) "
+        "and the net volume is what stands above it"
     ),
     METHOD_STRIPS: (
         "Strips (as in version 1.0): median of the strips directly above and below each box; "
