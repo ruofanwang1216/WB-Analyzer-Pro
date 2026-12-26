@@ -68,6 +68,36 @@ quartiles. Numbers and what to read with care: `../results/band_width/README.md`
   band against the strongest of its row, measured / true; over 1 = the fold change is
   read too small.
 
+## The other tools on the images of known amount (`make_tools_figure.py`)
+
+A second script draws one draft figure for the Supplementary: the app beside the other
+tools on the 32 images that are also measured by hand (`../sets/hand_subset_bands.csv`,
+424 bands of known amount). It reads values in the format of `../score_known_bands.py`
+and scores them the same way.
+
+```
+python benchmark/paper_figures/make_tools_figure.py VALUES_FOLDER --app WAY --app-commit COMMIT --out FOLDER
+```
+
+- One row per tool and setting (the list `TOOLS` in the script, with the versions of the
+  pre-run of Dec 24 to 26 2026; change them with the formal run). Rows above the dashed
+  line are the tools compared in the main text; `--only main` draws those alone.
+- **a** made-up blots: error of target / loading against lane 1 (median, quartiles, mean),
+  and how many of the 152 bands have no value.
+- **b** set E, bands added on real blots: absolute error of the amount at each band
+  strength (10 bands per cell).
+- **c** a weak band 10, 12 or 15 px from a strong one, with and without a third band
+  below it: absolute error of its amount (16 bands per cell).
+- In b and c the median is over the bands that have a value; where not all do, the cell
+  says how many do. A tool that finds its bands itself is scored on the bands it found.
+  A tool that reports in its own unit is scaled, image by image, by its loading bands.
+
+**The figure and the collected values are not in this repository.** Some of the other
+tools' numbers are pre-run values that are not cleared for print, so `--out` has no
+default and the draft is kept with the project's files until the formal run. Only the
+script is here. The values of IOCBIO Gel and Image Lab are in `../results/iocbio_gel/`
+and `../results/imagelab/`.
+
 ## After the v1.1.0 tag
 
 1. Re-run the benchmark on the tag: `python benchmark/three_ways.py WORK --ij ij.jar --scn FOLDER_OF_SCN`
@@ -75,6 +105,8 @@ quartiles. Numbers and what to read with care: `../results/band_width/README.md`
    (see `../results/band_width/README.md`; about 10 minutes).
 2. Write the new app commit into both READMEs ("at `xxxxxxx`"; for the first, `--numbers-commit` does the same).
 3. Run this script again and replace the stamp's "DRAFT" once the numbers are final.
+4. Run every other tool again by the steps of its pre-run, collect the values in one folder and run
+   `make_tools_figure.py` on it, with `--app app --app-commit` the tag.
 
 ## What is drawn and what is missing
 
