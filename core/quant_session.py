@@ -45,7 +45,10 @@ BACKGROUND_METHOD_TEXT = {
         "for a band beside a stronger band, to the step where its fall stops and then goes "
         "on, at the same distance from the band in the lanes of its row; "
         "where the band leans on a stronger band with no dip between them, a level line from "
-        "the other end, cut off at the box edge) and the net volume is what stands above it"
+        "the other end, cut off at the box edge; where the top of that stronger band lies 3 "
+        "rows or more outside the box, the box stands on its tail and the baseline is the "
+        "lowest line under the lane profile between the two ends, so that the tail itself is "
+        "not counted) and the net volume is what stands above it"
     ),
     METHOD_STRIPS: (
         "Strips (as in version 1.0): median of the strips directly above and below each box; "

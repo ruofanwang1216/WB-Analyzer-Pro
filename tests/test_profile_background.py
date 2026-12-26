@@ -113,16 +113,28 @@ def test_a_band_leaning_on_a_stronger_one_is_cut_at_the_box_edge():
     weak = 3000.0 * np.exp(-0.5 * ((yy - 46) / 2.0) ** 2) * inside
     strong = 30000.0 * np.exp(-0.5 * ((yy - 40) / 2.5) ** 2) * inside
     image = np.rint(2000.0 + weak + strong).astype(np.uint16)
-    box = (20.0, 44.0, 24.0, 8.0)
+    # A box that begins two rows under the top of the strong band cuts that band.
+    box = (20.0, 42.0, 24.0, 10.0)
     result = profile_background(image, {"rect": box})
     assert result["source"] == measure.PROFILE_SOURCE.format(
         above=ANCHOR_SHOULDER, below=ANCHOR_TANGENT,
     ) or result["source"].startswith("lane profile: box edge above")
-    assert result["rows"][0] == 44
+    assert not result["source"].endswith(measure.ALONG_THE_TAIL)
+    assert result["rows"][0] == 42
     assert result["net"] > 0
     # Taking the level between the two strips, as on a slope, would make it negative.
     rows = measured(image, [box])
     assert rows[0]["Background from"] == measure.BACKGROUND_CLEANER
+    # A box that begins four rows under that top stands on the flank of the
+    # strong band, well outside it.  The weak band leaves no rise on that
+    # flank, so nothing stands above the line that follows it: the box reads
+    # nothing, where a level line counted the flank of the strong band.
+    lower = (20.0, 44.0, 24.0, 8.0)
+    on_the_flank = profile_background(image, {"rect": lower})
+    assert on_the_flank["source"].startswith("lane profile: box edge above")
+    assert on_the_flank["source"].endswith(measure.ALONG_THE_TAIL)
+    assert on_the_flank["rows"][0] == 44
+    assert on_the_flank["net"] <= 0
 
 
 def test_dark_bands_on_a_light_ground_measure_the_same():

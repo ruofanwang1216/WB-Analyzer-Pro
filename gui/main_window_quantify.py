@@ -1945,6 +1945,19 @@ class QuantifyMixin:
             self._quant_correct_for_blank(slot_index, raw, band_rois, results)
             seen = self._quant_bands_seen(slot_index, band_rois)
             seen = self._quant_seen_on_the_curve(slot_index, raw, band_rois, results, seen)
+            if (
+                self._quant_session.background_method == METHOD_PROFILE
+                and len(results) == len(seen)
+            ):
+                # A box with nothing above its baseline holds no band, however
+                # its pixels stand out of what lies above and below it (the
+                # tail of a stronger band does).
+                seen = [
+                    bool(one) and not (
+                        m.get("Net IntDen") is not None and float(m["Net IntDen"]) <= 0
+                    )
+                    for one, m in zip(seen, results)
+                ]
             canvas.set_auto_bands_seen(seen)
             canvas.baseline_tip = tr(
                 "Click the box to see its baseline: its two ends as teal dashed lines, and "
@@ -2145,7 +2158,11 @@ class QuantifyMixin:
                                 "the point where a line from the other end touches the profile; "
                                 "box edge: the band leans on a stronger band and is cut off at "
                                 "the edge of its box, or the top or bottom of the box was set by "
-                                "hand and there is no valley inside it on that side"
+                                "hand and there is no valley inside it on that side; along the "
+                                "tail: the box stands on the tail of a stronger band whose top "
+                                "lies 3 rows or more outside the box, and its baseline is not a "
+                                "level line but follows the lane curve from below, so that the "
+                                "tail itself is not counted"
              if profiled else   "both strips: the two agree; slope between the strips: the "
                                 "membrane gets brighter across the box and the level at the middle "
                                 "of the box is used; cleaner strip: the other strip touches other "
@@ -2214,7 +2231,8 @@ class QuantifyMixin:
                              "that band) a box is yes all the same when its lane profile has a "
                              "peak of its own: a valley on each side and the top 5 times the "
                              "noise of a row of the box above the baseline. A box that is not "
-                             "above blank stays no" if profiled else "")),
+                             "above blank stays no, and a box whose net volume is zero or less "
+                             "is no: nothing stands above its baseline" if profiled else "")),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]

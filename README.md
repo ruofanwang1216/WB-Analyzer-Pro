@@ -226,6 +226,14 @@ valley:
   from the other end touches the profile from below;
 - the band leans on a stronger band with no dip between them: it is cut off
   at the **box edge** on that side, over a level baseline from the other end.
+  Where the top of that stronger band lies well outside the box (the lane
+  profile keeps rising for 3 rows or more beyond the box edge), the box
+  stands on the **tail** of that band, and a level line would count the tail
+  itself as band. The baseline is then the lowest line under the lane
+  profile between the two ends, like a string drawn taut under the curve:
+  the tail alone measures nothing, and a band on it measures what stands
+  above the string. **Background from** then ends with "along the tail", and
+  the lane curve of the box shows the bent line.
 
 Beside a stronger band a band may end sooner, at a **step**. A second,
 smaller band right under a band can leave no dip on the profile, only a row
@@ -898,6 +906,25 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   reading, because no band that stands out is left beyond the valley, and
   neither reading is right. On such rows report ratios within one detection
   only, and say that the amounts are too low.
+- A band on the tail of a stronger band, in a box that is cut off at a box
+  edge, is read over a line that follows the tail, and is read low. On 16
+  made-up blots (nine lanes, a weak band row on the steep tail of a strong
+  band, 144 bands of known amounts, the row boxed by dragging a region in
+  the app) the 91 boxes cut off at a box edge read 1.9 to 48 times their
+  band over a level line (median 6 times; 12 times in the lanes whose band
+  was 15 to 50% of its neighbours: the fainter the band, the more of the
+  reading was tail). Over the line that follows the tail they read 0.49
+  times their band (median; 0.28 to 0.75, and one box that cuts its own
+  band 2.5), as the 53 boxes of the same rows with a valley on both sides
+  do (0.51). The faint lanes read lower still (median 0.34, from below zero
+  to 1.0): a band that leaves no rise on its lane curve reads nothing, and
+  a box that reads zero or less is marked as holding no band. A box on bare
+  tail reads about zero, where it read several hundred thousand. Equal
+  bands of such a row still differ about twofold from lane to lane. On such
+  rows the amounts are too low by about half: take a shorter exposure, or
+  report them as estimates. Values of such boxes (**Background from** ends
+  with "along the tail") are not comparable with those of earlier builds,
+  which were several times higher.
 - Values of a faint row under a strong band from builds before these rules
   are not comparable with later ones: the boxes are wider (they hold the band
   from side to side) and may be measured from the valley and not from the

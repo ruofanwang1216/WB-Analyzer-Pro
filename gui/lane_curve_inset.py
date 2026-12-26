@@ -1,9 +1,10 @@
 """The lane curve of the box that was clicked, with the baseline under its band.
 
 What the measurement did, shown the way a user of ImageJ's gel plot knows it:
-the lane as a curve (the rows above the band on the left), the straight
-baseline under the band, and the part that is counted, above the baseline
-inside the box.  Display only: nothing is measured here.
+the lane as a curve (the rows above the band on the left), the baseline
+under the band (a straight line; for a box on the tail of a stronger band a
+line that follows the curve from below), and the part that is counted, above
+the baseline inside the box.  Display only: nothing is measured here.
 """
 from __future__ import annotations
 
@@ -112,11 +113,15 @@ class LaneCurveInset(QWidget):
         A valley, a step and a foot do: the baseline ends at the point of the
         curve for that row.  Not an end at the edge of the box (the band
         leans on a stronger one and is cut off there), and not a curve that
-        does not say how its ends were found.
+        does not say how its ends were found.  The baseline of a box on the
+        tail of a stronger band follows the curve from below and begins on
+        it at both ends.
         """
         kinds = (self._curve or {}).get("kinds")
         if not kinds:
             return (False, False)
+        if (self._curve or {}).get("baseline"):
+            return (True, True)
         return (kinds[0] != ANCHOR_SHOULDER, kinds[1] != ANCHOR_SHOULDER)
 
     def end_marks(self) -> tuple[float, float] | None:
@@ -234,7 +239,14 @@ class LaneCurveInset(QWidget):
                 plot.bottom() - (value - low) / (high - low) * plot.height(),
             )
 
+        # A box on the tail of a stronger band: its baseline follows the
+        # curve from below and is given row by row.
+        bent = [float(value) for value in curve.get("baseline") or ()]
+        bent_rows = end_above + np.arange(len(bent), dtype=float)
+
         def baseline(row):
+            if len(bent) > 1:
+                return np.interp(row, bent_rows, bent)
             if end_below > end_above:
                 return np.interp(row, (end_above, end_below), (line_above, line_below))
             return np.full(np.shape(row), line_above) if np.ndim(row) else line_above
@@ -290,7 +302,19 @@ class LaneCurveInset(QWidget):
             (mark_below, line_below + (mark_below - end_below) * step),
         )
         painter.setPen(QPen(teal, 2.0))
-        painter.drawLine(at(*ends[0]), at(*ends[1]))
+        if len(bent) > 1:
+            # Row by row between its two ends; out to the edge of the row at
+            # an end that lies on the box edge.
+            ends = ((mark_above, bent[0]), (mark_below, bent[-1]))
+            line = QPainterPath()
+            line.moveTo(at(*ends[0]))
+            for row, value in zip(bent_rows, bent):
+                line.lineTo(at(float(row), value))
+            line.lineTo(at(*ends[1]))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(line)
+        else:
+            painter.drawLine(at(*ends[0]), at(*ends[1]))
         painter.setBrush(QBrush(teal))
         for row, value in ends:
             painter.drawEllipse(at(row, value), 3.0, 3.0)

@@ -150,7 +150,13 @@ def _above_the_baseline(curve: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     )
     rows = int(curve["first_row"]) + np.arange(len(values))
     end_above, end_below = (int(row) for row in curve["ends"])
-    if end_below > end_above:
+    if curve.get("baseline"):
+        # A box on the tail of a stronger band: the baseline follows the
+        # lane curve from below and is given row by row.
+        baseline = np.interp(
+            rows, end_above + np.arange(len(curve["baseline"])), curve["baseline"]
+        )
+    elif end_below > end_above:
         baseline = np.interp(rows, (end_above, end_below), curve["line"])
     else:
         baseline = np.full(len(values), float(curve["line"][0]))
