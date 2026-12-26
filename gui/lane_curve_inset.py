@@ -21,6 +21,40 @@ BOX_COLOR = "#D9773C"            # a selected band box on the image
 COUNTED_RGBA = (232, 168, 124, 150)
 
 
+def shown_baseline_rows(curve: dict, drawn: list | None = None) -> tuple[int, int]:
+    """First and last row of the baseline of ``curve`` as it is drawn.
+
+    The baseline of a box on the tail of a stronger band begins at the edge
+    of the box and lies on the curve of the tail itself as far as the low
+    before the band: nothing is counted there.  It is drawn from that low
+    on, where it leaves the curve, so that its end is seen where the band
+    begins.  The value is not changed by it.  Every other baseline is drawn
+    between its two ends.
+    """
+    end_above, end_below = (int(row) for row in curve["ends"])
+    bent = curve.get("baseline")
+    kinds = curve.get("kinds")
+    if not bent or len(bent) < 3 or not kinds:
+        return end_above, end_below
+    if drawn is None:
+        drawn = curve["values"] if curve.get("lows") else (curve.get("smooth") or curve["values"])
+    first_row = int(curve["first_row"])
+
+    def touches(row: int) -> bool:
+        value = drawn[row - first_row] if 0 <= row - first_row < len(drawn) else None
+        line = float(bent[row - end_above])
+        return value is not None and abs(float(value) - line) <= 1e-6 * max(1.0, abs(line))
+
+    above, below = end_above, end_below
+    if kinds[0] == ANCHOR_SHOULDER:
+        while above + 1 < below and touches(above) and touches(above + 1):
+            above += 1
+    if kinds[1] == ANCHOR_SHOULDER:
+        while below - 1 > above and touches(below) and touches(below - 1):
+            below -= 1
+    return above, below
+
+
 class LaneCurveInset(QWidget):
     """A small card over a corner of the image: one box, its lane curve and its baseline."""
 
@@ -128,6 +162,10 @@ class LaneCurveInset(QWidget):
             return (True, True)
         return (kinds[0] != ANCHOR_SHOULDER, kinds[1] != ANCHOR_SHOULDER)
 
+    def _shown_ends(self) -> tuple[int, int]:
+        """First and last row of the baseline as it is drawn (``shown_baseline_rows``)."""
+        return shown_baseline_rows(self._curve or {}, self._drawn(self._curve or {}))
+
     def end_marks(self) -> tuple[float, float] | None:
         """Where the baseline begins and ends along the lane.
 
@@ -138,7 +176,7 @@ class LaneCurveInset(QWidget):
         """
         if self._curve is None:
             return None
-        end_above, end_below = self._curve["ends"]
+        end_above, end_below = self._shown_ends()
         on_above, on_below = self._on_the_curve()
         return (
             float(end_above) - (0.0 if on_above else 0.5),
@@ -156,7 +194,7 @@ class LaneCurveInset(QWidget):
         if self._curve is None:
             return None
         box_first, box_last = self._curve["box"]
-        end_above, end_below = self._curve["ends"]
+        end_above, end_below = self._shown_ends()
         on_above, on_below = self._on_the_curve()
         return (
             float(end_above) if on_above and box_first == end_above else box_first - 0.5,
@@ -309,10 +347,17 @@ class LaneCurveInset(QWidget):
         if len(bent) > 1:
             # Row by row between its two ends; out to the edge of the row at
             # an end that lies on the box edge.
-            ends = ((mark_above, bent[0]), (mark_below, bent[-1]))
+            # (Drawn from where it leaves the curve of the tail: ``_shown_ends``.)
+            shown_above, shown_below = self._shown_ends()
+            ends = (
+                (mark_above, float(baseline(float(shown_above)))),
+                (mark_below, float(baseline(float(shown_below)))),
+            )
             line = QPainterPath()
             line.moveTo(at(*ends[0]))
             for row, value in zip(bent_rows, bent):
+                if not shown_above <= row <= shown_below:
+                    continue
                 line.lineTo(at(float(row), value))
             line.lineTo(at(*ends[1]))
             painter.setBrush(Qt.BrushStyle.NoBrush)

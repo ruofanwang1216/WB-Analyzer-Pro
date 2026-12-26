@@ -1994,6 +1994,18 @@ class QuantifyMixin:
                 "below": tr("below the band", self._language),
             }
             canvas.set_auto_band_curves(curves)
+            if results and self._quant_session.background_method == METHOD_PROFILE:
+                # The ends marked on the image are those drawn on the card: the
+                # baseline of a box on a tail from the low where the band begins.
+                from gui.lane_curve_inset import shown_baseline_rows
+
+                marked = []
+                for m, curve in zip(results, curves):
+                    rows = m.get("Baseline rows")
+                    if rows and curve and curve.get("ends") and list(curve["ends"]) == [int(r) for r in rows]:
+                        rows = list(shown_baseline_rows(curve))
+                    marked.append(rows)
+                canvas.set_auto_band_baselines(marked)
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
             wider = self._quant_bands_wider(slot_index, band_rois, results)

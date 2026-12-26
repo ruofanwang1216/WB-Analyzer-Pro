@@ -254,9 +254,34 @@ class ABoxOnATailFlowTests(FlowCase):
         curve = lane_curve(lane(weak=1000.0, below=1500.0), {"rect": BOX})
         card.set_curve(curve, "Lane curve of #1")
         first, last = curve["ends"]
-        # The end at the box edge lies on the curve too: nothing of that row is counted.
+        # The baseline lies on the curve of the tail from the box edge to the
+        # low before the band, where nothing is counted: it is drawn from that
+        # low on, and the box edge stays at the edge of its first row.
+        from gui.lane_curve_inset import shown_baseline_rows
+
+        shown = shown_baseline_rows(curve)
+        self.assertEqual(shown, (first, last))  # here the band begins at the box edge itself
         self.assertEqual(card.end_marks(), (float(first), float(last)))
         self.assertEqual(card.box_marks()[0], float(first))
+        # A band that begins two rows inside the box (the faint lane of a row
+        # on a tail): rows 10 and 11 are tail, the band stands on rows 12 to 14.
+        values = [15000.0, 14000.0, 12400.0, 12000.0, 11600.0, 12100.0, 11800.0, 11200.0, 10500.0, 10300.0, 11300.0]
+        from core.measure import _string_under
+
+        tail = {
+            "first_row": 8, "values": values, "smooth": values, "lows": True,
+            "box": (10, 17), "ends": (10, 17), "kinds": ("box edge", "valley"),
+            "baseline": [float(v) for v in _string_under(np.array(values[2:10]))],
+            "line": (values[2], values[9]),
+        }
+        self.assertEqual(shown_baseline_rows(tail), (12, 17))
+        card.set_curve(tail, "Lane curve of #8")
+        self.assertEqual(card.end_marks(), (12.0, 17.0))
+        self.assertEqual(card.box_marks()[0], 9.5)
+        self.assertEqual(card.counted_span(), (12.0, 17.0))
+        card.resize(card.WIDTH, card.HEIGHT)
+        self.assertFalse(card.grab().toImage().isNull())
+        card.set_curve(curve, "Lane curve of #1")
         card.resize(card.WIDTH, card.HEIGHT)
         picture = card.grab().toImage()
         self.assertFalse(picture.isNull())
