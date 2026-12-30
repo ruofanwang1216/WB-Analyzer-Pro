@@ -33,7 +33,7 @@ STEP_TITLES = (
     "Detect bands",
     "Loading & replicates",
     "Check each band",
-    "Values & chart",
+    "Intensity & chart",
     "Build the figure",
     "Or from scratch",
     "Export",
