@@ -305,6 +305,24 @@ only: nothing outside the box is counted. So:
   taller (10 of 60 rows, by one to seven rows); they read 10% higher (median),
   and up to 60% higher on a double band whose box had ended inside the lower
   band. Every other box reads what it read before.
+- **Detect Band** puts the box of a lane on the band of its row. The boxes
+  of a row have one height, and each is moved up or down its lane, by a few
+  rows, to where it holds the most signal. What lies beyond the end of the
+  band is left out of that sum: where the lane has come down to the foot of
+  the band (12% of its top) outside the lines of the row and then goes up
+  again by a tenth of the top, something else begins there (a hot pixel of a
+  long exposure, a speck, the band of another row), and it does not draw the
+  box towards it. Before, one hot pixel seven rows under a faint band drew
+  the box two rows down: the box then ended on the upper flank of its band
+  and left part of it outside. Two bands that both lie in the lines of the
+  row (a doublet) stay together, and so does all that runs into the band
+  without such a low. On a 44 s exposure with nine faint bands this moves
+  one box of nine (two rows up; it holds 99% of its band instead of 94% and
+  reads 6.9% more), the same in each of 40 regions dragged round the row. On
+  the 24 sample blots 6 of 234 boxes of whole-image Detect Band move
+  (samples 17, 18 and 19), and 21 of 2,692 boxes of 660 regions dragged by
+  hand (samples 13, 16 and 18); every other box reads what it read before.
+  What a hot pixel beside a band still does to the value: Known limits.
 - **The same band gets the same box however the region was dragged.** A
   region dragged by hand is a little different every time, and Detect Band
   reads the region itself (how bright its membrane is, where its lines rise
@@ -874,6 +892,19 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   and the next begins. It does not give the amount of a band whose foot lies
   under its neighbours: report such bands as ratios, with care, and say how
   they were closed.
+- A hot pixel beside a band still lowers its value. Long exposures have a
+  few dozen single pixels near the top of the range (25 on a 44 s scan). The
+  box is no longer drawn towards one (see **Detect Band** puts the box of a
+  lane on the band of its row), but the lane profile still goes up there, so
+  the baseline of the band ends on the foot of the band beside the hot pixel
+  and not on the membrane beyond it, and that end stands a little high. On
+  80 made-up blots with known amounts and the grain of such a scan, a hot
+  pixel seven rows from a faint band made its lane read 5% lower than the
+  same lane without it (mean of 48 lanes, from 21% lower to 9% higher;
+  before, 5% higher on average, from 16% lower to 35% higher, since some
+  boxes took the hot pixel in and others cut their band). The hot pixels are
+  not removed from the image. Look at the lane curve of a faint band that
+  reads low: a narrow spike beside the band is one.
 - **Detect Band** on the whole image did not box a weak row lying 10 to 15
   pixels under a strong one in any of 60 test images: such rows have to be
   boxed by hand.
