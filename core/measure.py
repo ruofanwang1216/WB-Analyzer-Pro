@@ -1368,6 +1368,8 @@ def profile_background(
         # Rows from the top of the band to a step that stands clear of the
         # grain by itself, above and below (None where there is none).
         steps=tuple(None if steps_seen[side] is None else steps_seen[side][0] for side in (-1, 1)),
+        # The row of the top of the band: the strongest row inside the box.
+        top=first + low + peak,
     )
     return result
 
@@ -1715,6 +1717,10 @@ def set_baseline_reach(
 # and at least this share of them, show one that stands clear of the grain.
 ROW_STEP_LANES = 2
 ROW_STEP_SHARE = 0.5
+# A lane runs past the low of its band row where its own low lies more than
+# this many rows further from the top of its band than the lows of the row do
+# (and the lows of the row lie together within as many rows of their median).
+ROW_LOW_ROWS = 2
 
 
 def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: list) -> None:
@@ -1728,6 +1734,19 @@ def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: 
     of the median distance from its top: in a faint lane the step is there
     as well, but does not stand clear of the grain by itself.  One lane
     alone never ends at a step.
+
+    A lane that runs past the low of its row: where no such steps are shown,
+    more than half of the lanes of the row may still end their bands at a
+    low at about the same distance from their tops (a valley, or a step that
+    stands clear of the grain; within ``ROW_LOW_ROWS`` of the median; only
+    lanes that read a band count as showing one).  A
+    lane whose own curve shows no low there (its valley lies more than
+    ``ROW_LOW_ROWS`` further off, or it has none) may then end at its own
+    step within a row of that distance, as the lanes of a row that shows
+    steps do.  Whether the smoothed curve of one lane still dips at the foot
+    of its band, by a count or two, or falls on by as little, goes by which
+    columns its box happens to take; with this the band ends at the same row
+    either way.  The lanes that show the low of the row are read as before.
 
     Writes ``spec["step_near"] = (rows above, rows below)`` (None for a side
     without) into the lane-profile spec of the box and of its moved boxes.
@@ -1746,23 +1765,64 @@ def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: 
         if len(members) < ROW_STEP_LANES:
             continue
         seen: list[tuple] = []
+        # For each lane, how far from its top its band ends in a low, above
+        # and below (None where it shows none); only of the lanes with a band.
+        lows: dict[int, tuple[int | None, int | None] | None] = {}
+        # ... and how far from its top its baseline ends at a valley.
+        valleys: dict[int, tuple[int | None, int | None]] = {}
         for position in members:
             light = bool(band_rois[position].get("light_on_dark", True))
             found = profile_background(raw_image, specs[position], light_on_dark=light)
+            lows[position] = None
+            valleys[position] = (None, None)
+            if found["kinds"] is not None and found["rows"] is not None:
+                valleys[position] = tuple(
+                    abs(int(found["rows"][side]) - int(found["top"]))
+                    if found["kinds"][side] == ANCHOR_VALLEY else None
+                    for side in (0, 1)
+                )
             if found["net"] is not None and found["net"] > 0:
                 seen.append(found["steps"])
+                lows[position] = tuple(
+                    found["steps"][side] if found["steps"][side] is not None
+                    else valleys[position][side]
+                    for side in (0, 1)
+                )
         near: list[int | None] = []
         for side in (0, 1):
             clear = [steps[side] for steps in seen if steps[side] is not None]
             enough = len(clear) >= ROW_STEP_LANES and len(clear) >= ROW_STEP_SHARE * len(seen)
             near.append(int(round(float(np.median(clear)))) if enough else None)
-        if near == [None, None]:
+        # Where the row shows no steps: the low that more than half of its
+        # lanes show together, for the lanes that run past it.
+        usual: list[float | None] = [None, None]
+        for side in (0, 1):
+            if near[side] is not None:
+                continue
+            shown = [low[side] for low in lows.values() if low is not None and low[side] is not None]
+            if 2 * len(shown) <= len(members):
+                continue
+            middle = float(np.median(shown))
+            if 2 * sum(1 for low in shown if abs(low - middle) <= ROW_LOW_ROWS) > len(members):
+                usual[side] = middle
+        if near == [None, None] and usual == [None, None]:
             continue
         for position in members:
-            specs[position]["step_near"] = tuple(near)
+            own = valleys[position]
+            mine = tuple(
+                near[side] if near[side] is not None
+                else int(np.floor(usual[side] + 0.5))
+                if usual[side] is not None
+                and (own[side] is None or own[side] - usual[side] > ROW_LOW_ROWS)
+                else None
+                for side in (0, 1)
+            )
+            if mine == (None, None):
+                continue
+            specs[position]["step_near"] = mine
             for variant in band_rois[position].get("robustness") or ():
                 if isinstance(variant, dict) and "profile" in variant:
-                    variant["profile"]["step_near"] = tuple(near)
+                    variant["profile"]["step_near"] = mine
 
 
 # Robustness range: the box is measured again a little moved and a little

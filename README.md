@@ -386,7 +386,20 @@ only: nothing outside the box is counted. So:
   row end their band there (within a row) and the top of the box lies on
   the line through the tops of the row (four lanes or more; three lanes are
   taken to lie level). A box that only reaches a row past the low of its
-  band, onto a rise, is not ended by this. Top and bottom of the boxes are
+  band, onto a rise, is not ended by this. Whether the smoothed curve of
+  such a lane still dips at the foot of its band, by a count or two, or
+  falls on by as little, goes by the columns its box happens to take, and
+  those go by how many lanes were dragged. So a lane whose baseline runs
+  more than two rows past the low that more than half of the lanes of its
+  row show together (a valley, or a step that stands clear of the grain)
+  also ends at its own step there: the fall of the smoothed curve slows to
+  under half of the falls beside it, the lane curve itself stops falling,
+  and that within a row of where the row ends. Its baseline then ends at
+  that step ("step below"), and the box with it; the lanes that show the
+  low of the row are read as before. And in a band row of just four lanes,
+  three boxes that hold their top give the line of the row, so that a
+  fourth box that Detect Band put on the flank of the band above is put
+  back on its band. Top and bottom of the boxes are
   found once more where their sides were still moved in the last round (a
   baseline is found in the columns of its box, so its ends could lie a row
   from where the box ends). Boxes that are cut off at an edge of the region (the
@@ -1160,6 +1173,39 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   band was seen in it. Beginning such a box at the small step that its band
   makes was tried and not kept: it read 4,894, almost nothing. No straight
   baseline reads such a band.
+- The same band read with fewer lanes dragged. On that scan the box of one
+  lane ran on to a far low (18 rows where the boxes beside it have 8, and
+  1,020,476 where the same band reads 205,784 with all nine lanes dragged)
+  whenever its 29 columns showed no dip at the foot of its band: in 180 of
+  451 regions dragged round its first three lanes, and in 5 of 29 runs of
+  2 to 7 lanes. With the step rule for a lane that runs past the low of
+  its row, all 451 regions give one set of boxes (206,564; the box is one
+  column wider than with nine lanes), and with the line from three tops a
+  box of a four-lane run that lay on the flank of the band above (15,468
+  for 151,436) is back on its band. What stays on such a row: against the
+  whole row dragged, the same band read with 2 to 7 lanes differs by 1.7%
+  at the median, by more than 5% in 32 of 107 boxes and by 19% at most
+  (before: 7 boxes over 20%, 390% at most). A box of a shorter run sits a
+  column or two differently, and a baseline end a row higher or lower: on
+  a band six rows high, on a tail, that is 10 to 20% of the value. Two
+  lanes go by each other only where the step of the one stands clear of
+  the grain by itself. Nothing moved on the 24 sample blots (whole-image
+  **Detect Band**: 234 boxes; 660 regions dragged by hand: 2,926 boxes;
+  351 runs of 2 to 7 lanes, typed and counted: one changes, a run whose
+  lanes were miscounted in both builds), and 3 of 1,858 boxes on the 16
+  made-up tail blots with known amounts. Those checks also show what this
+  does not mend. On the 24 samples a band read with a run of its lanes
+  differs from the whole row by 1.5% at the median, by more than 5% in 273
+  of 1,051 boxes and by more than 20% in 97: almost all of those on the
+  blots with uneven lanes, stitched membranes, ladders or a saturated row,
+  where a run of lanes is split into equal boxes that do not sit on its
+  lanes, and in clean rows a box a row or two shorter reads 5 to 8% less
+  (only the rows of a box are counted). On the made-up tail blots a quarter
+  of the boxes of a three-lane run differ from the whole row by more than
+  20%. And the three lanes of that scan were counted as four to seven in
+  349 of the 810 regions tried (in 76 of the 432 that hold the row alone,
+  more and more often the further a region reaches into the row below):
+  type **Lanes** where the count is wrong.
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.

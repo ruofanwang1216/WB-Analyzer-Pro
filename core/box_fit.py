@@ -117,6 +117,10 @@ TOP_OUTSIDE_ROWS = 2
 OFF_THE_LINE_ROWS = 3
 #: The lanes a band row needs for its tops to give a line.
 LINE_LANES = 4
+#: ... and as many of its boxes must hold their top (the strongest row of the
+#: box is not its first or last one).  In a row of just that many lanes, this
+#: many: the three others say where the fourth belongs.
+LINE_TOPS = 3
 
 #: A band still stands at a column where the line across its row is this share
 #: of the band's height above the lows beside it (``to_the_end_of_the_band``).
@@ -1204,7 +1208,8 @@ def on_the_line_of_the_row(
     off the flank).
 
     Nothing is changed in a band row where fewer than ``LINE_LANES`` boxes, or
-    fewer than half of them, hold their top, where more than a quarter of
+    fewer than half of them, hold their top (all but one in a band row of
+    just ``LINE_LANES`` boxes), where more than a quarter of
     those lie off the line (there is no line), where the lane has no top on
     the line, where the moved box would run into another box, and in the
     band rows of ``fixed_rows``.  Arguments as for ``fit_boxes_to_bands``.
@@ -1290,9 +1295,12 @@ def _line_through_the_tops(
     laid through the tops of those that hold their top (the strongest row of
     the lane curve inside the box is not its first or last row); its slope is
     the median of the slopes between any two of them.  None where fewer than
-    ``LINE_LANES`` boxes, or fewer than half of them, hold their top, and
-    where more than a quarter of those lie ``OFF_THE_LINE_ROWS`` rows or more
-    off the line.
+    ``LINE_LANES`` boxes, or fewer than half of them, hold their top (in a
+    band row of just ``LINE_LANES`` boxes: fewer than ``LINE_TOPS``, so that
+    one box of four that Detect Band put on the flank of the band above is
+    put back by the three others), in a band row of fewer boxes than
+    ``LINE_LANES``, and where more than a quarter of the boxes that hold
+    their top lie ``OFF_THE_LINE_ROWS`` rows or more off the line.
 
     Returns ``{"tops", "holds", "middles", "off"}`` (one entry per member:
     the row of its top, whether it holds it, the middle column of its box,
@@ -1318,7 +1326,11 @@ def _line_through_the_tops(
         return None
     middles = [boxes[index][0] + boxes[index][2] / 2.0 for index in members]
     holding = [position for position, held in enumerate(holds) if held]
-    if len(holding) < max(LINE_LANES, int(np.ceil(len(members) / 2.0))):
+    if len(members) < LINE_LANES:
+        return None
+    # (In a row of just ``LINE_LANES`` boxes all but one of them.)
+    fewest = LINE_LANES if len(members) > LINE_LANES else LINE_TOPS
+    if len(holding) < max(fewest, int(np.ceil(len(members) / 2.0))):
         return None
     slopes = [
         (tops[b] - tops[a]) / (middles[b] - middles[a])
