@@ -728,6 +728,17 @@ def slanted(slant=0.7, seed=0, gap=6):
     return np.clip(np.rint(image), 0, 65535).astype(np.uint16), LEFT + LANES * (LANE_WIDTH + gap)
 
 
+def as_placed(self, slot_index, pixels, placed, kept, roi):
+    """``_read_with_its_row`` left out: the boxes as the steps before it placed them.
+
+    For the tests below that follow those steps by the regions in which the
+    boxes are placed and by made-up answers of ``_cut_off_at_an_edge``: the
+    step that reads the band row as a whole places boxes too, and asks too
+    (its own tests: ``test_a_band_row_is_read_as_a_whole``).
+    """
+    return placed
+
+
 class SameBoxesHoweverDraggedFlowTests(FlowCase):
     def _boxes(self, window) -> list[tuple]:
         return [
@@ -851,6 +862,7 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
             window.param_panel.lane_count.setValue(LANES)
             with (
                 patch.object(QuantifyMixin, "_boxes_in_region", placing),
+                patch.object(QuantifyMixin, "_read_with_its_row", as_placed),
                 patch("core.box_fit.where_the_tail_ends", return_value=low),
                 patch.object(QuantifyMixin, "_cut_off_at_an_edge", side_effect=cut_off),
                 patch.object(QuantifyMixin, "_settled_on_the_row", lambda self, i, p, placed, *m: placed),
@@ -900,6 +912,7 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
             window.param_panel.lane_count.setValue(LANES)
             with (
                 patch.object(QuantifyMixin, "_boxes_in_region", placing),
+                patch.object(QuantifyMixin, "_read_with_its_row", as_placed),
                 patch.object(QuantifyMixin, "_cut_off_at_an_edge", side_effect=cut_off),
             ):
                 window._on_quant_region_drawn(index, region)
@@ -956,6 +969,7 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
             window.param_panel.lane_count.setValue(LANES)
             with (
                 patch.object(QuantifyMixin, "_boxes_in_region", placing),
+                patch.object(QuantifyMixin, "_read_with_its_row", as_placed),
                 patch("core.box_fit.where_the_tail_ends", return_value=None),
                 patch.object(
                     QuantifyMixin, "_cut_off_at_an_edge",
@@ -1006,6 +1020,7 @@ class SameBoxesHoweverDraggedFlowTests(FlowCase):
             window.param_panel.lane_count.setValue(LANES)
             with (
                 patch.object(QuantifyMixin, "_boxes_in_region", placing),
+                patch.object(QuantifyMixin, "_read_with_its_row", as_placed),
                 patch(
                     "core.box_fit.where_the_tail_ends",
                     side_effect=lambda *given, side, **how: 58 if side == 0 else None,

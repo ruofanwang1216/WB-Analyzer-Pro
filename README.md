@@ -599,6 +599,50 @@ only: nothing outside the box is counted. So:
   saturated band, 132 regions on two more scans and the 23 made-up blots
   with known amounts give the same boxes and the same values, digit for
   digit.
+- **A band reads the same whichever lanes of its row are dragged with it.**
+  A dragged region is split evenly into its lanes before the boxes are
+  fitted, so the same band dragged with two of its neighbours and with
+  eight could get a box that begins a column or two further on and a
+  baseline that ends a row further on: about 1% on a clear band, 5 to 19%
+  on a faint band six rows high. Once the boxes of a region are placed, the
+  band row they lie on is therefore read as a whole, across the whole width
+  of the image. Its bands are counted as the lanes of a region are; the
+  width of a lane is the usual distance between neighbouring bands; and a
+  run of lanes is a stretch of the row in which every lane shows its band
+  (a lane without a band ends a run). Each run that the region holds a band
+  of is then boxed as if it had been dragged by itself: in its own columns
+  (four to spare at each side), in the rows from the low above its bands to
+  the low below them (two to spare), and with as many lanes as it has
+  bands. The boxes that this places on bands inside the dragged region take
+  the place of the boxes that were placed. What a band reads then goes by
+  its band row, and not by where the region begins and ends or by how many
+  lanes it holds. The number of boxes stays what **Lanes** says, typed or
+  counted: a box on a lane in which the row shows no band stays as it was
+  placed. All boxes stay as they were placed where the region does not hold
+  the middle of the band row (it was dragged through the bands or beside
+  them), where the row cannot be read, where a run does not give one box
+  for each of its lanes, and where a box of the row lies on the band of no
+  box that was placed, or of two. Whole-image **Detect Band** does not take
+  this step: the 234 boxes of the 24 sample blots are what they were, digit
+  for digit. A drag takes 0.2 to 0.8 s longer (measured on four blots).
+  Checked, the build before against this one. On the scan with a faint row
+  under a strong band (nine lanes), 29 runs of 2 to 7 lanes against the
+  whole row: 104 of 107 boxes read the very number of the whole row
+  (before: 30, and 35 more than 5% off), and the 451 regions round its
+  first three lanes all read what nine lanes read. On the 24 sample blots,
+  351 runs of 2 to 7 lanes with **Lanes** typed (1,049 boxes): 614 read
+  the very number of the whole row (before 108), 827 are within 1% (403),
+  156 differ by more than 5% (273); in 30 of the 52 rows no box differs by
+  more than 1% (before: 3). Of 60 rows dragged whole by hand in 11 ways
+  each, 54 give one result however they are dragged (before 42). On ten
+  made-up blots with known amounts (152 bands), 346 of 360 boxes of
+  three-lane runs read the number of the whole row (before 144), and the
+  whole row reads the true amount as well as it did (0.988 at the median;
+  of the 604 boxes that changed, 177 came nearer the true amount by a
+  hundredth or more and 6 went further). On the 16 made-up blots with a
+  faint row on a tail, 996 of 1,856 boxes read the number of the whole row
+  (before 498), and measured over true is what it was (0.79 to 0.84 for
+  every length of run). What this does not mend: Known limits.
 - A box of **Detect Band** does not begin on the flank of a stronger band.
   Where the strongest row of a box is its first or last one, the box is
   measured as a band that leans on a stronger one (cut off at that edge, over
@@ -1206,6 +1250,31 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   349 of the 810 regions tried (in 76 of the 432 that hold the row alone,
   more and more often the further a region reaches into the row below):
   type **Lanes** where the count is wrong.
+  Since then the band row is read as a whole whichever lanes are dragged
+  (above), and most of that is gone: on that scan 104 of 107 boxes read
+  the number of the whole row, and on the 24 samples the median difference
+  is 0 (614 of 1,049 boxes the very number, 827 within 1%). What stays:
+  156 boxes of the 24 samples still differ from the whole row by more than
+  5%, 82 of them by more than 20%, all but one on five blots on which the
+  row cannot be read as evenly spaced lanes (a curved row, stitched
+  membranes with lanes of two widths, a ladder, many lanes with bands
+  missing, a neighbouring group in the same rows): there the boxes stay as
+  they were placed. On the made-up blots with a faint row on a tail 517 of
+  1,856 boxes still differ by more than 5%. Where the boxes that the row
+  gives are used, a difference of under 1% can stay: the level of a blank
+  box and the reach of a baseline go a little by which other boxes are on
+  the image. A region that reaches far under such a faint row (on that
+  scan nine rows, with only three lanes dragged) holds two band rows, and
+  its boxes may land on the other one (one of 29 runs, as before). And a row dragged whole no longer
+  reads in every case what it read in the build before, because it is now
+  boxed in the region that the row gives and not in the one that was
+  dragged: of 2,680 boxes of 660 regions dragged by hand on the 24
+  samples, 2,168 are within 1% of what they were, 330 within 1 to 5%, 182
+  further (ten rows: boxes one to three rows taller or shorter, and a
+  saturated row that used to give three results and now gives one). No
+  true amounts are known for those rows; against whole-image **Detect
+  Band** on the same bands the dragged rows are neither nearer nor further
+  than they were (within 1%: 903 of 2,561 boxes, before 959).
 - A saturated band is read too low whatever the background method: on the
   test blot with saturated bands the ratios between lanes stay off by 38%
   with every method. Only a shorter exposure helps.

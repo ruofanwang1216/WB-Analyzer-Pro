@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import os
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QRectF, Qt, QTimer
@@ -982,6 +981,9 @@ class QuantifyMixin:
             "cut_rows": cut_rows, "light_on_dark": light_on_dark, "region": QRectF(roi),
         }
 
+    # A box that the whole row gives and a box that was placed are on the same
+    # band only where the narrower is at least this share of the wider.
+    SAME_LANE_WIDTH = 0.6
     # How often the boxes of a dragged region are placed again in the region
     # that their own row gives (``_settled_on_the_row``).
     SETTLE_PASSES = 4
@@ -1171,33 +1173,46 @@ class QuantifyMixin:
             placed = again
         return placed
 
-    def _read_with_its_row(self, slot_index: int, pixels, placed: dict, kept: list[dict]) -> dict:
-        """The boxes of some lanes of a band row, as the whole row gives them.
+    def _read_with_its_row(
+        self, slot_index: int, pixels, placed: dict, kept: list[dict], roi: QRectF,
+    ) -> dict:
+        """The boxes of a dragged region, as the whole band row they lie on gives them.
 
         Detect Band splits the region it is given evenly into its lanes
         before it fits the boxes, so the same band dragged with two of its
         neighbours and with eight could get a box that begins a column or two
         further on, and a baseline that ends a row further on.  The band row
         that the boxes just placed lie on is therefore read as a whole
-        (``lane_count.runs_of_the_row``): each of its runs of lanes is boxed
-        as if it had been dragged (``_boxes_in_region``, ``_off_the_tail``,
-        ``_settled_on_the_row``), in the region that the row itself gives,
-        and the boxes that this gives on the lanes that were dragged are the
-        ones that are kept.
+        (``lane_count.runs_of_the_row``): each of its runs of lanes that the
+        region holds a band of is boxed as if it had been dragged
+        (``_boxes_in_region``, ``_off_the_tail``, ``_settled_on_the_row``),
+        in the region that the row itself gives (its columns, and the rows
+        from the low above its bands to the low below them) and with the
+        lane count that it gives.
+        What comes of it does not go by where the dragged region begins and
+        ends, nor by how many lanes of the row it holds.
 
-        The boxes stay as they were placed where the row cannot be read, and
-        where it does not give one box on the same band for each of them.
+        The boxes that this places on bands inside the dragged region (a box
+        in each of the columns from ``roi`` and the boxes that were placed)
+        take the place of the boxes that were placed: lane for lane where
+        there are as many, and on the rows of those that were placed;
+        otherwise each takes the place of the one box that is on its band
+        (each holds the middle column of the other, the narrower is at least
+        ``SAME_LANE_WIDTH`` of the wider, and they share half their rows),
+        and a box that was placed on a lane in which the row shows no band
+        stays as it is.  As many boxes as were placed are kept, in the same
+        lanes: the lane count, typed or counted, stays what it was.
+
+        All boxes stay as they were placed where the dragged region does not
+        hold the middle of the band row (it was dragged through the bands or
+        beside them: what it holds is the say of the user), where the row
+        cannot be read,
+        where a run of it does not give one box for each of its lanes or
+        gives boxes cut off at an edge, and where a box of the row inside
+        the region is on the band of no box that was placed, or of two.
         """
         from core.lane_count import runs_of_the_row
 
-        def note(*what):  # DEBUG
-            if os.environ.get("WB_WHOLE_ROW_LOG"):
-                with open(os.environ["WB_WHOLE_ROW_LOG"], "a") as fh:
-                    fh.write(" ".join(str(x) for x in what) + "\n")
-
-        mode = os.environ.get("WB_WHOLE_ROW", "always")
-        if mode == "0":
-            return placed
         canvas = self._image_panels[slot_index].canvas
         size = canvas.image_scene_size()
         frames = sorted(
@@ -1214,27 +1229,29 @@ class QuantifyMixin:
         if region is None:
             return placed
         rects = [frame["bands"][0]["band_rect"] for frame in frames]
+        columns = (min(roi.left(), rects[0].left()), max(roi.right(), rects[-1].right()))
         try:
             row = runs_of_the_row(
-                pixels, (region.top(), region.bottom()),
-                [(rect.left(), rect.right()) for rect in rects],
+                pixels, (region.top(), region.bottom()), columns,
+                lane=float(np.median([rect.width() for rect in rects])),
+                at=float(np.median([rect.center().y() for rect in rects])),
                 light_on_dark=self._quant_image_polarity(slot_index, pixels),
             )
         except Exception:  # placing boxes must never take the window down
             log.exception("Reading the whole band row failed")
             return placed
-        note("ROW", [(r.left(), r.right()) for r in rects], (region.top(), region.bottom()), row)
         if row is None:
             return placed
-        runs = row["runs"]
-        if mode == "grow" and len(runs) == 1 and runs[0]["count"] == len(frames):
-            return placed
-        top, bottom = row["rows"]
-        middle = float(np.median([rect.center().y() for rect in rects]))
+        # The row at which the boxes are placed: the middle of the band row.
+        middle = 0.5 * (row["row"][0] + row["row"][1] + 1)
+        if not roi.top() <= middle <= roi.bottom():
+            return placed       # the region was dragged through the bands, or beside them
         given: list[dict] = []
         cut_rows, light_on_dark = 0, placed["light_on_dark"]
-        for run in runs:
-            whole = QRectF(run["left"], top, run["right"] - run["left"], bottom - top)
+        for run in row["runs"]:
+            whole = QRectF(
+                run["left"], run["top"], run["right"] - run["left"], run["bottom"] - run["top"],
+            )
             others = [
                 frame for frame in kept
                 if not any(whole.contains(band["band_rect"].center()) for band in frame["bands"])
@@ -1244,35 +1261,71 @@ class QuantifyMixin:
             again = self._off_the_tail(slot_index, pixels, again, count, others)
             again = self._settled_on_the_row(slot_index, pixels, again, count, False, others)
             if not again["found"] or len(again["frames"]) != count:
-                note("  fallback: found", again["found"], len(again["frames"]))
                 return placed
             if any(len(frame["bands"]) != 1 for frame in again["frames"]):
-                note("  fallback: bands")
                 return placed
             if self._cut_off_at_an_edge(slot_index, again, others):
-                note("  fallback: cut off")
                 return placed
-            note("  run", [(f["bands"][0]["band_rect"].left(), f["bands"][0]["band_rect"].right(), f["bands"][0]["band_rect"].top(), f["bands"][0]["band_rect"].bottom()) for f in again["frames"]], again["region"].getRect())
-            given += again["frames"]
+            given += [
+                frame for frame in again["frames"]
+                if columns[0] <= frame["bands"][0]["band_rect"].center().x() <= columns[1]
+            ]
             cut_rows += int(again["cut_rows"])
             light_on_dark = again["light_on_dark"]
-        chosen: list[dict] = []
-        for rect in rects:
-            on = [
-                frame for frame in given
-                if rect.left() <= frame["bands"][0]["band_rect"].center().x() <= rect.right()
+
+        given.sort(key=lambda frame: frame["bands"][0]["band_rect"].left())
+
+        def same_band(mine: QRectF, theirs: QRectF) -> bool:
+            rows = min(mine.bottom(), theirs.bottom()) - max(mine.top(), theirs.top())
+            return (
+                mine.left() <= theirs.center().x() <= mine.right()
+                and theirs.left() <= mine.center().x() <= theirs.right()
+                and self.SAME_LANE_WIDTH * theirs.width() <= mine.width()
+                <= theirs.width() / self.SAME_LANE_WIDTH
+                and rows >= 0.5 * min(mine.height(), theirs.height())
+            )
+        # Every box that the row gives inside the region takes the place of
+        # the one box that was placed on its band.
+        taken: dict[int, dict] = {}
+        if len(given) == len(frames):
+            # As many as were placed: lane for lane, where they are on the
+            # rows of the boxes that were placed.
+            shared = [
+                min(rect.bottom(), frame["bands"][0]["band_rect"].bottom())
+                - max(rect.top(), frame["bands"][0]["band_rect"].top())
+                >= 0.5 * min(rect.height(), frame["bands"][0]["band_rect"].height())
+                for rect, frame in zip(rects, given)
             ]
-            if len(on) != 1 or any(on[0] is other for other in chosen):
-                note("  fallback: chosen", len(on))
+            if 4 * sum(shared) < 3 * len(shared):
                 return placed
-            chosen.append(on[0])
-        if not self._same_band_row(frames, chosen):
-            note("  fallback: not the same bands")
+            taken = dict(enumerate(given))
+        else:
+            for frame in given:
+                on = [
+                    position for position, rect in enumerate(rects)
+                    if same_band(rect, frame["bands"][0]["band_rect"])
+                ]
+                if len(on) != 1 or on[0] in taken:
+                    return placed
+                taken[on[0]] = frame
+        if not taken:
             return placed
-        note("  applied")
-        for number, frame in enumerate(chosen, start=1):
-            frame["lane_index"] = number
-        return dict(placed, frames=chosen, cut_rows=cut_rows, light_on_dark=light_on_dark)
+        chosen = []
+        for position, frame in enumerate(frames):
+            new = taken.get(position)
+            if new is None:
+                chosen.append(frame)
+                continue
+            # The band row is numbered as the boxes that were placed.
+            for band, old in zip(new["bands"], frame["bands"]):
+                band["row_index"] = old["row_index"]
+            new["row_index"] = frame.get("row_index")
+            new["lane_index"] = frame["lane_index"]
+            chosen.append(new)
+        return dict(
+            placed, frames=chosen, cut_rows=max(int(placed["cut_rows"]), cut_rows),
+            light_on_dark=light_on_dark,
+        )
 
     def _off_the_tail(
         self, slot_index: int, pixels, placed: dict, lane_count: int, kept: list[dict],
@@ -1472,7 +1525,9 @@ class QuantifyMixin:
             result = dict(
                 result, adjacent_rows=list(placed_boxes["result"].get("adjacent_rows") or []),
             )
-            placed_boxes = self._read_with_its_row(slot_index, pixels, placed_boxes, kept)
+            placed_boxes = self._read_with_its_row(
+                slot_index, pixels, placed_boxes, kept, QRectF(roi),
+            )
         lanes, found = placed_boxes["lanes"], placed_boxes["found"]
         if found:
             state["light_on_dark"] = placed_boxes["light_on_dark"]
