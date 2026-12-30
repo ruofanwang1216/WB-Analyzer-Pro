@@ -74,7 +74,7 @@ class BlankFlowTests(FlowCase):
         from utils.i18n import LANG_EN
 
         found = None
-        for amount in (150.0, 200.0, 250.0, 300.0, 400.0):
+        for amount in (80.0, 100.0, 120.0, 150.0, 200.0):
             image, _truth = blot_with_an_empty_lane(faint=amount)
             window = self._open(image, detect=False)
             measurements = self._detect(window)

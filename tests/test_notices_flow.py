@@ -197,13 +197,21 @@ class NoticesFlowTests(FlowCase):
         )
         low, high = card.counted_span()
         self.assertEqual((low, high), (curve["box"][0] - 0.5, curve["box"][1] + 0.5))
-        # The baseline ends on the curve, at the points of the curve for its
-        # first and its last row; the curve that is drawn is the one the ends
-        # were found on (smoothed over three rows), so they lie on it.
+        # The baseline ends at the middle of its first and its last row; the
+        # curve that is drawn is the one the ends were found on (smoothed over
+        # three rows).  Both ends are valleys: each lies at the height of the
+        # membrane beside it, the mean of the curve over the rows beyond the
+        # valley: close to the low of the curve itself, and not on it.
         self.assertEqual(card.end_marks(), (float(curve["ends"][0]), float(curve["ends"][1])))
+        self.assertEqual(measured["Background from"], "lane profile: valley above, valley below")
         smooth = np.array(curve["smooth"], dtype=float)
-        for end, level in zip(curve["ends"], curve["line"]):
-            self.assertAlmostEqual(float(smooth[end - curve["first_row"]]), level, places=6)
+        height = float(smooth.max() - min(curve["line"]))
+        off = [
+            level - float(smooth[end - curve["first_row"]])
+            for end, level in zip(curve["ends"], curve["line"])
+        ]
+        self.assertLess(max(abs(one) for one in off), 0.02 * height)
+        self.assertGreater(max(abs(one) for one in off), 0.0)
         # The two lines on the blot are at the outer edge of those two rows.
         lines = sorted(item.line().y1() for item in canvas._auto_bg_strip_items)
         self.assertEqual(lines, [curve["ends"][0], curve["ends"][1] + 1.0])

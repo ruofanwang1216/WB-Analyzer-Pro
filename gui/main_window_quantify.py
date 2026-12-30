@@ -2174,7 +2174,10 @@ class QuantifyMixin:
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
             ("Background from", "how each end of the baseline was found. valley: the lowest "
-                                "point between the band and what lies beside it; step: beside a "
+                                "point between the band and what lies beside it (beside bare "
+                                "membrane the baseline takes the level of that membrane, the mean "
+                                "of up to 5 rows from the valley outwards, not of the low "
+                                "itself, which is a low of the noise); step: beside a "
                                 "stronger band, the row where the fall of the profile stops and "
                                 "then goes on, at the same distance from the band in the lanes of "
                                 "its row (a second band follows with no dip); foot: no valley, "

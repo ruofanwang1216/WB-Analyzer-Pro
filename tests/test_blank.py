@@ -212,10 +212,10 @@ def test_a_dilution_series_down_to_the_noise():
     np.testing.assert_allclose(values[:4], 1.0, atol=0.05)
     assert np.all(below[:5] == 0)
     assert np.all(caution[:3] == 0)
-    # The faint end bends upwards, more with every step: that is what the tiers are for ...
-    assert values[6] > 1.2 and values[7] > 1.5
-    assert values[7] > values[6] > values[4]
-    # ... the two faintest steps are flagged in nearly every copy, one way or the other.
+    # The faint end no longer bends upwards (it read 1.2 and 1.5 times the truth at the two
+    # faintest steps while a valley took the level of its low, which is a low of the noise) ...
+    assert np.all(np.abs(values[4:] - 1.0) < 0.15)
+    # ... and the two faintest steps are still flagged in nearly every copy, one way or the other.
     assert np.all((below + caution)[6:] > 0.9)
     assert below[7] > 0.5 and below[6] > 0.1
 

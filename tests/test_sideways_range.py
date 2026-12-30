@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from core.measure import measure_all_lanes_in_array, profile_background, robustness_boxes
+from core.measure import as_measured, measure_all_lanes_in_array, profile_background, robustness_boxes
 from core.quant_session import net_range_percent
 
 
@@ -60,12 +60,15 @@ def test_the_net_volume_and_the_full_range_are_what_they_were():
     image = wide_band() + rng.normal(0.0, 40.0, (120, 200))
     box = (80.0, 54.0, 30.0, 12.0)
     m = measure(image, box)
-    alone = profile_background(image, {"rect": box})
+    # The values of the table are read as ``as_measured`` reads them (a valley
+    # at the level of the membrane beside it).
+    with as_measured():
+        alone = profile_background(image, {"rect": box})
+        beside = [
+            profile_background(image, {"rect": near})["net"]
+            for near in robustness_boxes(box, (200, 120))
+        ]
     assert m["Net IntDen"] == round(alone["net"], 3)
-    beside = [
-        profile_background(image, {"rect": near})["net"]
-        for near in robustness_boxes(box, (200, 120))
-    ]
     assert m["Net low"] == pytest.approx(min(beside + [alone["net"]]), abs=0.01)
     assert m["Net high"] == pytest.approx(max(beside + [alone["net"]]), abs=0.01)
 

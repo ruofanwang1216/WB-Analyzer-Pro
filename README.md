@@ -233,6 +233,28 @@ valley:
   above the string. **Background from** then ends with "along the tail", and
   the lane curve of the box shows the bent line.
 
+**The level of a valley.** A valley beside bare membrane is a low of the
+noise: the first row beside the band where the smoothed profile stops falling.
+Such a low lies under the membrane (by about half the grain of the profile),
+and a line between two such lows lies under the membrane too. Every band then
+reads high by the same number of counts: nothing for a clear band, but about
+5%, 10% and 22% for bands whose top stands 4, 2 and 1 times the pixel noise
+above the membrane. For the value, an end at a valley therefore takes the
+level of the **membrane beside it**: the mean of the smoothed profile over the
+row of the valley and the rows beyond it, up to 5 rows, as far as the profile
+stays within 3 times its grain of the valley (a rise beyond that is another
+band, a fall beyond that is a slope: neither is membrane). The line goes
+through the middle of those rows on either side, so a membrane that slopes is
+followed. With fewer than 3 such rows (a real valley between two bands close
+together) the end keeps the level of the valley. The baseline still begins and
+ends on the rows of the two valleys; on the lane curve of a box its ends then
+lie at the height of the membrane, a little above the lows of the curve. This
+is for the value only, and for the blank boxes, which are read as the bands of
+their row are: where the boxes are placed nothing changes, so no box moves. It
+is not done in a band row read between the lows of the lane curve (below), for
+a box on a tail, or for a box whose top or bottom was set by hand. Known
+limits has the numbers.
+
 Beside a stronger band a band may end sooner, at a **step**. A second,
 smaller band right under a band can leave no dip on the profile, only a row
 where its fall stops and then goes on. Where two lanes or more of a band row,
@@ -656,9 +678,11 @@ to the scale of the band of the box: what lies beside it (the flank of a
 strong band next to a faint one) is shown for a few rows and runs off the
 card where it is much higher. The curve on the card is the one the ends of
 the baseline are found on, the lane profile smoothed over three rows, so the
-two ends of the baseline lie on it: a valley at its lowest point, a step or
-a foot on the point of their row. An end at the edge of the box is drawn out
-to the edge of its row, as the teal line on the image is.
+two ends of the baseline lie on its rows: a step or a foot on the point of the
+curve for their row, a valley on the row of its lowest point, at the height of
+the membrane beside it (a little above that lowest point, see above). An end
+at the edge of the box is drawn out to the edge of its row, as the teal line
+on the image is.
 
 Versions up to 1.0 read the background from thin strips directly above and
 below the box (their median; where the two differed by more than twice their
@@ -717,13 +741,17 @@ The notices say when
   below).
 
 **The blank.** An empty box seldom measures exactly zero: on the lane profile
-a baseline between two low points of the noise leaves a small positive value
-on nine empty boxes of ten. The app therefore measures what an empty box
+the app takes the highest row of the box for the top of a band and draws a
+baseline beside it, so noise alone leaves a small value, above zero on two
+empty boxes of three (on nearly every one in a band row read between the lows
+of the lane curve). The app therefore measures what an empty box
 gives on each image: boxes of the size of a row's boxes are placed on bare
 membrane in the lanes above and below the bands (up to 1000, clear of every
 box and of everything that stands out of the ground) and measured with the
 background method in use, their baselines reaching as far as those of the
-row's bands. Their 95th percentile is the **blank limit** of the
+row's bands, and read as the bands of the row are (the level of the membrane
+at a valley; between the lows of the lane curve where the row is read so).
+Their 95th percentile is the **blank limit** of the
 row. Nothing is subtracted from any net volume. A box that measures no more
 than the limit is **not above blank**: it cannot be told from empty membrane
 (a lane without the protein, for example). It keeps the value it measured, so
@@ -861,6 +889,29 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   hundred percent: a box moved two or three rows towards the strong band
   touches it and reads many times the value (±497% for the faintest lane of
   the test blot above, ±47 to 76% for the other lanes).
+- A very faint band is no longer read high, but it is still not read exactly.
+  On 1,152 bands of known amount added on bare membrane of 10 real blots
+  (boxes on the known places of the bands) the median reading of bands whose
+  top stands 4, 2 and 1 times the pixel noise above the membrane is 0.3%
+  above, 0.3% below and 4% below the true amount (5%, 10% and 22% above with
+  the level of the valley itself), and on 432 such bands on the 24 sample
+  blots, which had no part in setting the rule, 0.2% above, 2.6% and 2.0%
+  below (6%, 11% and 29% above). A single band is still off by 5%, 11% and 23%
+  (median of the errors without their sign; one band in ten by more than 18%,
+  36% and 60%): that is the noise under the band, which no baseline removes.
+  Half as high as the noise, a band reads 8% high and is off by 39%.
+- Values read with the level of the membrane at a valley are not comparable
+  with those of earlier builds. On the 24 sample blots (whole-image Detect
+  Band, 234 boxes, none of which moves) 91 of the 223 boxes with a band read
+  what they read, 177 within 1%, 42 between 1% and 5% away and 4 more than
+  that (9.8% lower at most; the others 5.0% to 6.9% lower); the 11 boxes
+  without a band read noise before and after. The blank limits are lower
+  (0.79 times, median of the rows with a limit), because an empty box reads
+  nearer zero; one box went from above blank to "detected, quantify with
+  caution". In the one row read between the lows of the lane curve the limit
+  is 1.4 to 1.6 times higher, because its blank boxes are now read as its
+  bands are. A weak band 10 to 15 pixels from a strong one and a band on a
+  tail read exactly what they read (60 and 16 made-up blots).
 - A blank box is measured with the reach of its band row, and its baseline may
   run over membrane that was not checked to be bare. Against blank boxes
   measured with the short reach, the blank limit of a row moved by -9% to +32%

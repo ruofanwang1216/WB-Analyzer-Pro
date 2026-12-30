@@ -214,7 +214,8 @@ def measured_rows(image, boxes, rows_of=None):
     rows_of = [1] * len(boxes) if rows_of is None else rows_of
     rois = [{"profile": {"rect": box}, "band": row} for box, row in zip(boxes, rows_of)]
     measure.set_baseline_reach(image, rois, noise=60.0)
-    found = [measure.profile_background(image, roi["profile"]) for roi in rois]
+    with measure.as_measured():
+        found = [measure.profile_background(image, roi["profile"]) for roi in rois]
     return [one["net"] for one in found], [one["rows"] for one in found]
 
 

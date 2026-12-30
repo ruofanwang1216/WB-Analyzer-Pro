@@ -137,8 +137,10 @@ class LaneCurveInset(QWidget):
         """The curve that is drawn: the lane profile smoothed over three rows.
 
         That is the curve on which the app finds the top of a band and the
-        valleys beside it, so the ends of the baseline lie on it.  (A curve
-        without it, from an older caller, is drawn as it is.)
+        valleys beside it, so the ends of the baseline lie on its rows (a
+        valley at the height of the membrane beside it, a little above the
+        low of the curve: ``measure.profile_background``).  (A curve without
+        it, from an older caller, is drawn as it is.)
         """
         if curve.get("lows"):
             # A band read between the lows of the lane curve itself
@@ -149,8 +151,11 @@ class LaneCurveInset(QWidget):
     def _on_the_curve(self) -> tuple[bool, bool]:
         """Whether each end of the baseline lies on the curve.
 
-        A valley, a step and a foot do: the baseline ends at the point of the
-        curve for that row.  Not an end at the edge of the box (the band
+        A valley, a step and a foot do: the baseline ends at the middle of
+        that row (a step and a foot at the point of the curve, a valley at
+        the height of the membrane beside it, which is the mean of the curve
+        over a few rows and so a little off the point of the curve for the
+        one row).  Not an end at the edge of the box (the band
         leans on a stronger one and is cut off there), and not a curve that
         does not say how its ends were found.  The baseline of a box on the
         tail of a stronger band follows the curve from below and begins on
@@ -170,9 +175,10 @@ class LaneCurveInset(QWidget):
     def end_marks(self) -> tuple[float, float] | None:
         """Where the baseline begins and ends along the lane.
 
-        At a valley, a step or a foot the baseline ends on the curve itself,
-        at the point of the curve for that row: nothing of that row stands
-        above it.  An end at the edge of the box is drawn out to the edge of
+        At a valley, a step or a foot the baseline ends at the middle of
+        that row, where the point of the curve is: next to nothing of that
+        row stands above it.  An end at the edge of the box is drawn out to
+        the edge of
         its row, as the line on the image is.
         """
         if self._curve is None:
