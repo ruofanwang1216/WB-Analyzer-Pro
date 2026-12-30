@@ -246,7 +246,12 @@ stays within 3 times its grain of the valley (a rise beyond that is another
 band, a fall beyond that is a slope: neither is membrane). The line goes
 through the middle of those rows on either side, so a membrane that slopes is
 followed. With fewer than 3 such rows (a real valley between two bands close
-together) the end keeps the level of the valley. The baseline still begins and
+together) the end keeps the level of the valley. It also keeps it where the
+new level would lie further than 1.25 times the grain from the valley: a low
+of the noise lies about half the grain under level membrane, so rows that lie
+further off are not level membrane but the flank of something beside the band
+(another band, a smear, the edge of a lighter patch), and their level is not
+the level under the band. The baseline still begins and
 ends on the rows of the two valleys; on the lane curve of a box its ends then
 lie at the height of the membrane, a little above the lows of the curve. This
 is for the value only, and for the blank boxes, which are read as the bands of
@@ -892,26 +897,39 @@ two can be compared on the same boxes. Nothing else is worked out from it.
 - A very faint band is no longer read high, but it is still not read exactly.
   On 1,152 bands of known amount added on bare membrane of 10 real blots
   (boxes on the known places of the bands) the median reading of bands whose
-  top stands 4, 2 and 1 times the pixel noise above the membrane is 0.3%
-  above, 0.3% below and 4% below the true amount (5%, 10% and 22% above with
-  the level of the valley itself), and on 432 such bands on the 24 sample
-  blots, which had no part in setting the rule, 0.2% above, 2.6% and 2.0%
-  below (6%, 11% and 29% above). A single band is still off by 5%, 11% and 23%
-  (median of the errors without their sign; one band in ten by more than 18%,
-  36% and 60%): that is the noise under the band, which no baseline removes.
-  Half as high as the noise, a band reads 8% high and is off by 39%.
+  top stands 4, 2 and 1 times the pixel noise above the membrane is 1.3%,
+  1.2% and 0.1% above the true amount (5%, 10% and 22% above with the level
+  of the valley itself), and on 432 such bands on the 24 sample blots, which
+  had no part in setting the rule, 0.5% above, 1.4% and 2.0% below (6%, 11%
+  and 29% above). A single band is still off by 5%, 11% and 20% (median of
+  the errors without their sign; one band in ten by more than 17%, 38% and
+  60%): that is the noise under the band, which no baseline removes. Half as
+  high as the noise, a band reads 14% high and is off by 44%.
+- Beside a flank the level of the membrane reads a faint band low. Where the
+  membrane a few rows beside a band is brighter than under it (a smear, the
+  edge of a patch, the foot of another band) the rows beyond the valley lie
+  on that flank, and where their level is still within 1.25 times the grain
+  of the valley it is taken. On made-up blots with a flank 5 grains high nine
+  rows above the middle of the band, bands 4, 2 and 1 times the pixel noise
+  read 8%, 11% and 14% low (5%, 6% and 1% low with the level of the valley
+  itself, whose low and the flank cancel in part; 10%, 15% and 22% low
+  without the bound of 1.25). On level membrane the same bands read 1% low,
+  1% and 2% high (1%, 4% and 11% high with the valley itself).
 - Values read with the level of the membrane at a valley are not comparable
   with those of earlier builds. On the 24 sample blots (whole-image Detect
-  Band, 234 boxes, none of which moves) 91 of the 223 boxes with a band read
-  what they read, 177 within 1%, 42 between 1% and 5% away and 4 more than
-  that (9.8% lower at most; the others 5.0% to 6.9% lower); the 11 boxes
-  without a band read noise before and after. The blank limits are lower
-  (0.79 times, median of the rows with a limit), because an empty box reads
-  nearer zero; one box went from above blank to "detected, quantify with
-  caution". In the one row read between the lows of the lane curve the limit
-  is 1.4 to 1.6 times higher, because its blank boxes are now read as its
-  bands are. A weak band 10 to 15 pixels from a strong one and a band on a
-  tail read exactly what they read (60 and 16 made-up blots).
+  Band, 234 boxes, none of which moves) 109 of the 223 boxes with a band read
+  what they read, 189 within 1%, 33 between 1% and 5% away and one more than
+  that (6.0% lower; 4.4% higher at most); the 11 boxes without a band read
+  noise before and after. With regions dragged by hand round every band row
+  (681 regions, 2,926 boxes, none of which moves) 2,357 of the 2,789 boxes
+  with a band read within 1% of what they read, 404 between 1% and 5% away
+  and 28 more than that (eight boxes, 14% lower at most). The blank limits
+  are lower (0.87 times, median of the 39 rows with a limit), because an
+  empty box reads nearer zero; one box went from above blank to "detected,
+  quantify with caution". In the one row read between the lows of the lane
+  curve the limit is 1.4 to 1.6 times higher, because its blank boxes are now
+  read as its bands are. A weak band 10 to 15 pixels from a strong one and a
+  band on a tail read exactly what they read (60 and 16 made-up blots).
 - A blank box is measured with the reach of its band row, and its baseline may
   run over membrane that was not checked to be bare. Against blank boxes
   measured with the short reach, the blank limit of a row moved by -9% to +32%

@@ -547,9 +547,9 @@ def as_measured():
     same number of counts.
 
     Only the value is read so (``measure_all_lanes_in_array``, the blank
-    boxes of the row, and the lane curve card that shows it).  Where the boxes are placed (``box_fit``) the
-    ends stay on the smoothed profile, as for every other band: single noisy
-    rows must not move a box.
+    boxes of the row, and the lane curve card that shows it).  Where the
+    boxes are placed (``box_fit``) the ends stay on the smoothed profile, as
+    for every other band: single noisy rows must not move a box.
     """
     token = _AS_MEASURED.set(True)
     try:
@@ -838,9 +838,18 @@ def _steps_on_the_way_down(
 # another band, a fall beyond that is a slope: neither is membrane), up to
 # ``MEMBRANE_ROWS`` rows.  With fewer than ``MEMBRANE_LEAST_ROWS`` such rows
 # (a real valley between two bands) the end keeps the level of the valley.
+# So does an end that the level of those rows would move further from the
+# valley than ``MEMBRANE_NEAR`` times the grain: a low of the noise lies about
+# half the grain under level membrane, so rows that lie further off are not
+# level membrane but the flank of something beside the band (a band, a smear,
+# the edge of a lighter patch), and their level is not that under the band.
+# On made-up blots with such a flank beside the band, bands as high as the
+# pixel noise read 22% low without this bound, 14% low with it (1% low with
+# the valley itself); on bare membrane of real scans the bound costs nothing.
 MEMBRANE_ROWS = 5
 MEMBRANE_GRAINS = 3.0
 MEMBRANE_LEAST_ROWS = 3
+MEMBRANE_NEAR = 1.25
 
 
 def _membrane_end(
@@ -938,8 +947,11 @@ def profile_background(
     takes the level of that membrane, not that of the valley, which is a low
     of the noise (``_membrane_end``): the mean of the smoothed profile over
     the rows of membrane from the valley outwards, with the line through the
-    middle of those rows on either side.  The rows of the two ends stay
-    those of the valleys.  ``membrane`` says that it was done.
+    middle of those rows on either side.  An end that this would move
+    further from its valley than ``MEMBRANE_NEAR`` times the grain keeps the
+    level of the valley (what lies beside it is not level membrane).  The
+    rows of the two ends stay those of the valleys.  ``membrane`` says that
+    it was done.
 
     The baseline is the straight line between the two ends (the string
     under the curve for a box on a tail), which may lie
@@ -1240,29 +1252,46 @@ def profile_background(
     # of such an end is that of the membrane beside it (``_membrane_end``),
     # and the line goes through the middle of those rows of membrane on
     # either side; the baseline still begins and ends on the rows of the two
-    # valleys.  Not for a band row read between the lows of the lane curve
-    # (it stands on a slope, not on membrane), not for a box whose top or
-    # bottom was set by hand, and with the levels of another box (``given``)
-    # it is as that box was.
+    # valleys.  An end that this would move further from its valley than
+    # ``MEMBRANE_NEAR`` times the grain keeps the level of the valley: what
+    # lies beside it is not level membrane.  Not for a band row read between
+    # the lows of the lane curve (it stands on a slope, not on membrane), not
+    # for a box whose top or bottom was set by hand, and with the levels of
+    # another box (``given``) it is as that box was.
     on_membrane = False
     if _AS_MEASURED.get() and not limited and not lows and below > above and (
         given is None or (given.get("levels") is None and given.get("membrane", True))
     ):
-        points: dict[int, tuple[float, float]] = {}
+        valleys = {-1: (float(above), float(smooth[above])), 1: (float(below), float(smooth[below]))}
+        points = dict(valleys)
+        taken = set()
         for side, end in ((-1, above), (1, below)):
             beyond = _membrane_end(smooth, end, side, grain) if kinds[side] == ANCHOR_VALLEY else None
             if beyond is not None:
-                on_membrane = True
-            points[side] = beyond if beyond is not None else (float(end), float(smooth[end]))
-        if on_membrane:
+                points[side] = beyond
+                taken.add(side)
+        while taken:
             (at_above, value_above), (at_below, value_below) = points[-1], points[1]
             if ANCHOR_SHOULDER in (kinds[-1], kinds[1]):
-                # A level line from the other end: at the height of the membrane there.
-                level_above, level_below = value_above, value_below
+                # The other end lies at the edge of the box, on the band
+                # itself: the line to it says nothing of the membrane.
+                levels = {-1: value_above, 1: value_below}
             else:
                 slope = (value_below - value_above) / (at_below - at_above)
-                level_above = value_above + slope * (above - at_above)
-                level_below = value_above + slope * (below - at_above)
+                levels = {
+                    -1: value_above + slope * (above - at_above),
+                    1: value_above + slope * (below - at_above),
+                }
+            off = {side: abs(levels[side] - valleys[side][1]) for side in taken}
+            furthest = max(off, key=lambda side: off[side])
+            if off[furthest] <= MEMBRANE_NEAR * grain:
+                level_above, level_below = levels[-1], levels[1]
+                on_membrane = True
+                break
+            # Not level membrane beside this end: it keeps its valley, and
+            # the line is drawn again from there.
+            points[furthest] = valleys[furthest]
+            taken.discard(furthest)
     if given is not None and given.get("levels") is not None:
         level_above, level_below = (float(value) for value in given["levels"])
     # A band that leans on a stronger band stands on the tail of that band

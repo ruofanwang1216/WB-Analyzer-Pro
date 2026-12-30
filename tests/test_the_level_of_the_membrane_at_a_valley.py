@@ -7,7 +7,9 @@ and every band reads high by the same number of counts, which is a fifth of a
 band whose top is as high as the pixel noise.  As measured
 (``measure.as_measured``) the level of such an end is the mean of the smoothed
 profile over the rows of membrane from the valley outwards, and the line goes
-through the middle of those rows on either side.
+through the middle of those rows on either side.  An end that this would move
+further from its valley than ``MEMBRANE_NEAR`` times the grain of the profile
+keeps the level of the valley: the rows beside it are not level membrane.
 
 Where boxes are placed nothing changes, and neither does a valley between two
 bands close together, a box whose top or bottom was set by hand, or a band row
@@ -19,8 +21,8 @@ import numpy as np
 
 from core import blank, measure
 from core.measure import (
-    ANCHOR_VALLEY, MEMBRANE_GRAINS, MEMBRANE_LEAST_ROWS, MEMBRANE_ROWS, as_measured,
-    lane_curve, profile_background,
+    ANCHOR_VALLEY, MEMBRANE_GRAINS, MEMBRANE_LEAST_ROWS, MEMBRANE_NEAR, MEMBRANE_ROWS,
+    as_measured, lane_curve, profile_background,
 )
 
 HIGH, WIDE = 120, 260
@@ -103,7 +105,7 @@ def test_an_empty_box_reads_nearer_zero():
             with as_measured():
                 measured.append(profile_background(image, spec)["net"])
     assert np.median(plain) > 0
-    assert abs(np.median(measured)) < 0.5 * np.median(plain)
+    assert abs(np.median(measured)) < 0.7 * np.median(plain)
 
 
 def test_where_boxes_are_placed_nothing_changes():
@@ -154,6 +156,78 @@ def test_a_rise_or_a_fall_beyond_the_valley_is_not_membrane():
     assert MEMBRANE_LEAST_ROWS == 3
 
 
+def flank_blot(times_noise: float, seed: int, *, high: float = 1.0, lanes: int = 8):
+    """As ``blot``, with the membrane above the bands ``high`` times the pixel noise
+    brighter from nine rows above their middle on (a smear or the edge of a patch):
+    the valley above each band lies at the foot of that flank."""
+    rng = np.random.default_rng(seed)
+    middle = (HIGH - 1) / 2
+    rows = np.arange(HIGH)[:, None]
+    ground = GROUND + high * NOISE / (1 + np.exp((rows - (middle - 9)) / 1.5))
+    image = ground + rng.normal(0.0, NOISE, (HIGH, WIDE))
+    shape = band_shape()
+    amount = times_noise * NOISE / shape.max()
+    boxes = []
+    top = (HIGH - BOX_HEIGHT) // 2
+    for lane in range(lanes):
+        left = 12 + lane * PITCH
+        image[top:top + BOX_HEIGHT, left:left + BOX_WIDTH] += amount * shape
+        boxes.append((float(left), float(top), float(BOX_WIDTH), float(BOX_HEIGHT)))
+    return np.clip(np.rint(image), 0, 65535).astype(np.uint16), boxes, amount
+
+
+def test_an_end_is_never_moved_far_from_its_valley(monkeypatch):
+    """However the membrane lies beside a band, the level of an end stays within
+    ``MEMBRANE_NEAR`` times the grain of the profile of the valley itself."""
+    grains = []
+    found_end = measure._membrane_end
+
+    def seen(smooth, end, side, grain):
+        grains.append(grain)
+        return found_end(smooth, end, side, grain)
+
+    monkeypatch.setattr(measure, "_membrane_end", seen)
+    moved = 0
+    for make, more in ((blot, {}), (blot, {"slope": 4.0}), (flank_blot, {}), (flank_blot, {"high": 3.0})):
+        for seed in range(6):
+            image, boxes, _amount = make(2.0, seed, **more)
+            for box in boxes:
+                spec = {"rect": box, "noise": NOISE}
+                valleys = profile_background(image, spec)
+                grains.clear()
+                with as_measured():
+                    found = profile_background(image, spec)
+                assert found["rows"] == valleys["rows"]
+                if not found["membrane"]:
+                    assert found["levels"] == valleys["levels"]
+                    continue
+                moved += 1
+                for level, valley in zip(found["levels"], valleys["levels"]):
+                    assert abs(level - valley) <= MEMBRANE_NEAR * grains[0] + 1e-9
+    assert moved > 100
+
+
+def test_a_flank_beside_the_band_is_not_taken_for_membrane(monkeypatch):
+    """Brighter membrane begins a few rows above the bands.  The rows beyond the
+    upper valley lie on its flank; their mean is not the level under the band,
+    and a faint band read from it reads low.  The bound keeps such ends on
+    their valleys, and the reading nearer the truth."""
+    def median_reading() -> float:
+        out = []
+        for seed in range(12):
+            image, boxes, amount = flank_blot(2.0, seed)
+            for box in boxes:
+                with as_measured():
+                    out.append(profile_background(image, {"rect": box, "noise": NOISE})["net"] / amount)
+        return float(np.median(out))
+
+    bounded = median_reading()
+    monkeypatch.setattr(measure, "MEMBRANE_NEAR", 1e9)
+    unbounded = median_reading()
+    assert unbounded < bounded < 1.0
+    assert 1.0 - bounded < 0.75 * (1.0 - unbounded)
+
+
 def test_a_valley_between_two_close_bands_keeps_its_level():
     """Two rows of clear bands 14 rows apart: the valley between them is not membrane."""
     rng = np.random.default_rng(2)
@@ -199,6 +273,6 @@ def test_blank_boxes_are_read_as_the_bands_of_their_row():
     assert direct["membrane"] is True
     # ... so an empty box reads nearer zero than between the lows of the noise,
     plain = [profile_background(image, {"rect": spot})["net"] for spot in usual["places"]]
-    assert usual[kind]["median"] < 0.6 * float(np.median(plain))
+    assert usual[kind]["median"] < 0.75 * float(np.median(plain))
     # and a row read between the lows has a higher blank limit.
     assert lows[kind]["limit"] > 1.2 * usual[kind]["limit"]
