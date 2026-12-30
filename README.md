@@ -899,9 +899,9 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   (boxes on the known places of the bands) the median reading of bands whose
   top stands 4, 2 and 1 times the pixel noise above the membrane is 1.3%,
   1.2% and 0.1% above the true amount (5%, 10% and 22% above with the level
-  of the valley itself), and on 432 such bands on the 24 sample blots, which
-  had no part in setting the rule, 0.5% above, 1.4% and 2.0% below (6%, 11%
-  and 29% above). A single band is still off by 5%, 11% and 20% (median of
+  of the valley itself), and on 408 such bands on 20 of the 24 sample blots,
+  which had no part in setting the rule, 0.0%, 2.9% and 4.0% below (5%, 9%
+  and 23% above). A single band is still off by 5%, 11% and 20% (median of
   the errors without their sign; one band in ten by more than 17%, 38% and
   60%): that is the noise under the band, which no baseline removes. Half as
   high as the noise, a band reads 14% high and is off by 44%.
