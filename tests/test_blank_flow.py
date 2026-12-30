@@ -114,11 +114,11 @@ class BlankFlowTests(FlowCase):
         for column in (
             "Blank", "Blank limit (95th percentile)", "Blank median",
             "Blank boxes",
-            "Net volume low (sides only)", "Net volume high (sides only)",
-            "Net volume range, sides only (±%)",
+            "Band intensity low (sides only)", "Band intensity high (sides only)",
+            "Band intensity range, sides only (±%)",
         ):
             self.assertIn(column, sheet.columns)
-        for gone in ("Net volume uncorrected", "Net volume as measured", "Blank correction"):
+        for gone in ("Band intensity uncorrected", "Band intensity as measured", "Blank correction"):
             self.assertNotIn(gone, sheet.columns)
         above, below = blank.TIER_ABOVE, blank.TIER_NOT_ABOVE
         self.assertEqual(list(sheet["Blank"]), [above, above, above, below, above, above])
@@ -126,7 +126,7 @@ class BlankFlowTests(FlowCase):
         self.assertLessEqual(
             sheet["Band intensity (net volume)"][3], sheet["Blank limit (95th percentile)"][3]
         )
-        self.assertFalse(pd.isna(sheet["Net volume low"][3]))
+        self.assertFalse(pd.isna(sheet["Band intensity low"][3]))
         self.assertTrue((sheet["Blank boxes"] >= blank.MIN_BLANK_BOXES).all())
         for item in ("Blank", "Blank median", "Blank limit (95th percentile)"):
             self.assertIn(item, set(method["Item"]))

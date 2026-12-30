@@ -25,4 +25,4 @@ with open(dst, "w", newline="") as fh:
         rs.sort(key=lambda r: float(r["Box x"]))
         for lane, r in enumerate(rs, start=1):
             w.writerow([im, "Target" if row == 1 else "Loading", lane, r[col],
-                        r.get("Net volume low", ""), r.get("Net volume high", "")])
+                        r.get("Band intensity low", ""), r.get("Band intensity high", "")])

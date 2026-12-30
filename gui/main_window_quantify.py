@@ -2112,7 +2112,7 @@ class QuantifyMixin:
         not_divided = {
             METRIC_MEAN: "mean pixel value of each target box (raw volume ÷ box area; the "
                          "background is not subtracted), as measured",
-            METRIC_NET: "target net volume as measured",
+            METRIC_NET: "target band intensity as measured",
             METRIC_RAW: "target raw volume as measured",
             CHART_RELATIVE: f"target {volume} ÷ mean target {volume} of the control group",
         }[shows]
@@ -2186,27 +2186,27 @@ class QuantifyMixin:
                                 "signal; one strip: the other side is at the image border or "
                                 "another box"),
             ("Box cuts band", "yes: the band reaches past the top and bottom of its box; what "
-                              "lies outside the box is not counted, so the net volume is of "
+                              "lies outside the box is not counted, so the band intensity is of "
                               "part of the band"
              if profiled else "yes: the band reaches past the top and bottom of its box, so the "
-                              "background strips lie on the band and the net volume is too low"),
-            ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
+                              "background strips lie on the band and the band intensity is too low"),
+            ("Band intensity low / high", f"Lowest and highest band intensity when the box is measured again "
                                       f"moved by {ROBUST_SHIFT_PX} px left, right, up and down and "
                                       f"with every side {ROBUST_GROW_PX} px further out or in "
                                       f"(26 boxes beside the drawn one, each with its own "
                                       + ("baseline)" if profiled else "background strips)")),
-            ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
+            ("Band intensity range (±%)", "Half of high − low, as a percentage of the band intensity: how "
                                       "far the number depends on where exactly the box was drawn"),
             *([
-                ("Net volume low / high (sides only)",
-                 "Lowest and highest net volume when only the left and right edge of the box "
+                ("Band intensity low / high (sides only)",
+                 "Lowest and highest band intensity when only the left and right edge of the box "
                  "are moved: the boxes beside the drawn one are measured over the baseline of "
                  "the drawn box (the same first and last row), with their own columns. Where "
                  "the full range is much wider than this one, the value depends on where the "
                  "top and bottom of the box sit"),
             ] if profiled else []),
             (OTHER_METHOD_COLUMN[session.background_method],
-             "The net volume of the same box by the other background method ("
+             "The band intensity of the same box by the other background method ("
              + ("the strips above and below the box, as in version 1.0; empty where no strip is free"
                 if profiled else "a baseline under the band on the lane profile")
              + "). For comparison only: nothing else in this export is worked out from it"),
@@ -2216,9 +2216,9 @@ class QuantifyMixin:
                       "quantify with caution: above the blank limit but under 4 times the "
                       "limit; above blank: 4 times the limit or more; or why there is no "
                       "blank limit (fewer than 50 blank boxes)"),
-            ("Blank limit (95th percentile)", "The 95th percentile of the net volumes of the "
+            ("Blank limit (95th percentile)", "The 95th percentile of the band intensities of the "
                                               "blank boxes of this row"),
-            ("Blank median", "What an empty box measures: the median net volume of the blank "
+            ("Blank median", "What an empty box measures: the median band intensity of the blank "
                              "boxes of this row. For information; it is not subtracted"),
             ("Blank boxes", "How many blank boxes of the kind of this box were measured for the row (at "
                             "most 1000 together): "
@@ -2248,7 +2248,7 @@ class QuantifyMixin:
                              "that band) a box is yes all the same when its lane profile has a "
                              "peak of its own: a valley on each side and the top 5 times the "
                              "noise of a row of the box above the baseline. A box that is not "
-                             "above blank stays no, and a box whose net volume is zero or less "
+                             "above blank stays no, and a box whose band intensity is zero or less "
                              "is no: nothing stands above its baseline" if profiled else "")),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
@@ -2261,7 +2261,7 @@ class QuantifyMixin:
                 ("Baseline first row, last row",
                  "The two ends of the baseline, rows of the image as shown. Rows of the box "
                  "above the first or below the last are not under the baseline and are not "
-                 "counted: for such a box the net volume is not the raw volume minus "
+                 "counted: for such a box the band intensity is not the raw volume minus "
                  "background per pixel × area"),
                 ("Baseline found on box",
                  "First and last row (of the image as shown) of the taller box on which the "

@@ -118,7 +118,7 @@ def test_the_same_image_gives_the_same_places():
 
 
 def test_empty_membrane_measures_above_zero():
-    # The finding this module answers: noise alone gives a positive net volume.
+    # The finding this module answers: noise alone gives a positive band intensity.
     image, boxes, _truth = blot([8000.0] * LANES)
     places = blank.blank_places(blank.occupied(image), [boxes], (BOX_W, BOX_H))
     values = np.array([profile_background(image, {"rect": place})["net"] for place in places])
@@ -152,7 +152,7 @@ def test_a_truly_empty_lane_is_not_above_the_blank_and_keeps_its_value():
 
 
 def test_nothing_is_subtracted():
-    # Flag only: the net volume of a band is what it measured, with or without a blank.
+    # Flag only: the band intensity of a band is what it measured, with or without a blank.
     image, boxes, truth = blot([8000.0, 4000.0, 2000.0, 1000.0, 500.0, 8000.0, 4000.0, 2000.0])
     from core.measure import measure_all_lanes_in_array
 

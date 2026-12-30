@@ -63,7 +63,7 @@ COLUMNS = (
     "Row", "Role", "Lane", "Box x", "Box y", "Box width", "Box height",
     "Area (px)", "Mean", "Min", "Max", "Raw volume (IntDen)",
     "Background (per px)", "Background from", "Baseline first row", "Baseline last row",
-    "Band intensity (net volume)", "Net volume low", "Net volume high",
+    "Band intensity (net volume)", "Band intensity low", "Band intensity high",
     "Saturated pixels", "Band seen", "Box cuts band", "Band wider than box",
     "Second band", "Two bands in box",
 )

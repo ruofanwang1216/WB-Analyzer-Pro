@@ -1,7 +1,7 @@
-"""Robustness range: the net volume of a box measured again a little beside it.
+"""Robustness range: the band intensity of a box measured again a little beside it.
 
 Each box is measured at 26 places and sizes next to the drawn one (moved by
-2 px, every side 1 px out or in).  The lowest and highest net volume go into
+2 px, every side 1 px out or in).  The lowest and highest band intensity go into
 the exported table, so a reader sees how far a number depends on where the
 box was drawn.  The measured number itself is not changed.
 """
@@ -111,7 +111,7 @@ def test_the_range_is_in_the_table_of_every_box():
     session = QuantSession()
     session.set_image_rows("blot.tif", "blot.tif", [rows])
     record = session.records()[0]
-    assert record["Net volume low"] == rows[0]["Net low"]
-    assert record["Net volume high"] == rows[0]["Net high"]
-    assert record["Net volume range (±%)"] == net_range_percent(rows[0])
+    assert record["Band intensity low"] == rows[0]["Net low"]
+    assert record["Band intensity high"] == rows[0]["Net high"]
+    assert record["Band intensity range (±%)"] == net_range_percent(rows[0])
     assert measure.ROBUST_SHIFT_PX == 2 and measure.ROBUST_GROW_PX == 1

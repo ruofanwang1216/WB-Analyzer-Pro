@@ -313,7 +313,7 @@ def _blank_sentences(info: dict[str, Any]) -> list[str]:
             "50) were placed on bare membrane in the lanes above and below the bands of the "
             "image, clear of every band, and measured in the same way as the bands of the "
             "row. Their 95th percentile was taken as the blank limit. Nothing was subtracted "
-            "from the net volumes. A band whose net volume did not exceed the blank limit was "
+            "from the band intensities. A band whose band intensity did not exceed the blank limit was "
             "reported as not above the blank (its measured value was kept; nothing was divided "
             "by such a band); a band above the limit but "
             "under four times the limit was reported as detected, to be quantified with "
@@ -337,7 +337,7 @@ def _blank_sentences(info: dict[str, Any]) -> list[str]:
             )
     elif no_limit:
         out.append(
-            "The net volumes were not compared with a blank (what an empty box measures on "
+            "The band intensities were not compared with a blank (what an empty box measures on "
             "bare membrane), because fewer than 50 blank boxes fitted on bare membrane "
             "beside the bands: " + "; ".join(no_limit) + "."
         )
@@ -380,7 +380,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             "band was not counted. In a band row beside a stronger band, the ends of the "
             "baseline and its height were read on the unsmoothed lane profile, at its lowest "
             "row within one row of the end found on the smoothed profile, as a line drawn by "
-            "hand from low to low. The net volume was "
+            "hand from low to low. The band intensity was "
             "taken as the signal above this baseline within the rows of the box only, so that "
             "each value is of the band the box frames: a baseline could end outside its box, "
             "but nothing outside the box was counted. A box that was ended between two "

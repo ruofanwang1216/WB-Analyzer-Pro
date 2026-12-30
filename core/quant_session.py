@@ -36,7 +36,7 @@ METRICS = (METRIC_NET,)
 # ImageJ reports under "Area".
 METRIC_LABEL = {METRIC_NET: "Band intensity", METRIC_RAW: "Raw volume", METRIC_MEAN: "Mean"}
 METRIC_TEXT = {
-    METRIC_NET: "net volume", METRIC_RAW: "raw volume", METRIC_MEAN: "mean pixel value",
+    METRIC_NET: "band intensity", METRIC_RAW: "raw volume", METRIC_MEAN: "mean pixel value",
 }
 
 BACKGROUND_METHOD_TEXT = {
@@ -55,7 +55,7 @@ BACKGROUND_METHOD_TEXT = {
         "lowest line under the lane profile between the two ends, so that the tail itself is "
         "not counted; in a band row beside a stronger band the ends of the baseline are "
         "read on the unsmoothed lane profile, at its lowest row within one row of each end) "
-        "and the net volume is what stands above it"
+        "and the band intensity is what stands above it"
     ),
     METHOD_STRIPS: (
         "Strips (as in version 1.0): median of the strips directly above and below each box; "
@@ -165,8 +165,8 @@ TOP_BOTTOM_TIMES = 3.0
 
 # The net volume by the other background method, in the export only.
 OTHER_METHOD_COLUMN = {
-    METHOD_PROFILE: "Net volume, strips method (for comparison)",
-    METHOD_STRIPS: "Net volume, lane profile (for comparison)",
+    METHOD_PROFILE: "Band intensity, strips method (for comparison)",
+    METHOD_STRIPS: "Band intensity, lane profile (for comparison)",
 }
 
 
@@ -1189,12 +1189,12 @@ class QuantSession:
                         if m.get("Baseline box") else ""
                     ),
                     "Band intensity (net volume)": m.get("Net IntDen"),
-                    "Net volume low": m.get("Net low"),
-                    "Net volume high": m.get("Net high"),
-                    "Net volume range (±%)": net_range_percent(m),
-                    "Net volume low (sides only)": m.get("Net side low"),
-                    "Net volume high (sides only)": m.get("Net side high"),
-                    "Net volume range, sides only (±%)": net_range_percent(
+                    "Band intensity low": m.get("Net low"),
+                    "Band intensity high": m.get("Net high"),
+                    "Band intensity range (±%)": net_range_percent(m),
+                    "Band intensity low (sides only)": m.get("Net side low"),
+                    "Band intensity high (sides only)": m.get("Net side high"),
+                    "Band intensity range, sides only (±%)": net_range_percent(
                         m, "Net side low", "Net side high"
                     ),
                     OTHER_METHOD_COLUMN[self.background_method]: m.get("Net other"),

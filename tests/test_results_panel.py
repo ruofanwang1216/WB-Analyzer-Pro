@@ -305,7 +305,7 @@ class ResultsPanelTests(unittest.TestCase):
 
         self.assertNotEqual(self.panel._title.text(), "Band rows")
         self.assertNotEqual(self.panel.role_combo(0).itemText(0), "Target")
-        self.assertNotIn("Net volume", self._headers())
+        self.assertNotIn("Band intensity", self._headers())
         self.assertNotIn("Saturated", self.panel._warning_label.text())
 
 

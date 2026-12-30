@@ -125,7 +125,7 @@ def test_dark_bands_on_a_light_ground_are_read_the_same_way():
     assert stronger_band_nearby(alone, {"rect": (20.0, 64.0, 40.0, 12.0)}, noise=20.0, light_on_dark=False) is False
 
 
-# ── The other method's net volume, in the export only ────────────────────────
+# ── The other method's band intensity, in the export only ────────────────────────
 
 
 class OtherMethodFlow(FlowCase):
@@ -153,7 +153,7 @@ class OtherMethodFlow(FlowCase):
             # The comparison changes nothing else.
             self.assertNotIn("Net side low", by_strips)
         column = OTHER_METHOD_COLUMN["profile"]
-        self.assertEqual(column, "Net volume, strips method (for comparison)")
+        self.assertEqual(column, "Band intensity, strips method (for comparison)")
         np.testing.assert_allclose(sheet[column], [m["Net IntDen"] for m in strips], atol=0.001)
         self.assertIn(column, set(method["Item"]))
         self.assertNotIn(OTHER_METHOD_COLUMN["strips"], sheet.columns)
