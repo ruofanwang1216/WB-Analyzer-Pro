@@ -1899,6 +1899,12 @@ class QuantifyMixin:
                     ),
                     reach=row_reach,
                     group=taller,
+                    # A row read between the lows of the lane curve (it stands
+                    # beside a stronger band): its blank boxes are read so too.
+                    between_the_lows=profiled and any(
+                        roi["profile"].get("beside_stronger") or roi["profile"].get("row_beside_stronger")
+                        for roi, _m in members
+                    ),
                     reach_of=(lambda box: reaches.get(tuple(float(v) for v in box), profile_reach(box[3])))
                     if profiled else None,
                 )
