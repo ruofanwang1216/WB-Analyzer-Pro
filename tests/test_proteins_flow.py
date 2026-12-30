@@ -297,7 +297,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             self.assertTrue(method["Ratio"].startswith(
                 "Not calculated: no target is divided by a loading control."
             ))
-            self.assertTrue(method["Chart"].startswith("Target net volume as measured; "))
+            self.assertTrue(method["Chart"].startswith("Target band intensity as measured; "))
             self.assertIn("Shown on the chart", sheets["Figure Summary"].columns)
             self.assertNotIn("Ratio left empty", method)
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
@@ -314,7 +314,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertTrue(method["Chart"].startswith(
-                "Target net volume ÷ mean target net volume of the control group; "
+                "Target band intensity ÷ mean target band intensity of the control group; "
             ))
             self.assertIn("Normalized Mean", sheets["Figure Summary"].columns)
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
@@ -339,7 +339,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertEqual(
                 method["Ratio"],
-                "Target net volume ÷ loading-control net volume of the same lane and replicate",
+                "Target band intensity ÷ loading-control band intensity of the same lane and replicate",
             )
             self.assertIn("Ratio left empty", method)
             self.assertEqual(
@@ -355,7 +355,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertEqual(
                 method["Ratio"],
-                "Target net volume ÷ loading-control net volume of the same lane and replicate",
+                "Target band intensity ÷ loading-control band intensity of the same lane and replicate",
             )
             self.assertTrue(method["Chart"].startswith("Ratio ÷ mean ratio of the control group; "))
             self.assertIn("Ratio left empty", method)

@@ -281,7 +281,7 @@ dotted line across each box shows where they part.
 
 **One band per box.** The value of a box is of the band the user framed, as
 with a box drawn by hand in ImageJ. The baseline is found as described and
-may end outside the box, but the net volume is summed over the rows of the box
+may end outside the box, but the band intensity is summed over the rows of the box
 only: nothing outside the box is counted. So:
 
 - **Detect Band** ends the boxes of a row between two bands where it finds two
@@ -570,9 +570,9 @@ only: nothing outside the box is counted. So:
   of its baseline, box by box: the boxes of a row may then differ by a row or
   two, as their bands do, and the two teal lines of a clicked box lie on its
   top and bottom edge. No value changes by this (a cut that would change the
-  net volume of any box is not made); the raw volume, the area and the
+  band intensity of any box is not made); the raw volume, the area and the
   robustness range are those of the shorter box. On the 24 sample blots 7 of
-  234 boxes are cut back, by one or two rows, and every net volume is what
+  234 boxes are cut back, by one or two rows, and every band intensity is what
   it was. Boxes drawn or resized by hand, and boxes ended between two bands,
   are not cut.
 - A box that was ended between two bands keeps the baseline of the box as it
@@ -605,7 +605,7 @@ only: nothing outside the box is counted. So:
   holds two bands, measured together** then names it.
 - Where an end of the baseline lies inside the box (a valley inside it, with
   the flank of the next band beyond), the rows of the box beyond that end are
-  not under the baseline and are not counted. For such a box the net volume
+  not under the baseline and are not counted. For such a box the band intensity
   is not the raw volume minus background per pixel times area (8 of 234 boxes
   of the sample set, by 0.1 to 24%).
 - A band that reaches past its box is read low by the part outside. The
@@ -706,7 +706,7 @@ membrane in the lanes above and below the bands (up to 1000, clear of every
 box and of everything that stands out of the ground) and measured with the
 background method in use, their baselines reaching as far as those of the
 row's bands. Their 95th percentile is the **blank limit** of the
-row. Nothing is subtracted from any net volume. A box that measures no more
+row. Nothing is subtracted from any band intensity. A box that measures no more
 than the limit is **not above blank**: it cannot be told from empty membrane
 (a lane without the protein, for example). It keeps the value it measured, so
 that such a lane still has its bar in the chart, but that value is noise and
@@ -726,14 +726,14 @@ profile, 54 with the strips. The workbook also gives **Blank limit (95th
 percentile)**, **Blank median** and **Blank boxes** for every box.
 
 For every box the workbook also gives a **robustness range**: the columns
-**Net volume low**, **Net volume high** and **Net volume range (±%)**. The
+**Band intensity low**, **Band intensity high** and **Band intensity range (±%)**. The
 box is measured again at 26 places beside the drawn one (moved by 2 px left,
 right, up and down, and with every side 1 px further out or in, each with its
-own baseline), and the lowest and highest net volume are reported.
+own baseline), and the lowest and highest band intensity are reported.
 A band well inside its box changes by a few percent; a fuzzy, cut or
 saturated band changes far more, and its number depends on where exactly the
-box was drawn. The net volume itself is not changed by this.
-With the lane profile a second range is given, **Net volume low / high (sides
+box was drawn. The band intensity itself is not changed by this.
+With the lane profile a second range is given, **Band intensity low / high (sides
 only)**: only the left and right edge of the box are moved, over the baseline
 of the drawn box. Where a stronger band lies within 15 pixels of a band and
 the full range is 20% or more and more than 3 times this one, the value
@@ -748,7 +748,7 @@ the boxes of the row taller, all to the same height.
 
 One background method is used for a whole analysis. For every box the
 workbook, `batch_bands.csv` and `analysis_record.json` also give the net
-volume by the other method (**Net volume, strips method (for comparison)**, or
+volume by the other method (**Band intensity, strips method (for comparison)**, or
 **..., lane profile (for comparison)** when the strips are chosen), so that the
 two can be compared on the same boxes. Nothing else is worked out from it.
 
@@ -1116,7 +1116,7 @@ in the same file, with its labels, size marks, texts and lines.
 
 | File | Content |
 | --- | --- |
-| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw and net volume, its ranges, how it stands to the blank, saturated pixels) and the method |
+| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide |
 | `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
@@ -1232,7 +1232,7 @@ The output folder holds one export folder per input, and two tables:
 | File | What it is |
 | --- | --- |
 | `batch_summary.csv` | one line per input: exported or not, band rows, boxes, boxes without a band, boxes with saturated pixels, what was left out |
-| `batch_bands.csv` | one line per measured box of every input: image, row, protein, lane, box position, raw and net volume, background |
+| `batch_bands.csv` | one line per measured box of every input: image, row, protein, lane, box position, raw volume and band intensity, background |
 
 The command ends with exit code 0 when every input was exported.
 
