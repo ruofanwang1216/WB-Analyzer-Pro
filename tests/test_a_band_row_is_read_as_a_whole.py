@@ -213,6 +213,28 @@ class ABandRowIsReadAsAWholeFlowTests(FlowCase):
         with patch("core.lane_count.runs_of_the_row", return_value=row):
             self.assertEqual(self._drag(window, 3, 4), placed)
 
+    def test_a_box_of_the_row_does_not_reach_into_the_box_beside_it(self) -> None:
+        # On a real blot two lanes were boxed where the row showed one band:
+        # the one box of the row took the place of the first placed box and
+        # lay over the second (11 columns of it), and read a third more.
+        window = self._open(band_row(), detect=False)
+        with patch.object(QuantifyMixin, "_read_with_its_row", as_placed):
+            placed = self._drag(window, 3, 4)
+        in_region = QuantifyMixin._boxes_in_region
+
+        def placing(self, slot_index, pixels, roi, *more):
+            found = in_region(self, slot_index, pixels, roi, *more)
+            if roi.width() > 200:
+                # As if the row gave the third lane a box that reaches columns into the fourth.
+                rect = found["frames"][2]["bands"][0]["band_rect"]
+                found["frames"][2]["bands"][0]["band_rect"] = rect.adjusted(0.0, 0.0, 14.0, 0.0)
+            return found
+
+        with patch.object(QuantifyMixin, "_boxes_in_region", placing):
+            some = self._drag(window, 3, 4)
+        self.assertEqual(some, placed)
+        self.assertLessEqual(some[0][0] + some[0][2], some[1][0] + 1.0)
+
     def test_the_lane_count_that_was_typed_stays(self) -> None:
         window = self._open(band_row(), detect=False)
         whole = self._drag(window, 1, 8)

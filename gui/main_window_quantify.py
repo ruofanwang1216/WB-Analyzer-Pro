@@ -1208,8 +1208,11 @@ class QuantifyMixin:
         beside them: what it holds is the say of the user), where the row
         cannot be read,
         where a run of it does not give one box for each of its lanes or
-        gives boxes cut off at an edge, and where a box of the row inside
-        the region is on the band of no box that was placed, or of two.
+        gives boxes cut off at an edge, where a box of the row inside the
+        region is on the band of no box that was placed, or of two, and
+        where a box of the row would reach more than a column further into
+        the box beside it than the placed boxes did (the row then shows one
+        band where two lanes were boxed).
         """
         from core.lane_count import runs_of_the_row
 
@@ -1310,6 +1313,16 @@ class QuantifyMixin:
                 taken[on[0]] = frame
         if not taken:
             return placed
+        # No box that the row gives may reach into the box beside it further
+        # than the two boxes that were placed there did: the row then shows
+        # one band where two lanes were boxed, and the placed boxes stay.
+        for position in range(len(frames) - 1):
+            if position not in taken and position + 1 not in taken:
+                continue
+            left = taken.get(position, frames[position])["bands"][0]["band_rect"]
+            right = taken.get(position + 1, frames[position + 1])["bands"][0]["band_rect"]
+            if left.right() - right.left() > max(0.0, rects[position].right() - rects[position + 1].left()) + 1.0:
+                return placed
         chosen = []
         for position, frame in enumerate(frames):
             new = taken.get(position)

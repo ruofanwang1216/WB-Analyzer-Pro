@@ -621,8 +621,10 @@ only: nothing outside the box is counted. So:
   placed. All boxes stay as they were placed where the region does not hold
   the middle of the band row (it was dragged through the bands or beside
   them), where the row cannot be read, where a run does not give one box
-  for each of its lanes, and where a box of the row lies on the band of no
-  box that was placed, or of two. Whole-image **Detect Band** does not take
+  for each of its lanes, where a box of the row lies on the band of no box
+  that was placed, or of two, and where a box of the row would reach more
+  than a column further into the box beside it than the placed boxes did
+  (the row then shows one band where two lanes were boxed). Whole-image **Detect Band** does not take
   this step: the 234 boxes of the 24 sample blots are what they were, digit
   for digit. A drag takes 0.2 to 0.8 s longer (measured on four blots).
   Checked, the build before against this one. On the scan with a faint row
