@@ -411,3 +411,154 @@ def lanes_in_region(
             "from": "row above" if bottom < y1 + 0.5 * (y2 - y1) else "row below",
         }
     return result
+
+
+#: A band beside the lanes that were dragged is the next lane of their row
+#: where its middle lies between these shares of a lane from the middle of
+#: the lane before it.
+NEXT_LANE = (0.6, 1.45)
+#: ... and it is at least this share of a band wide: a speck is no lane.
+LANE_WIDTH = 0.3
+#: Rows that the region of a band row has to spare above and below it, as a
+#: share of the height of the row, and at least.
+ROW_ROOM = (0.35, 3)
+#: Columns that it has to spare at each side.
+SIDE_ROOM = 4.0
+
+
+def runs_of_the_row(
+    pixels: np.ndarray,
+    rows: tuple[float, float],
+    lanes: list[tuple[float, float]],
+    *,
+    light_on_dark: bool | None = None,
+) -> dict[str, Any] | None:
+    """The whole band row of which ``lanes`` are some: its rows, and its runs of lanes.
+
+    ``rows`` is (first row, row after the last) of a region round the band
+    row, ``lanes`` the (left, right) columns of the boxes placed on some of
+    its lanes.  The bands of the row are read across the whole width of the
+    image (``bands_along``), in the rows that the row itself gives (its own
+    rows and ``ROW_ROOM`` above and below, read again until they stay).
+
+    A run is a stretch of the row in which every lane shows its band: from
+    the lanes given the row is followed to the left and to the right, lane by
+    lane, for as long as the next band lies a lane further on (``NEXT_LANE``)
+    and is no speck (``LANE_WIDTH``).  Lanes given that have an empty lane
+    between them belong to two runs.
+
+    Returns ``{"rows", "runs"}``: ``rows`` the (first row, row after the
+    last) of the region of the row, and each run ``{"left", "right", "count",
+    "given", "lane"}``: the columns of its region, how many lanes it has,
+    which of the lanes given (by position, left to right) lie in it, and how
+    wide a lane is.  None where the row could not be read, or the lanes
+    given tell no lane width (one lane, and fewer than two bands in the row).
+    """
+    gray = lad._to_float_gray(pixels)
+    img_h, img_w = gray.shape
+    top = max(0, int(np.floor(rows[0])))
+    bottom = min(img_h, int(np.ceil(rows[1])))
+    lanes = sorted((float(left), float(right)) for left, right in lanes)
+    if not lanes or bottom - top < 6:
+        return None
+    if light_on_dark is None:
+        light_on_dark = whole_image.image_light_on_dark(pixels)
+    found = None
+    seen: list[tuple[int, int]] = []
+    for _again in range(4):
+        seen.append((top, bottom))
+        found = _row_count(gray, (0, top, img_w, bottom), light_on_dark, drawn_by_hand=True)
+        if found is None:
+            return None
+        first, last = found["row"]
+        room = max(ROW_ROOM[1], int(round(ROW_ROOM[0] * (last - first + 1))))
+        again = (max(0, first - room), min(img_h, last + 1 + room))
+        if again in seen or again[1] - again[0] < 6:
+            break
+        top, bottom = again
+    spans = sorted(_band_spans(found))
+    middle_of = [0.5 * (first + last) for first, last in spans]
+    box_middles = [0.5 * (left + right) for left, right in lanes]
+    if len(lanes) >= 2:
+        lane = float(np.median(np.diff(box_middles)))
+    elif len(spans) >= 2:
+        lane = float(np.median(np.diff(middle_of)))
+    else:
+        return None
+    if lane < 4:
+        return None
+    band = float(found["width"]) or float(np.median([last - first + 1 for first, last in spans]))
+    # Where each lane given has its band: the band that the row shows in its
+    # box (the widest, where it shows several pieces), or the middle of the box.
+    at: list[float] = []
+    for (left, right), middle in zip(lanes, box_middles):
+        held = [
+            (last - first, 0.5 * (first + last)) for first, last in spans
+            if left <= 0.5 * (first + last) <= right
+        ]
+        at.append(max(held)[1] if held else middle)
+
+    def followed(start: float, step: int, until: float | None) -> list[float]:
+        on: list[float] = []
+        here = start
+        order = range(len(spans)) if step > 0 else range(len(spans) - 1, -1, -1)
+        for index in order:
+            gap = step * (middle_of[index] - here)
+            if gap < NEXT_LANE[0] * lane:
+                continue    # before the start, or in the lane of the band before it
+            if until is not None and step * (until - middle_of[index]) < NEXT_LANE[0] * lane:
+                break       # the lane of the next lane given
+            first, last = spans[index]
+            if gap > NEXT_LANE[1] * lane or last - first + 1 < LANE_WIDTH * band:
+                break
+            here = middle_of[index]
+            on.append(here)
+        return on
+
+    def runs_with(lane: float) -> list[dict[str, Any]]:
+        groups: list[list[int]] = [[0]]
+        for position in range(1, len(lanes)):
+            # Lanes given that lie more than a lane apart: the row is followed
+            # from one towards the other; where it does not get there, an
+            # empty lane lies between them, and they are in two runs.
+            between = followed(at[position - 1], +1, at[position])
+            reached = (between[-1] if between else at[position - 1])
+            if at[position] - reached > NEXT_LANE[1] * lane:
+                groups.append([position])
+            else:
+                groups[-1].append(position)
+        runs = []
+        for group in groups:
+            before = followed(at[group[0]], -1, None if group[0] == 0 else at[group[0] - 1])
+            after = followed(
+                at[group[-1]], +1, None if group[-1] == len(lanes) - 1 else at[group[-1] + 1])
+            inside: list[float] = []
+            for one, other in zip(group, group[1:]):
+                inside += followed(at[one], +1, at[other])
+            along = sorted(before + [at[position] for position in group] + inside + after)
+            runs.append({"along": along, "given": list(group)})
+        return runs
+
+    # The lane width that two boxes give is a rough one: it is read again
+    # from the lanes that were followed, until it stays.
+    runs = runs_with(lane)
+    for _again in range(4):
+        steps = [step for run in runs for step in np.diff(run["along"])]
+        if len(steps) < 2:
+            break
+        read = float(np.median(steps))
+        if abs(read - lane) < 0.25 or read < 4:
+            break
+        lane = read
+        runs = runs_with(lane)
+    return {
+        "rows": (int(top), int(bottom)),
+        "runs": [
+            {
+                "left": max(0.0, float(np.floor(run["along"][0] - 0.5 * lane - SIDE_ROOM))),
+                "right": min(float(img_w), float(np.ceil(run["along"][-1] + 0.5 * lane + SIDE_ROOM))),
+                "count": len(run["along"]), "given": run["given"], "lane": lane,
+            }
+            for run in runs
+        ],
+    }

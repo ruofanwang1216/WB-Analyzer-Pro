@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import os
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QRectF, Qt, QTimer
@@ -1170,6 +1171,109 @@ class QuantifyMixin:
             placed = again
         return placed
 
+    def _read_with_its_row(self, slot_index: int, pixels, placed: dict, kept: list[dict]) -> dict:
+        """The boxes of some lanes of a band row, as the whole row gives them.
+
+        Detect Band splits the region it is given evenly into its lanes
+        before it fits the boxes, so the same band dragged with two of its
+        neighbours and with eight could get a box that begins a column or two
+        further on, and a baseline that ends a row further on.  The band row
+        that the boxes just placed lie on is therefore read as a whole
+        (``lane_count.runs_of_the_row``): each of its runs of lanes is boxed
+        as if it had been dragged (``_boxes_in_region``, ``_off_the_tail``,
+        ``_settled_on_the_row``), in the region that the row itself gives,
+        and the boxes that this gives on the lanes that were dragged are the
+        ones that are kept.
+
+        The boxes stay as they were placed where the row cannot be read, and
+        where it does not give one box on the same band for each of them.
+        """
+        from core.lane_count import runs_of_the_row
+
+        def note(*what):  # DEBUG
+            if os.environ.get("WB_WHOLE_ROW_LOG"):
+                with open(os.environ["WB_WHOLE_ROW_LOG"], "a") as fh:
+                    fh.write(" ".join(str(x) for x in what) + "\n")
+
+        mode = os.environ.get("WB_WHOLE_ROW", "always")
+        if mode == "0":
+            return placed
+        canvas = self._image_panels[slot_index].canvas
+        size = canvas.image_scene_size()
+        frames = sorted(
+            placed["frames"],
+            key=lambda frame: frame["bands"][0]["band_rect"].left() if frame["bands"] else 0.0,
+        )
+        if size is None or not placed["found"] or any(len(f["bands"]) != 1 for f in frames):
+            return placed
+        how = dict(
+            pixels=pixels, noise=self._quant_pixel_noise(slot_index),
+            light_on_dark=bool(placed["light_on_dark"]),
+        )
+        region = self._region_round_the_row(frames, size, QRectF(placed["region"]), **how)
+        if region is None:
+            return placed
+        rects = [frame["bands"][0]["band_rect"] for frame in frames]
+        try:
+            row = runs_of_the_row(
+                pixels, (region.top(), region.bottom()),
+                [(rect.left(), rect.right()) for rect in rects],
+                light_on_dark=self._quant_image_polarity(slot_index, pixels),
+            )
+        except Exception:  # placing boxes must never take the window down
+            log.exception("Reading the whole band row failed")
+            return placed
+        note("ROW", [(r.left(), r.right()) for r in rects], (region.top(), region.bottom()), row)
+        if row is None:
+            return placed
+        runs = row["runs"]
+        if mode == "grow" and len(runs) == 1 and runs[0]["count"] == len(frames):
+            return placed
+        top, bottom = row["rows"]
+        middle = float(np.median([rect.center().y() for rect in rects]))
+        given: list[dict] = []
+        cut_rows, light_on_dark = 0, placed["light_on_dark"]
+        for run in runs:
+            whole = QRectF(run["left"], top, run["right"] - run["left"], bottom - top)
+            others = [
+                frame for frame in kept
+                if not any(whole.contains(band["band_rect"].center()) for band in frame["bands"])
+            ]
+            count = int(run["count"])
+            again = self._boxes_in_region(slot_index, pixels, whole, count, False, others, middle)
+            again = self._off_the_tail(slot_index, pixels, again, count, others)
+            again = self._settled_on_the_row(slot_index, pixels, again, count, False, others)
+            if not again["found"] or len(again["frames"]) != count:
+                note("  fallback: found", again["found"], len(again["frames"]))
+                return placed
+            if any(len(frame["bands"]) != 1 for frame in again["frames"]):
+                note("  fallback: bands")
+                return placed
+            if self._cut_off_at_an_edge(slot_index, again, others):
+                note("  fallback: cut off")
+                return placed
+            note("  run", [(f["bands"][0]["band_rect"].left(), f["bands"][0]["band_rect"].right(), f["bands"][0]["band_rect"].top(), f["bands"][0]["band_rect"].bottom()) for f in again["frames"]], again["region"].getRect())
+            given += again["frames"]
+            cut_rows += int(again["cut_rows"])
+            light_on_dark = again["light_on_dark"]
+        chosen: list[dict] = []
+        for rect in rects:
+            on = [
+                frame for frame in given
+                if rect.left() <= frame["bands"][0]["band_rect"].center().x() <= rect.right()
+            ]
+            if len(on) != 1 or any(on[0] is other for other in chosen):
+                note("  fallback: chosen", len(on))
+                return placed
+            chosen.append(on[0])
+        if not self._same_band_row(frames, chosen):
+            note("  fallback: not the same bands")
+            return placed
+        note("  applied")
+        for number, frame in enumerate(chosen, start=1):
+            frame["lane_index"] = number
+        return dict(placed, frames=chosen, cut_rows=cut_rows, light_on_dark=light_on_dark)
+
     def _off_the_tail(
         self, slot_index: int, pixels, placed: dict, lane_count: int, kept: list[dict],
     ) -> dict:
@@ -1368,6 +1472,7 @@ class QuantifyMixin:
             result = dict(
                 result, adjacent_rows=list(placed_boxes["result"].get("adjacent_rows") or []),
             )
+            placed_boxes = self._read_with_its_row(slot_index, pixels, placed_boxes, kept)
         lanes, found = placed_boxes["lanes"], placed_boxes["found"]
         if found:
             state["light_on_dark"] = placed_boxes["light_on_dark"]
