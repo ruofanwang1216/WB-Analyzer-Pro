@@ -183,7 +183,7 @@ class NoticesFlowTests(FlowCase):
         self.assertEqual(card.title(), "Lane curve of #3")
         self.assertEqual(len(canvas._auto_bg_strip_items), 2)
         # The card shows what was measured: the baseline has the two ends in
-        # the export, and what stands above it inside the box is the net volume.
+        # the export, and what stands above it inside the box is the band intensity.
         curve = card.curve()
         measured = [m for row in self._rows(window) for m in row.measurements][2]
         self.assertEqual(list(curve["ends"]), measured["Baseline rows"])

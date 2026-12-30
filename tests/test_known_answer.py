@@ -76,7 +76,7 @@ def measured(image, boxes, *, light_on_dark=True):
 
 
 def accuracy(repeats=10, typical=False, **blot):
-    """Measured ÷ true net volume per band over several noise draws.
+    """Measured ÷ true band intensity per band over several noise draws.
 
     The mean by default; ``typical`` gives the median, which one unlucky draw
     does not move.
@@ -89,7 +89,7 @@ def accuracy(repeats=10, typical=False, **blot):
     return np.median(ratios, axis=0) if typical else np.mean(ratios, axis=0)
 
 
-# ── Net volume against the truth ─────────────────────────────────────────────
+# ── Band intensity against the truth ─────────────────────────────────────────────
 
 
 def test_net_volume_on_a_flat_membrane_is_within_three_percent():
@@ -245,7 +245,7 @@ def test_the_lane_curve_shows_what_was_measured():
     # Some rows are shown beyond both ends of the baseline.
     assert curve["first_row"] < curve["ends"][0]
     assert curve["first_row"] + len(curve["values"]) - 1 > curve["ends"][1]
-    # What stands above the baseline inside the box is the net volume.
+    # What stands above the baseline inside the box is the band intensity.
     values = np.array(curve["values"], dtype=float)
     rows = curve["first_row"] + np.arange(len(values))
     baseline = np.interp(rows, curve["ends"], curve["line"])

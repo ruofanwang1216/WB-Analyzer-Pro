@@ -166,7 +166,7 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(table.table_dimensions(), (6, 1))
         self.assertTrue(table.has_generated_figure())
         self.assertEqual(window.results_panel.row_count(), 2)
-        # Brighter lanes measure more; the default value is the net volume.
+        # Brighter lanes measure more; the default value is the band intensity.
         values = list(rows[0].values().values())
         self.assertEqual(values, sorted(values))
         self.assertEqual(self._cell(window, 0, 0), f"{values[0]:.2f}".rstrip("0").rstrip("."))

@@ -210,7 +210,7 @@ def test_a_box_whose_profile_only_falls_from_its_edge_stays_on_it():
 
 
 def measured_rows(image, boxes, rows_of=None):
-    """Net volume and the two ends of the baseline of each box, as the window measures them."""
+    """Band intensity and the two ends of the baseline of each box, as the window measures them."""
     rows_of = [1] * len(boxes) if rows_of is None else rows_of
     rois = [{"profile": {"rect": box}, "band": row} for box, row in zip(boxes, rows_of)]
     measure.set_baseline_reach(image, rois, noise=60.0)

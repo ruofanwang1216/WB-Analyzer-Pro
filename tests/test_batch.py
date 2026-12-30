@@ -180,7 +180,7 @@ class BatchRunTests(FlowCase):
         self.assertEqual(first["chart"][0]["control_group_is"], CONTROL_CHOSEN)
         # Raw volumes are no longer offered: the file opens with the band intensity.
         self.assertEqual(first["value_used"], "net_volume")
-        # The blot after it: default names, the first group as control group, net volumes.
+        # The blot after it: default names, the first group as control group, band intensities.
         self.assertEqual(second["chart"][0]["control_group"], "Group A")
         self.assertEqual(second["chart"][0]["control_group_is"], CONTROL_AUTOMATIC)
         self.assertEqual(second["chart"][0]["groups"][2], "Group C")

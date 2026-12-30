@@ -1,4 +1,4 @@
-"""The second range: the net volume when only the sides of the box are moved.
+"""The second range: the band intensity when only the sides of the box are moved.
 
 The full range (26 boxes beside the drawn one, each with its own baseline)
 also holds what the top and bottom of the box do.  The sideways range lays
