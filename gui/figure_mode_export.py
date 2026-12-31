@@ -49,18 +49,21 @@ class FigureExportMixin:
     # ── Used by the app-wide Export ───────────────────────────────────────────
 
     def figure_crops(self) -> list[dict]:
-        """Every placed blot: its image file, its label and the cropped region."""
+        """Every placed blot: its image file, what the figure names it and the cropped region."""
         crops: list[dict] = []
         if self._project is None:
             return crops
-        for panel in self._project.panels:
-            for slot in panel.blot_slots:
+        hidden = self._canvas.hidden_text_keys()
+        for panel_index, panel in enumerate(self._project.panels):
+            headings = self._project.panel_headings(panel_index, hidden)
+            for slot_index, slot in enumerate(panel.blot_slots):
                 box = slot.bounding_box
                 if not slot.source_image_path or box is None:
                     continue
                 crops.append({
                     "image_path": slot.source_image_path,
-                    "label": slot.label,
+                    "label": self._project.shown_label(panel_index, slot_index),
+                    "headings": headings,
                     "box": (float(box.x), float(box.y), float(box.w), float(box.h)),
                     "image_transform": slot.image_transform,
                     "geometry_transform": slot.geometry_transform,

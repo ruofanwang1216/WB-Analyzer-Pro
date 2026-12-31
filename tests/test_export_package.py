@@ -1,6 +1,7 @@
 """One Export: the folder it writes, and the text that goes with the numbers."""
 from __future__ import annotations
 
+import copy
 import json
 import tempfile
 import unittest
@@ -418,6 +419,60 @@ class ExportPackageTests(FlowCase):
             self.assertNotIn(private, labeled[0][0])
         self.assertEqual(plain[0], ("", 0))
         self.assertIn("Page 1 (pERK, GAPDH): blot1.tif: display range", methods)
+
+    def test_every_outlined_region_is_named_as_the_figure_names_it(self) -> None:
+        """Skye, Dec 31 2026: one row read "IB: MAP3K2me2/3", "IB: Protein 1", "IB: Protein 1".
+
+        Time points stand side by side and share the label column of the
+        first; the time point of a strip stands above it.
+        """
+        window = self._named_window()
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+        figure._on_use_measured_bands()
+        self._pump(0.3)
+        project = figure._project
+        first = project.panels[0]
+        first.blot_slots[0].label = "IB:  pERK"
+        project.panels = [first, copy.deepcopy(first), copy.deepcopy(first)]
+        for panel, heading in zip(project.panels, ("4h", "8h", "24h")):
+            lanes = len(panel.condition_table.headers)
+            panel.condition_table.rows = [
+                ["__groups__", f"1-{lanes}", heading], ["", *["+"] * lanes]
+            ]
+        for panel in project.panels[1:]:
+            for number, slot in enumerate(panel.blot_slots, start=1):
+                slot.label = f"IB: Protein {number}"
+        project.global_layout.panel_layout = "horizontal"
+        project.global_layout.share_ib_labels = True
+        figure._recompute_and_refresh()
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            labeled = self._pdf_pages(folder / "uncropped_blots_labeled.pdf")
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+        text = labeled[0][0]
+        self.assertNotIn("Protein1", text)
+        for tag in ("IB:pERK(4h)", "IB:pERK(8h)", "IB:pERK(24h)", "GAPDH(24h)"):
+            self.assertIn(tag, text)
+        self.assertIn("IB:pERK(4h,8h,24h),GAPDH(4h,8h,24h).Redoutlines:", text)
+        self.assertIn("Page 1 (IB: pERK (4h, 8h, 24h), GAPDH (4h, 8h, 24h)): blot1.tif", methods)
+        self.assertEqual(record["figure_crops"][2]["headings"], ["8h"])
+        self.assertEqual(record["figure_crops"][2]["label"], "IB:  pERK")
+
+        # A heading taken off the figure names nothing; a panel's own labels do when not shared.
+        key = (1, None, None, 0, 2, "condition_cell")
+        figure._canvas._hidden_text_keys.add(key)
+        project.global_layout.share_ib_labels = False
+        crops = figure.figure_crops()
+        self.assertEqual((crops[2]["label"], crops[2]["headings"]), ("IB: Protein 1", []))
+        project.panels[0].condition_table.rows.insert(
+            0, ["__cross_groups__", "0:1-1:1", "HEK293", "2:1-2:1", "HeLa"]
+        )
+        self.assertEqual(project.panel_headings(0), ["HEK293", "4h"])
+        self.assertEqual(project.panel_headings(2), ["HeLa", "24h"])
 
     def test_the_imported_files_go_into_the_package_unchanged(self) -> None:
         window = self._named_window()

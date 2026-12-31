@@ -21,7 +21,7 @@ dataclasses.asdict().
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Iterable, Literal
 
 
 # ── Stable back-reference ────────────────────────────────────────────────────
@@ -221,6 +221,59 @@ class FigureProject:
             return self.panels[panel_idx].blot_slots[slot_idx]
         except IndexError:
             return None
+
+    def shown_label(self, panel_idx: int, slot_idx: int) -> str:
+        """The antibody label the figure shows beside a strip.
+
+        Panels side by side share one label column, which shows the labels of
+        the first panel; the other panels keep their unseen "IB: Protein 1".
+        """
+        layout = self.global_layout
+        if layout.panel_layout == "horizontal" and layout.share_ib_labels:
+            first = self.get_slot(0, slot_idx)
+            if first is not None:
+                return first.label
+        return self.panels[panel_idx].blot_slots[slot_idx].label
+
+    def panel_headings(self, panel_idx: int, hidden: Iterable[tuple] = ()) -> list[str]:
+        """What stands above a panel's lanes ("48h"), top row first; its title if there is none.
+
+        ``hidden`` holds the keys of the texts taken off the figure.
+        """
+        hidden = set(hidden)
+        headings: list[str] = []
+
+        def add(text: str, owner: int, row: int | None, col: int | None, field_name: str) -> None:
+            text = " ".join(str(text).split())
+            key = SourceRef(
+                panel_idx=owner, table_row=row, table_col=col, field=field_name
+            ).key()
+            if text and key not in hidden and text not in headings:
+                headings.append(text)
+
+        if self.global_layout.show_condition_table:
+            for owner, panel in enumerate(self.panels):
+                rows = panel.condition_table.rows if panel.condition_table is not None else []
+                for row_index, row in enumerate(rows):
+                    kind = row[0] if row else ""
+                    across = kind in {"__cross_groups__", "__cross_groups_level__"}
+                    within = kind in {"__groups__", "__groups_level__"} and owner == panel_idx
+                    if not across and not within:
+                        continue
+                    first = 2 if kind.endswith("_level__") else 1
+                    for col in range(first, len(row) - 1, 2):
+                        if across:
+                            try:
+                                start, end = str(row[col]).split("-", 1)
+                                panels = int(start.split(":")[0]), int(end.split(":")[0])
+                            except ValueError:
+                                continue
+                            if not panels[0] <= panel_idx <= panels[1]:
+                                continue
+                        add(row[col + 1], owner, row_index, col + 1, "condition_cell")
+        if not headings:
+            add(self.panels[panel_idx].title, panel_idx, None, None, "title")
+        return headings
 
     # ── Single write-back entry-point ────────────────────────────────────
 

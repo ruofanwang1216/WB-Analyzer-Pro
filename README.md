@@ -1352,7 +1352,7 @@ is added, and no earlier export is replaced:
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide |
-| `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named; below it the protein names and what the outlines are |
+| `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named as in the figure: its label and what stands above its lanes, e.g. "IB: MAP3K2 (48h)"; below it the same names and what the outlines are |
 | `uncropped_blots_unlabeled.pdf` | the same pages in the same order, with no outlines and no text |
 | `raw_blots/` | the image files as they were imported (`.scn`, `.tif` ...), copied unchanged |
 | `<folder name>.wbexp` | the whole experiment as **Save Experiment** keeps it: open it with **Experiment → Open Experiment**, or drop it on the window, to go on editing |

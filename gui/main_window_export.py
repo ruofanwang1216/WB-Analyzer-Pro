@@ -451,6 +451,7 @@ class ExportMixin:
                 {
                     "file": self._source_file_for(crop["image_path"]).name,
                     "label": crop["label"],
+                    "headings": crop["headings"],
                     "x": crop["box"][0], "y": crop["box"][1],
                     "width": crop["box"][2], "height": crop["box"][3],
                 }
@@ -497,7 +498,7 @@ class ExportMixin:
                     return None
                 blots[key] = {
                     "path": path, "info": open_info[path], "image": _gray_qimage(pixels),
-                    "scene": scene, "regions": [], "open": True,
+                    "scene": scene, "regions": [], "proteins": {}, "open": True,
                 }
             return blots[key]
 
@@ -534,10 +535,15 @@ class ExportMixin:
                         },
                         "image": _gray_qimage(pixels),
                         "scene": QSizeF(pixels.shape[1], pixels.shape[0]),
-                        "regions": [], "open": False,
+                        "regions": [], "proteins": {}, "open": False,
                     }
             if blot is not None:
-                blot["regions"].append((crop["label"], QRectF(*crop["box"])))
+                label = " ".join(crop["label"].split())
+                shown = blot["proteins"].setdefault(label, [])
+                shown.extend(text for text in crop["headings"] if text not in shown)
+                blot["regions"].append(
+                    (self._named(label, crop["headings"]), QRectF(*crop["box"]))
+                )
         measured = self._measured_row_outlines() if figure is None else {}
         for path in open_canvas:
             if any(blot["path"] == path for blot in blots.values()):
@@ -545,14 +551,20 @@ class ExportMixin:
             blot = add_open(path)
             if blot is not None:
                 blot["regions"].extend(measured.get(path, []))
+                blot["proteins"].update((label, []) for label, _region in blot["regions"])
         return list(blots.values()), missing
 
     @staticmethod
-    def _blot_labels(blot: dict) -> list[str]:
-        """The names of the outlined regions of a blot, each once (four strips of one row)."""
-        return list(dict.fromkeys(
-            label.strip() for label, _region in blot["regions"] if label.strip()
-        ))
+    def _named(label: str, headings: list[str]) -> str:
+        """A protein and the part of the figure it stands in: "IB: pERK (48h)"."""
+        if label and headings:
+            return f"{label} ({', '.join(headings)})"
+        return label or ", ".join(headings)
+
+    def _blot_labels(self, blot: dict) -> list[str]:
+        """The proteins of a blot, each once with all its parts: "IB: pERK (4h, 8h)"."""
+        names = [self._named(label, headings) for label, headings in blot["proteins"].items()]
+        return [name for name in names if name]
 
     def _write_uncropped_blots(self, path: Path, blots: list[dict], *, labeled: bool) -> None:
         """One page per blot: the whole blot, with the shown regions outlined or as it is.
@@ -695,6 +707,7 @@ class ExportMixin:
         per_px = target.width() / scene.width()
         painter.setFont(label_font)
         metrics = painter.fontMetrics()
+        tags: list[QRectF] = []
         for label, region in regions:
             box = QRectF(
                 target.left() + region.x() * per_px, target.top() + region.y() * per_px,
@@ -712,6 +725,12 @@ class ExportMixin:
             tag = QRectF(box.left(), box.top() - height, width, height)
             if tag.top() < target.top():
                 tag.moveTop(box.bottom())
+            tag.moveRight(min(tag.right(), max(target.right(), target.left() + width)))
+            # Names of regions side by side can be wider than the regions.
+            step = height if tag.top() >= box.bottom() else -height
+            while any(tag.intersects(other) for other in tags):
+                tag.translate(0, step)
+            tags.append(tag)
             painter.fillRect(tag, QColor(255, 255, 255, 235))
             painter.setPen(_OUTLINE)
             painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, label)
