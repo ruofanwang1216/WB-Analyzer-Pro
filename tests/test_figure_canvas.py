@@ -74,9 +74,10 @@ class _FakeMouseEvent:
 
 
 class _FakeWheelEvent:
-    def __init__(self, *, angle_y: int = 0, pixel_y: int = 0) -> None:
+    def __init__(self, *, angle_y: int = 0, pixel_y: int = 0, modifiers=None) -> None:
         self._angle_y = angle_y
         self._pixel_y = pixel_y
+        self._wheel_modifiers = modifiers
         self.accepted = False
         self.ignored = False
 
@@ -85,6 +86,9 @@ class _FakeWheelEvent:
 
     def pixelDelta(self) -> QPoint:
         return QPoint(0, self._pixel_y)
+
+    def modifiers(self):
+        return self._wheel_modifiers or Qt.KeyboardModifier.NoModifier
 
     def accept(self) -> None:
         self.accepted = True
@@ -334,24 +338,32 @@ class FigureCanvasTests(unittest.TestCase):
             bool(text_item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
         )
 
-    def test_wheel_zoom_is_gentle_for_mouse_and_trackpad(self) -> None:
+    def test_scroll_moves_the_figure_and_ctrl_scroll_zooms(self) -> None:
         canvas = self._render_default_canvas()
+        canvas.resize(300, 200)
         canvas.resetTransform()
+        canvas.scale(3.0, 3.0)
+        canvas.horizontalScrollBar().setValue(canvas.horizontalScrollBar().maximum() // 2)
+        canvas.verticalScrollBar().setValue(canvas.verticalScrollBar().maximum() // 2)
+        x0 = canvas.horizontalScrollBar().value()
+        y0 = canvas.verticalScrollBar().value()
 
-        mouse_event = _FakeWheelEvent(angle_y=120)
+        mouse_event = _FakeWheelEvent(angle_y=-120)
         canvas.wheelEvent(mouse_event)
-        mouse_scale = canvas.transform().m11()
         self.assertTrue(mouse_event.accepted)
-        self.assertGreater(mouse_scale, 1.0)
-        self.assertLess(mouse_scale, 1.06)
+        self.assertAlmostEqual(canvas.transform().m11(), 3.0)
+        self.assertGreater(canvas.verticalScrollBar().value(), y0)
+        self.assertEqual(canvas.horizontalScrollBar().value(), x0)
 
-        canvas.resetTransform()
         trackpad_event = _FakeWheelEvent(pixel_y=10)
         canvas.wheelEvent(trackpad_event)
-        trackpad_scale = canvas.transform().m11()
-        self.assertTrue(trackpad_event.accepted)
-        self.assertGreater(trackpad_scale, 1.0)
-        self.assertLess(trackpad_scale, 1.03)
+        self.assertAlmostEqual(canvas.transform().m11(), 3.0)
+
+        zoom_event = _FakeWheelEvent(angle_y=120, modifiers=Qt.KeyboardModifier.ControlModifier)
+        canvas.wheelEvent(zoom_event)
+        self.assertTrue(zoom_event.accepted)
+        self.assertGreater(canvas.transform().m11(), 3.0)
+        self.assertLess(canvas.transform().m11(), 3.0 * 1.2 + 1e-9)
 
     def test_smart_guides_snap_left_alignment_and_clear(self) -> None:
         canvas = FigureCanvas()

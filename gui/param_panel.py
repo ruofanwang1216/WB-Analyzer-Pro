@@ -31,7 +31,7 @@ _HELP_TEXT = (
     "The numbers update as you change the boxes.\n"
     "Wrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\n"
     "Drag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\n"
-    "Hold Space + drag to pan. Scroll to zoom."
+    "Scroll, or hold Space + drag, to move the picture. Pinch, or hold Ctrl (Cmd on a Mac) and scroll, to zoom."
 )
 
 

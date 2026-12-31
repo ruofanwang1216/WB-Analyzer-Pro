@@ -359,6 +359,8 @@ class _InlineDisclosure(QWidget):
 class _TemplatePreviewCanvas(FigureCanvas):
     """Read-only canvas with a fixed scale for saved-template previews."""
 
+    _pinch_zoom_enabled = False
+
     def wheelEvent(self, event) -> None:
         # This is a browser preview, not a second editing canvas. Consuming
         # wheel and trackpad gestures keeps its prescribed scale fixed.
