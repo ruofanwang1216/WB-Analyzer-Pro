@@ -275,7 +275,7 @@ class ExportPackageTests(FlowCase):
             names = [name for name, _what in written]
             self.assertEqual(
                 names,
-                ["densitometry_results.xlsx", "densitometry.pzfx", "densitometry_figures/",
+                ["densitometry_results.xlsx", "densitometry_figures/",
                  "uncropped_blots_labeled.pdf", "uncropped_blots_unlabeled.pdf", "raw_blots/", f"{folder.name}.wbexp",
                  "analysis_record.json", "methods.txt"],
             )

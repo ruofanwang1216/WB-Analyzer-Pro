@@ -3566,6 +3566,11 @@ class ColumnTableWindow(QMainWindow):
             "divided_by_values": reference if divided else None,
             "ratio": ratios if divided else None,
             "chart_values": chart_values,
+            # The third row of each replicate as the table shows it, not rounded.
+            "result": [
+                [None if ratio is None or not control else ratio / control for ratio in line]
+                for line in ratios
+            ],
             "chart_shows_text": chart_text if frames is not None else "",
             "control_group": record.get("control_group") or "",
             "control_group_is": record.get("control_group_is") or "",

@@ -712,7 +712,7 @@ class DataTableTests(unittest.TestCase):
             book.close()
             summary = sheet_table(path, "Chart summary")
 
-        self.assertEqual(sheets, ["Target 1", "Band measurements", "Method"])
+        self.assertEqual(sheets, ["Target 1", "Calculations", "Band measurements", "Method"])
         self.assertEqual(list(summary["Mean"]), [1.0, 2.0, 3.0])
 
     def test_the_workbook_uses_the_names_shown_on_screen(self) -> None:
@@ -729,7 +729,7 @@ class DataTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "out.xlsx"
             table.export_table_xlsx(path)
-            sheet = pd.read_excel(path, header=None)
+            sheet = pd.concat(pd.read_excel(path, header=None, sheet_name=None).values())
             ratio = sheet_table(path, "Ratio: ")
 
         self.assertEqual(list(ratio.iloc[0, 1:]), [2.0, 4.0, 6.0])

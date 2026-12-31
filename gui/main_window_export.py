@@ -38,7 +38,6 @@ from core.report_text import (
 )
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
-from core.prism_file import write_prism_file
 from utils.logger import get_logger
 from gui.figure_generation import CHART_TIFF_DPI
 from gui.localization import MessageBox
@@ -47,7 +46,6 @@ from gui.main_window_densitometry import without_pictures
 log = get_logger(__name__)
 
 RESULTS_FILE = "densitometry_results.xlsx"
-PRISM_FILE = "densitometry.pzfx"
 CHARTS_FOLDER = "densitometry_figures"
 METHODS_FILE = "methods.txt"
 RECORD_FILE = "analysis_record.json"
@@ -853,8 +851,8 @@ class ExportMixin:
                 table.export_table_xlsx(folder / RESULTS_FILE, densitometries)
                 written.append((
                     RESULTS_FILE,
-                    "one sheet per densitometry (which file and band row each replicate is, "
-                    "its tables, the chart and the blots), then every measured box and the method",
+                    "one sheet per densitometry (its Data table, which file and band row each "
+                    "replicate is, the chart and the blots), then every measured box and the method",
                 ))
                 for section in self._kept_for_export():
                     if section["outdated_files"]:
@@ -867,15 +865,6 @@ class ExportMixin:
             # The numbers of each chart exactly as the workbook holds them: the
             # record, the methods text and the legend are written from these.
             info["chart"] = table.last_chart_records()
-
-            def write_prism() -> None:
-                if write_prism_file(folder / PRISM_FILE, densitometries):
-                    written.append((
-                        PRISM_FILE,
-                        "the same tables as a GraphPad Prism file: open it in Prism, nothing to paste",
-                    ))
-            if any(self._has_values(section) for section in densitometries):
-                attempt(PRISM_FILE, write_prism)
 
             def write_charts() -> None:
                 charts = self._write_densitometry_figures(folder / CHARTS_FOLDER, densitometries)

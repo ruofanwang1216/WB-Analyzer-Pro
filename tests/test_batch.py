@@ -109,7 +109,7 @@ class BatchRunTests(FlowCase):
         )
         export = Path(line["Export folder"])
         self.assertEqual(export, self.out / "blot")
-        for name in ("densitometry_results.xlsx", "densitometry.pzfx", "densitometry_figures/",
+        for name in ("densitometry_results.xlsx", "densitometry_figures/",
                      "figure.pdf", "uncropped_blots_labeled.pdf", "analysis_record.json",
                      "methods.txt"):
             self.assertTrue((export / name).exists(), name)

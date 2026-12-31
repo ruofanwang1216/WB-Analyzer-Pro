@@ -13,7 +13,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
@@ -22,10 +21,9 @@ from PIL import Image
 from PySide6.QtCore import QRectF
 
 from core.densitometry_workbook import (
-    group_headers, name_sheets, replicate_label, row_source, section_files, section_keys, write_workbook,
+    data_table, group_headers, row_source, section_files, section_keys, write_workbook,
 )
 from core.experiment_file import read_manifest
-from core.prism_file import write_prism_file
 from test_lane_auto_detect import _synthetic_blot
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 
@@ -59,20 +57,50 @@ def _cells(sheet) -> list[list]:
     return [list(row) for row in sheet.iter_rows(values_only=True)]
 
 
+def _data_rows(sheet, position: int) -> list[list]:
+    """The rows of the Data table of a densitometry sheet, by their place in each replicate.
+
+    0 is the target row and -1 the row "Ratio" (or "Relative"); the header comes first.
+    """
+    block = [row for row in _block(sheet, "Data table") if row[1] is not None]
+    header = [name for name in block[0] if name is not None]
+    starts = [i for i, row in enumerate(block) if str(row[0] or "").startswith("Replicate ")]
+    ends = [*starts[1:], len(block)]
+    out = [["Replicate", *header[2:]]]
+    for first, end in zip(starts, ends):
+        lines = block[first:end]
+        if position < len(lines):
+            out.append([block[first][0], *lines[position][2: len(header)]])
+    return out
+
+
 def _block(sheet, title_start: str) -> list[list]:
     """The rows of the table under the heading that starts with ``title_start``."""
-    rows = _cells(sheet)
+    if title_start.startswith("Chart values"):
+        return _data_rows(sheet, -1)
+    if title_start.startswith("Target band intensity"):
+        return _data_rows(sheet, 0)
+    if title_start.startswith("Divided by"):
+        return _data_rows(sheet, 1)
+    if title_start.startswith(("Ratio: ", "Chart summary")):
+        # In the sheet Calculations, in the block of this densitometry.
+        rows = _cells(sheet.parent["Calculations"])
+        start = next(i for i, row in enumerate(rows)
+                     if str(row[0] or "").startswith(f"{sheet.title}: "))
+        rows = rows[start:]
+    else:
+        rows = _cells(sheet)
     start = next(i for i, row in enumerate(rows) if str(row[0] or "").startswith(title_start))
     block = []
     for row in rows[start + 1:]:
-        if row[0] is None:
+        if row[0] is None and row[1] is None:
             break
         block.append(row)
     return block
 
 
 def sheet_table(path, title_start: str, sheet: str | None = None) -> pd.DataFrame:
-    """A table of a densitometry sheet (the first sheet by default), as a data frame."""
+    """A table of a densitometry (the first sheet by default), as a data frame."""
     book = load_workbook(path)
     try:
         block = _block(book[sheet] if sheet else book.worksheets[0], title_start)
@@ -91,88 +119,66 @@ class WorkbookLayoutTests(unittest.TestCase):
         # "Group A" in another lane is a name the user gave.
         self.assertEqual(group_headers(["Group B", "Group A"]), ["Group B", "Group A"])
 
-    def test_a_replicate_names_its_file_and_band_rows(self) -> None:
+    def test_a_band_row_is_named_with_its_file(self) -> None:
         section = _section()
-        self.assertEqual(replicate_label(1, section["replicates"][0]), "Rep 1: a.scn row 1 ÷ row 2")
-        self.assertEqual(
-            replicate_label(2, section["replicates"][1]), "Rep 2: b.scn row 1 ÷ c.scn row 3"
-        )
-        self.assertEqual(replicate_label(3, {"target": {"file": "d.tif", "row": 2}}),
-                         "Rep 3: d.tif row 2")
         self.assertEqual(row_source({"file": "a.scn", "row": 2, "name": "GAPDH"}),
                          "a.scn, row 2 (GAPDH)")
         self.assertEqual(section_files(section), ["a.scn", "b.scn", "c.scn"])
 
-    def test_the_prism_file_holds_every_table(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "densitometry.pzfx"
-            count = write_prism_file(path, name_sheets([_section(), _section(protein="A<B|/C")]))
-            root = ElementTree.parse(path).getroot()
-
-        name = {"p": "http://graphpad.com/prism/Prism.htm"}
-        tables = root.findall("p:Table", name)
-        self.assertEqual((count, len(tables)), (8, 8))
-        self.assertEqual(
-            [table.find("p:Title", name).text for table in tables[:5]],
-            ["pERK: chart values", "pERK: pERK intensity", "pERK: GAPDH intensity", "pERK: ratio",
-             "A-B--C: chart values"],
-        )
-        self.assertEqual({table.get("TableType") for table in tables}, {"OneWay"})
-        chart = tables[0]
-        self.assertEqual(
-            [d.text for d in chart.findall("p:RowTitlesColumn/p:Subcolumn/p:d", name)],
-            ["Rep 1: a.scn row 1 ÷ row 2", "Rep 2: b.scn row 1 ÷ c.scn row 3"],
-        )
-        columns = chart.findall("p:YColumn", name)
-        self.assertEqual([c.find("p:Title", name).text for c in columns], ["Lane 1 (Group A)", "EGF"])
-        self.assertEqual(
-            [[d.text for d in c.findall("p:Subcolumn/p:d", name)] for c in columns],
-            [["1.0", "1.0"], ["2.0", None]],      # not measured: an empty cell, not 0
-        )
-        references = root.findall("p:TableSequence/p:Ref", name)
-        self.assertEqual([r.get("ID") for r in references], [table.get("ID") for table in tables])
-
-    def test_each_table_is_a_prism_column_table(self) -> None:
+    def test_the_sheet_holds_the_data_table_as_the_app_shows_it(self) -> None:
+        """Skye, Dec 31 2026: the format of the Data table, not several tables."""
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "densitometry_results.xlsx"
-            names = write_workbook(path, [_section()], {})
+            names = write_workbook(path, [_section(result=[[1.0, 2.0], [1.0, None]])], {})
             book = load_workbook(path)
 
         self.assertEqual(names, ["pERK"])
-        self.assertEqual(book.sheetnames, ["pERK"])
+        self.assertEqual(book.sheetnames, ["pERK", "Calculations"])
         sheet = book["pERK"]
         self.assertEqual(sheet["A1"].value, "Densitometry: pERK ÷ GAPDH")
-        chart = _block(sheet, "Chart values")
-        self.assertEqual(chart[0], ["Select this table", "Lane 1 (Group A)", "EGF"] + [None] * (len(chart[0]) - 3))
-        self.assertEqual(chart[1][:3], ["Rep 1: a.scn row 1 ÷ row 2", 1.0, 2.0])
-        self.assertEqual(chart[2][:3], ["Rep 2: b.scn row 1 ÷ c.scn row 3", 1.0, None])
-        # One click selects the group names and every value, as they are pasted into Prism.
-        link = next(row[0] for row in sheet.iter_rows() if row[0].value == "Select this table")
-        self.assertEqual(link.hyperlink.location, f"'pERK'!B{link.row}:C{link.row + 2}")
+        self.assertEqual([row[:4] for row in _cells(sheet)[3:11]], [
+            ["Data table", None, None, None],
+            ["Replicate", "Role", "Lane 1 (Group A)", "EGF"],
+            ["Replicate 1", "pERK", 10.0, 20.0],
+            [None, "GAPDH", 5.0, 5.0],
+            [None, "Ratio", 1.0, 2.0],
+            ["Replicate 2", "pERK", 12.0, None],
+            [None, "GAPDH", 6.0, 6.0],
+            [None, "Ratio", 1.0, None],
+        ])
+        headings = [row[0] for row in _cells(sheet) if row[0] and row[1] is None]
+        self.assertEqual(headings[2:], [
+            "Data table",
+            "Ratio: target ÷ what it is divided by, then ÷ the mean of the control group "
+            "(Lane 1 (Group A)).",
+            "Which blot each replicate comes from",
+            "Band rows are counted from the top of each blot, as in the Band rows list.",
+        ])
         self.assertEqual({cell.font.name for row in sheet.iter_rows() for cell in row if cell.value},
                          {"Arial"})
-        self.assertEqual(_block(sheet, "Target band intensity")[1][1:3], [10.0, 20.0])
-        self.assertEqual(_block(sheet, "Divided by: GAPDH")[2][1:3], [6.0, 6.0])
-        self.assertEqual(_block(sheet, "Ratio: pERK ÷ GAPDH")[1][1:3], [2.0, 4.0])
         sources = _block(sheet, "Which blot")
-        self.assertEqual(sources[2][:3], ["Rep 2", "b.scn, row 1 (pERK)", "c.scn, row 3 (GAPDH)"])
-        summary = _block(sheet, "Chart summary")
-        self.assertEqual(summary[1][:2], ["Lane 1 (Group A)", 1.0])
-        text = " ".join(str(cell) for row in _cells(sheet) for cell in row if cell)
+        self.assertEqual(sources[2][:3],
+                         ["Replicate 2", "b.scn, row 1 (pERK)", "c.scn, row 3 (GAPDH)"])
+        # What the chart was drawn from is in one sheet after the densitometries.
+        self.assertEqual(_block(sheet, "Ratio: pERK ÷ GAPDH")[1][1:3], [2.0, 4.0])
+        self.assertEqual(_block(sheet, "Chart summary")[1][:2], ["Lane 1 (Group A)", 1.0])
+        text = " ".join(str(cell) for row in _cells(book["Calculations"]) for cell in row if cell)
         self.assertIn("Control group Lane 1 (Group A)", text)
-        self.assertIn("GraphPad Prism", text)
+        # Kept by the first build: the row "Ratio" is what was charted.
+        self.assertEqual(data_table(_section())[1][2], ["", "Ratio", 1.0, 2.0])
 
-    def test_a_target_not_divided_has_no_ratio_table(self) -> None:
+    def test_a_target_not_divided_has_two_rows_per_replicate(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "d.xlsx"
             write_workbook(path, [_section(divided=False, divided_by="", ratio=None,
                                            divided_by_values=None)], {})
-            sheet = load_workbook(path).active
+            book = load_workbook(path)
 
-        titles = [row[0] for row in _cells(sheet) if row[0]]
+        sheet = book.worksheets[0]
         self.assertEqual(sheet["A1"].value, "Densitometry: pERK (not divided)")
+        self.assertEqual([row[1] for row in _cells(sheet)[5:9]], ["pERK", "Relative"] * 2)
+        titles = [row[0] for row in _cells(book["Calculations"]) if row[0]]
         self.assertFalse(any(str(title).startswith("Ratio") for title in titles))
-        self.assertFalse(any(str(title).startswith("Divided by") for title in titles))
 
     def test_several_densitometries_get_a_contents_sheet_and_the_rest_comes_after(self) -> None:
         kept = _section(kept=True, measured="2026-12-31 14:00")
@@ -185,7 +191,7 @@ class WorkbookLayoutTests(unittest.TestCase):
             boxes = pd.read_excel(path, sheet_name="Band measurements")
 
         self.assertEqual(names, ["pERK", "pERK (2)"])
-        self.assertEqual(book.sheetnames, ["Contents", "pERK", "pERK (2)", "Band measurements"])
+        self.assertEqual(book.sheetnames, ["Contents", "pERK", "pERK (2)", "Calculations", "Band measurements"])
         contents = _cells(book["Contents"])
         self.assertEqual(contents[4][:3], ["pERK", "pERK ÷ GAPDH", "a.scn, b.scn, c.scn"])
         self.assertIn("kept when its blots were closed", contents[4][4])
@@ -283,11 +289,11 @@ class DensitometryFlowTests(FlowCase):
         self.assertNotIn("Data table", book.sheetnames)
         sheet = book["pERK"]
         sources = _block(sheet, "Which blot")
-        self.assertEqual(sources[1][:3], ["Rep 1", "blot1.tif, row 1 (pERK)", "blot1.tif, row 2 (GAPDH)"])
-        self.assertEqual(sources[2][:3], ["Rep 2", "blot2.tif, row 1 (pERK)", "blot2.tif, row 2 (GAPDH)"])
+        self.assertEqual(sources[1][:3], ["Replicate 1", "blot1.tif, row 1 (pERK)", "blot1.tif, row 2 (GAPDH)"])
+        self.assertEqual(sources[2][:3], ["Replicate 2", "blot2.tif, row 1 (pERK)", "blot2.tif, row 2 (GAPDH)"])
         chart = _block(sheet, "Chart values")
         self.assertEqual(chart[0][1:4], ["Lane 1 (Group A)", "EGF", "Lane 3 (Group C)"])
-        self.assertEqual(chart[1][0], "Rep 1: blot1.tif row 1 ÷ row 2")
+        self.assertEqual(chart[1][0], "Replicate 1")
         self.assertAlmostEqual(np.mean([chart[1][1], chart[2][1]]), 1.0, places=9)
         # The measured values are those of the Band rows list.
         target = _block(sheet, "Target band intensity")
@@ -335,12 +341,7 @@ class DensitometryFlowTests(FlowCase):
             with Image.open(path) as picture:
                 self.assertEqual([round(value) for value in picture.info["dpi"]], [600, 600])
                 self.assertLess(np.asarray(picture.convert("L")).min(), 50)     # not an empty page
-        titles = [
-            table.findtext("{*}Title")
-            for table in ElementTree.parse(folder / "densitometry.pzfx").getroot().findall("{*}Table")
-        ]
-        self.assertIn("pERK: chart values", titles)
-        self.assertIn("pERK (2): chart values", titles)
+        self.assertFalse(list(folder.glob("*.pzfx")))       # Skye, Dec 31 2026: no Prism file
 
     def test_a_closed_blot_of_a_densitometry_is_in_the_package_with_its_file(self) -> None:
         """Measured, closed and never put into the figure: its scan still belongs to the export."""
@@ -431,7 +432,7 @@ class DensitometryFlowTests(FlowCase):
         sheet = self._export(window)["pERK"]
         self.assertEqual(
             _block(sheet, "Which blot")[1][:3],
-            ["Rep 1", "blot1.tif, row 1 (pERK)", "blot2.tif, row 1 (GAPDH)"],
+            ["Replicate 1", "blot1.tif, row 1 (pERK)", "blot2.tif, row 1 (GAPDH)"],
         )
 
     def test_two_sittings_give_two_sheets_in_the_order_they_were_measured(self) -> None:

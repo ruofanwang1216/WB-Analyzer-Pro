@@ -141,14 +141,14 @@ class ProteinFlowTests(FlowCase):
 
             sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             self.assertEqual(
-                list(sheets), ["Contents", "pERK", "ERK", "Band measurements", "Notices", "Method"]
+                list(sheets), ["Contents", "pERK", "ERK", "Calculations", "Band measurements", "Notices", "Method"]
             )
             workbook = folder / "densitometry_results.xlsx"
             for name, row in (("pERK", 1), ("ERK", 2)):
                 sources = sheet_table(workbook, "Which blot", name)
                 self.assertEqual(
                     list(sources.iloc[0]),
-                    ["Rep 1", f"blot1.tif, row {row} ({name})", "blot1.tif, row 3 (Vinculin)"],
+                    ["Replicate 1", f"blot1.tif, row {row} ({name})", "blot1.tif, row 3 (Vinculin)"],
                 )
             boxes = sheets["Band measurements"]
             self.assertEqual(list(boxes["Protein"].unique()), ["pERK", "ERK", "Vinculin"])
@@ -298,7 +298,9 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             self.assertEqual(len(sheet_table(workbook, "Chart summary")), 6)
             chart = sheet_table(workbook, "Chart values: Band intensity of each target band")
             target = sheet_table(workbook, "Target band intensity")
-            self.assertEqual(list(chart.iloc[0]), list(target.iloc[0]))
+            # The row "Relative" of the Data table, whatever the chart shows.
+            self.assertEqual(chart.iloc[0, 1], 1.0)
+            self.assertAlmostEqual(chart.iloc[0, 2], target.iloc[0, 2] / target.iloc[0, 1])
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertTrue(method["Ratio"].startswith(
                 "Not calculated: no target is divided by a loading control."
@@ -359,7 +361,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
                 list(sheet_table(workbook, "Divided by: loading control").iloc[0, 1:]), [5.0] * 6
             )
             self.assertEqual(
-                list(sheet_table(workbook, "Chart values: Ratio").iloc[:, 0]), ["Rep 1"]
+                list(sheet_table(workbook, "Chart values: Ratio").iloc[:, 0]), ["Replicate 1"]
             )
 
     def test_the_export_of_a_divided_target_describes_the_ratio(self) -> None:
@@ -435,7 +437,7 @@ class ErrorBarChoiceTests(_ReplicateCase):
             folder, _written, _skipped = window.export_package(Path(parent))
             sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             summary = sheet_table(folder / "densitometry_results.xlsx", "Chart summary")
-            facts = sheets[list(sheets)[0]].iloc[:, :2].dropna().values.tolist()
+            facts = sheets["Calculations"].iloc[:, :2].dropna().values.tolist()
             self.assertIn(["Error bars", "SEM"], facts)
             for sd, sem, n in zip(summary["SD"], summary["SEM"], summary["n"]):
                 self.assertEqual(n, 3)
