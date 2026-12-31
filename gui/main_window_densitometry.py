@@ -45,7 +45,10 @@ def _plain(value):
 
 def without_pictures(section: dict) -> dict:
     """A densitometry without its pictures: for the analysis record and for comparing."""
-    out = {key: value for key, value in section.items() if key != "chart_png"}
+    out = {
+        key: value for key, value in section.items()
+        if key not in ("chart_png", "chart_pdf", "chart_print")
+    }
     out["blots"] = [
         {key: value for key, value in blot.items() if key != "picture"}
         for blot in section.get("blots") or []

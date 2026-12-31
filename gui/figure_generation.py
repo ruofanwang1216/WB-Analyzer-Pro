@@ -2239,6 +2239,9 @@ NO_VALID_RATIO_NOTE = (
     "value above zero to divide it by. No mean is given; the chart shows NA, not a bar."
 )
 BLANK_MARK_NOTE = "† not above blank (cannot be told from empty membrane)"
+# The chart is drawn large (one replicate of six groups is about 8 x 6 inches),
+# so at the width of a journal column this is well over 1000 dpi.
+CHART_TIFF_DPI = 600.0
 
 
 def _format_value(value: float) -> str:
@@ -3553,7 +3556,6 @@ class ColumnTableWindow(QMainWindow):
             METRIC_RAW: "Raw volume (IntDen)",
             METRIC_MEAN: "Mean pixel value of the box (raw volume ÷ box area)",
         }[self._metric]
-        png = self.chart_png()
         return {
             "protein": self._target_name or name,
             "protein_id": self._target_id if self._auto_fill_checked else None,
@@ -3574,13 +3576,20 @@ class ColumnTableWindow(QMainWindow):
             "typed_over": record.get("typed_over") or [],
             "values_from": "typed" if not self._auto_fill_checked else "images",
             "value_name": value_name,
-            "chart_png": base64.b64encode(png).decode("ascii") if png else None,
+            "chart_png": self._base64(self.chart_png()),       # for the workbook
+            # The figure files of the export, also of a densitometry kept from closed blots.
+            "chart_pdf": self._base64(self.chart_pdf()),
+            "chart_print": self._base64(self.chart_png(CHART_TIFF_DPI / 72.0)),
             "replicates": [],
             "blots": [],
         }
 
+    @staticmethod
+    def _base64(data: bytes | None) -> str | None:
+        return base64.b64encode(data).decode("ascii") if data else None
+
     def chart_png(self, scale: float = 2.0) -> bytes | None:
-        """The chart as shown, as a PNG picture (for the workbook)."""
+        """The chart as shown, as a PNG picture; one point becomes ``scale`` dots."""
         if self._preview_plot is None:
             return None
         size = self._preview_plot.preferred_size(for_export=True)
@@ -3604,7 +3613,7 @@ class ColumnTableWindow(QMainWindow):
         data = QByteArray()
         buffer = QBuffer(data)
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-        image.save(buffer, "PNG")
+        image.save(buffer, "PNG", 85)       # lossless; packed quickly rather than tightly
         buffer.close()
         return bytes(data)
 
@@ -3742,52 +3751,26 @@ class ColumnTableWindow(QMainWindow):
             "summary": summary,
         }
 
-    def export_table_xlsx(self, path: Path) -> list[dict]:
-        """The densitometry workbook: one sheet per densitometry, then every box and the method.
+    def densitometries_to_export(self) -> list[dict]:
+        """Every densitometry of an export, with the name of its sheet and figure files.
 
-        The window adds to the densitometries of the table where each value
-        comes from, the blots, and those kept from closed blots
-        (``set_densitometry_provider``).  Returns the densitometries written.
+        The window adds to those of the table where each value comes from,
+        the blots, and the densitometries kept from closed blots
+        (``set_densitometry_provider``).
         """
         sections = self.export_densitometries()
         if self._densitometry_provider is not None:
             sections = self._densitometry_provider(sections)
+        return densitometry_workbook.name_sheets(sections)
+
+    def export_table_xlsx(self, path: Path, sections: list[dict] | None = None) -> None:
+        """The densitometry workbook: one sheet per densitometry, then every box and the method."""
+        if sections is None:
+            sections = self.densitometries_to_export()
         # Every measured box and how it was measured, so each number in
         # the table can be traced back to its image.
         extra = self._export_sheets_provider() if self._export_sheets_provider else {}
         densitometry_workbook.write_workbook(Path(path), sections, extra)
-        return sections
-
-    def export_figure_pdfs(self, folder: Path, stem: str = "chart") -> list[Path]:
-        """The chart of every target protein as a vector PDF; the files written.
-
-        One protein gives ``chart.pdf``; several give one file each, named
-        after the protein.
-        """
-        if not self._auto_fill_checked or len(self._proteins) <= 1:
-            path = Path(folder) / f"{stem}.pdf"
-            return [path] if self.export_current_figure_pdf(path) else []
-        shown = self._protein_id
-        typed = self._typed_cells()   # as in export_densitometries
-        written: list[Path] = []
-        names: set[str] = set()
-        for position, (key, name) in enumerate(self._proteins, start=1):
-            self.select_protein(key)
-            if key == shown:
-                self._retype(typed)
-            safe = re.sub(r"[^\w.+-]+", "_", name, flags=re.UNICODE).strip("_") or f"target_{position}"
-            candidate, counter = safe, 2
-            while candidate.casefold() in names:
-                candidate = f"{safe}_{counter}"
-                counter += 1
-            names.add(candidate.casefold())
-            path = Path(folder) / f"{stem}_{candidate}.pdf"
-            if self.export_current_figure_pdf(path):
-                written.append(path)
-        if shown is not None:
-            self.select_protein(shown)
-            self._retype(typed)
-        return written
 
     def set_export_sheets_provider(self, provider) -> None:
         """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
@@ -3867,19 +3850,22 @@ class ColumnTableWindow(QMainWindow):
     def has_generated_figure(self) -> bool:
         return self._preview_plot is not None
 
-    def export_current_figure_pdf(self, path: Path) -> bool:
-        """Write the figure as a vector PDF whose page is exactly the figure.
+    def chart_pdf(self) -> bytes | None:
+        """The chart as a vector PDF whose page is exactly the figure.
 
         One figure unit becomes one point, so text and lines stay editable and
         sharp in Illustrator or when placed in a manuscript.
         """
         if self._preview_plot is None:
-            return False
+            return None
         size = self._preview_plot.preferred_size(for_export=True)
         if size.width() <= 0 or size.height() <= 0:
-            return False
+            return None
         resolution = 300
-        writer = QPdfWriter(str(path))
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        writer = QPdfWriter(buffer)
         writer.setResolution(resolution)
         writer.setPageSize(
             QPageSize(
@@ -3893,26 +3879,20 @@ class ColumnTableWindow(QMainWindow):
         painter = QPainter()
         try:
             if not painter.begin(writer):
-                return False
+                return None
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
             factor = resolution / 72.0
             painter.scale(factor, factor)
             painter.fillRect(QRectF(0, 0, size.width(), size.height()), Qt.GlobalColor.white)
             self._preview_plot.paint_figure(painter, size, editing=False)
-            return True
         except Exception:
-            try:
-                if painter.isActive():
-                    painter.end()
-                if path.exists():
-                    path.unlink()
-            except Exception:
-                pass
-            return False
+            return None
         finally:
             if painter.isActive():
                 painter.end()
+            buffer.close()
+        return bytes(data)
 
     def _on_reset_table_clicked(self) -> None:
         """Empty the table (after asking, since it cannot be undone)."""

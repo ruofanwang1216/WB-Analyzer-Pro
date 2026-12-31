@@ -13,6 +13,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pandas as pd
@@ -21,9 +22,10 @@ from PIL import Image
 from PySide6.QtCore import QRectF
 
 from core.densitometry_workbook import (
-    group_headers, replicate_label, row_source, section_files, section_keys, write_workbook,
+    group_headers, name_sheets, replicate_label, row_source, section_files, section_keys, write_workbook,
 )
 from core.experiment_file import read_manifest
+from core.prism_file import write_prism_file
 from test_lane_auto_detect import _synthetic_blot
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 
@@ -101,6 +103,35 @@ class WorkbookLayoutTests(unittest.TestCase):
                          "a.scn, row 2 (GAPDH)")
         self.assertEqual(section_files(section), ["a.scn", "b.scn", "c.scn"])
 
+    def test_the_prism_file_holds_every_table(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "densitometry.pzfx"
+            count = write_prism_file(path, name_sheets([_section(), _section(protein="A<B|/C")]))
+            root = ElementTree.parse(path).getroot()
+
+        name = {"p": "http://graphpad.com/prism/Prism.htm"}
+        tables = root.findall("p:Table", name)
+        self.assertEqual((count, len(tables)), (8, 8))
+        self.assertEqual(
+            [table.find("p:Title", name).text for table in tables[:5]],
+            ["pERK: chart values", "pERK: pERK intensity", "pERK: GAPDH intensity", "pERK: ratio",
+             "A-B--C: chart values"],
+        )
+        self.assertEqual({table.get("TableType") for table in tables}, {"OneWay"})
+        chart = tables[0]
+        self.assertEqual(
+            [d.text for d in chart.findall("p:RowTitlesColumn/p:Subcolumn/p:d", name)],
+            ["Rep 1: a.scn row 1 ÷ row 2", "Rep 2: b.scn row 1 ÷ c.scn row 3"],
+        )
+        columns = chart.findall("p:YColumn", name)
+        self.assertEqual([c.find("p:Title", name).text for c in columns], ["Lane 1 (Group A)", "EGF"])
+        self.assertEqual(
+            [[d.text for d in c.findall("p:Subcolumn/p:d", name)] for c in columns],
+            [["1.0", "1.0"], ["2.0", None]],      # not measured: an empty cell, not 0
+        )
+        references = root.findall("p:TableSequence/p:Ref", name)
+        self.assertEqual([r.get("ID") for r in references], [table.get("ID") for table in tables])
+
     def test_each_table_is_a_prism_column_table(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "densitometry_results.xlsx"
@@ -112,9 +143,14 @@ class WorkbookLayoutTests(unittest.TestCase):
         sheet = book["pERK"]
         self.assertEqual(sheet["A1"].value, "Densitometry: pERK ÷ GAPDH")
         chart = _block(sheet, "Chart values")
-        self.assertEqual(chart[0], ["Replicate", "Lane 1 (Group A)", "EGF"] + [None] * (len(chart[0]) - 3))
+        self.assertEqual(chart[0], ["Select this table", "Lane 1 (Group A)", "EGF"] + [None] * (len(chart[0]) - 3))
         self.assertEqual(chart[1][:3], ["Rep 1: a.scn row 1 ÷ row 2", 1.0, 2.0])
         self.assertEqual(chart[2][:3], ["Rep 2: b.scn row 1 ÷ c.scn row 3", 1.0, None])
+        # One click selects the group names and every value, as they are pasted into Prism.
+        link = next(row[0] for row in sheet.iter_rows() if row[0].value == "Select this table")
+        self.assertEqual(link.hyperlink.location, f"'pERK'!B{link.row}:C{link.row + 2}")
+        self.assertEqual({cell.font.name for row in sheet.iter_rows() for cell in row if cell.value},
+                         {"Arial"})
         self.assertEqual(_block(sheet, "Target band intensity")[1][1:3], [10.0, 20.0])
         self.assertEqual(_block(sheet, "Divided by: GAPDH")[2][1:3], [6.0, 6.0])
         self.assertEqual(_block(sheet, "Ratio: pERK ÷ GAPDH")[1][1:3], [2.0, 4.0])
@@ -278,6 +314,34 @@ class DensitometryFlowTests(FlowCase):
         self.assertEqual(len(_block(sheet, "Chart values")), 3)      # header + two replicates
         self.assertEqual(len(sheet._images), 3)
 
+    def test_every_densitometry_has_its_figure_as_pdf_and_tiff(self) -> None:
+        window = self._open(self._blot(7), tiff_compression="tiff_lzw")
+        self._name_rows(window)
+        self._close(window, window._loaded_slot_indices()[0])       # kept
+        self._import_more(window, self._blot(13), name="other")     # open
+        self._name_rows(window)
+        parent = tempfile.TemporaryDirectory()
+        self.addCleanup(parent.cleanup)
+        folder, _written, _skipped = window.export_package(Path(parent.name), raw_files=False)
+
+        figures = folder / "densitometry_figures"
+        self.assertEqual(
+            sorted(path.name for path in figures.iterdir()),
+            ["pERK (2).pdf", "pERK (2).tiff", "pERK.pdf", "pERK.tiff"],
+        )
+        for path in figures.glob("*.pdf"):
+            self.assertTrue(path.read_bytes().startswith(b"%PDF"))
+        for path in figures.glob("*.tiff"):
+            with Image.open(path) as picture:
+                self.assertEqual([round(value) for value in picture.info["dpi"]], [600, 600])
+                self.assertLess(np.asarray(picture.convert("L")).min(), 50)     # not an empty page
+        titles = [
+            table.findtext("{*}Title")
+            for table in ElementTree.parse(folder / "densitometry.pzfx").getroot().findall("{*}Table")
+        ]
+        self.assertIn("pERK: chart values", titles)
+        self.assertIn("pERK (2): chart values", titles)
+
     def test_a_loading_blot_closed_after_its_target_blot_makes_no_sheet_of_its_own(self) -> None:
         # The usual two blots: one shows the target, the other its loading control.
         window = self._open(self._one_row_blot(), self._one_row_blot(), tiff_compression="tiff_lzw")
@@ -393,7 +457,7 @@ class DensitometryFlowTests(FlowCase):
         record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
         (kept,) = record["kept_densitometries"]
         self.assertEqual(len(kept["boxes"]), 24)
-        self.assertNotIn("chart_png", kept)
+        self.assertFalse({"chart_png", "chart_pdf", "chart_print"} & set(kept))
 
     def test_kept_densitometries_go_into_the_experiment_file(self) -> None:
         window = self._open(self._blot(7), self._blot(11), tiff_compression="tiff_lzw")

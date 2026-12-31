@@ -615,7 +615,19 @@ class TIFFExporter:
         if rgb.isNull():
             raise RuntimeError("TIFF export could not encode the figure snapshot.")
 
-        target = Path(output_path)
+        with Image.frombuffer(
+            "RGB", (rgb.width(), rgb.height()), rgb.constBits(),
+            "raw", "RGB", rgb.bytesPerLine(), 1,
+        ) as source:
+            self._save(source, Path(output_path), dpi)
+
+    def export_png(self, data: bytes, output_path: str, *, dpi: float = EXPORT_DPI) -> None:
+        """Save a picture held as PNG data as an RGB TIFF with lossless LZW compression."""
+        with Image.open(io.BytesIO(data)) as picture:
+            self._save(picture.convert("RGB"), Path(output_path), float(dpi))
+
+    @staticmethod
+    def _save(source: Image.Image, target: Path, dpi: float) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(
             prefix=f".{target.stem}-",
@@ -624,25 +636,15 @@ class TIFFExporter:
         )
         os.close(fd)
         try:
-            source = Image.frombuffer(
-                "RGB", (rgb.width(), rgb.height()), rgb.constBits(),
-                "raw", "RGB", rgb.bytesPerLine(), 1,
+            source.save(
+                tmp,
+                format="TIFF",
+                compression="tiff_lzw",
+                dpi=(dpi, dpi),
             )
-            try:
-                source.save(
-                    tmp,
-                    format="TIFF",
-                    compression="tiff_lzw",
-                    dpi=(dpi, dpi),
-                )
-            finally:
-                source.close()
             with Image.open(tmp) as check:
                 check.load()
-                if check.format != "TIFF" or check.size != (
-                    image.width(),
-                    image.height(),
-                ):
+                if check.format != "TIFF" or check.size != source.size:
                     raise RuntimeError("TIFF export produced an invalid image.")
             os.replace(tmp, target)
         finally:

@@ -30,16 +30,24 @@ from openpyxl import Workbook
 from openpyxl.drawing.image import Image as SheetImage
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 PRISM_NOTE = (
-    "To use a table in GraphPad Prism: make a Column table, select here from the first "
-    "group name to the last value (without the Replicate column), copy, click the title of "
-    "the first column in Prism and paste. The group names become the column titles."
+    "For GraphPad Prism: open densitometry.pzfx of the same export; it holds all these tables. "
+    "Or copy one from here: click \"Select this table\", copy, and paste into an empty Column "
+    "table in Prism. The group names become the column titles."
 )
+SELECT_TABLE = "Select this table"
+# The sheets after the densitometries (and the list in front of them).
+_OTHER_SHEETS = ("Contents", "Band measurements", "Notices", "Method")
 _DEFAULT_GROUP = re.compile(r"Group ([A-Z]+)")
+# Named in every cell: without a name Excel takes the font of the computer's
+# language, which on a Chinese one is SimSun, also for English text.
+_FONT = "Arial"
 _TITLE = Font(bold=True, size=14)
 _HEADING = Font(bold=True, size=11)
 _HEADER = Font(bold=True)
+_LINK = Font(color="0563C1", underline="single", bold=True)
 _MUTED = Font(italic=True, color="666666")
 _WARNING = Font(bold=True, color="C00000")
 _HEADER_FILL = PatternFill("solid", fgColor="E8EEF2")
@@ -147,9 +155,24 @@ def outdated_text(section: dict) -> str:
     )
 
 
+def name_sheets(sections: list[dict]) -> list[dict]:
+    """The densitometries, each with the name of its sheet ("sheet"): its protein, used once.
+
+    The files of its figure have the same name, so no character is in it that
+    a file name cannot hold.
+    """
+    used = {name.casefold() for name in _OTHER_SHEETS}
+    return [
+        section if section.get("sheet") else
+        {**section, "sheet": _sheet_name(section.get("protein") or f"Target {position}", used)}
+        for position, section in enumerate(sections, start=1)
+    ]
+
+
 def _sheet_name(base: str, used: set[str]) -> str:
-    clean = re.sub(r"[\[\]:*?/\\]", "-", base).strip().strip("'") or "Densitometry"
-    name = clean[:31]
+    clean = re.sub(r'[\[\]:*?/\\<>|"\x00-\x1f]', "-", base).strip().strip("'").rstrip(". ")
+    clean = clean or "Densitometry"
+    name = clean[:31].rstrip(". ")
     candidate, counter = name, 2
     while candidate.casefold() in used:
         tail = f" ({counter})"
@@ -169,7 +192,8 @@ def _number(value: Any) -> float | None:
     return None if math.isnan(number) or math.isinf(number) else number
 
 
-def _decoded(data: str | bytes | None) -> bytes | None:
+def decoded(data: str | bytes | None) -> bytes | None:
+    """A picture (or PDF) of a densitometry, kept as base64 text."""
     if not data:
         return None
     if isinstance(data, bytes):
@@ -265,6 +289,40 @@ def _matrix(lines: list | None, replicates: int, groups: int) -> list[list[float
     return out
 
 
+def section_tables(
+    section: dict,
+) -> tuple[list[str], list[str], list[tuple[str, str, list[list[float | None]]]]]:
+    """The tables of one densitometry, as the workbook and the Prism file hold them.
+
+    Returns the column titles (groups), the row titles (replicates) and the
+    tables: (what it is in short, its title, values by replicate and group).
+    """
+    groups = list(section.get("groups") or [])
+    replicates = list(section.get("replicates") or [])
+    count = max(len(replicates), len(section.get("target") or []))
+    labels = [replicate_label(number, replicates[number - 1] if number <= len(replicates) else None)
+              for number in range(1, count + 1)]
+    protein = section.get("protein") or "Target"
+    other = section.get("divided_by") or "loading control"
+    # "Band intensity (net volume)" is "net volume" beside a title that says band intensity.
+    volume = re.sub(r"^Band intensity \((.*)\)$", r"\1",
+                    section.get("value_name") or "Band intensity (net volume)")
+    tables: list[tuple[str, str, list | None]] = []
+    if section.get("chart_values") is not None:
+        tables.append(("chart values",
+                       f"Chart values: {section.get('chart_shows_text') or 'as charted'}",
+                       section["chart_values"]))
+    tables.append((f"{protein} intensity", f"Target band intensity: {protein} ({volume})",
+                   section.get("target")))
+    if section.get("divided"):
+        tables.append((f"{other} intensity", f"Divided by: {other} ({volume})",
+                       section.get("divided_by_values")))
+        tables.append(("ratio", f"Ratio: {protein} ÷ {other}", section.get("ratio")))
+    return group_headers(groups), labels, [
+        (kind, title, _matrix(lines, count, len(groups))) for kind, title, lines in tables
+    ]
+
+
 def _one_page_wide(sheet) -> None:
     """Printed, or saved as PDF, the sheet is one page wide: tables beside pictures."""
     sheet.page_setup.orientation = "landscape"
@@ -276,22 +334,16 @@ def _one_page_wide(sheet) -> None:
 def write_section(sheet, section: dict) -> None:
     """One densitometry: where it comes from, its tables for Prism, its chart and blots."""
     groups = list(section.get("groups") or [])
-    headers = group_headers(groups)
+    headers, labels, tables = section_tables(section)
     replicates = list(section.get("replicates") or [])
-    count = max(len(replicates), len(section.get("target") or []))
-    labels = [replicate_label(number, replicates[number - 1] if number <= len(replicates) else None)
-              for number in range(1, count + 1)]
-    value_name = section.get("value_name") or "Band intensity (net volume)"
+    count = len(labels)
     divided = bool(section.get("divided"))
-    protein = section.get("protein") or "Target"
     summary = section.get("summary") or []
     # The file names wrap in their cells rather than widen the columns of the groups.
     widths = [max(34, min(56, max((len(label) for label in labels), default=10) + 4)), 34,
               34 if divided else 20]
     widths += [20] * (max(1 + len(groups), 7 if summary else 0) - len(widths))
     writer = _Writer(sheet, widths)
-    # "Band intensity (net volume)" is "net volume" beside a title that says band intensity.
-    volume = re.sub(r"^Band intensity \((.*)\)$", r"\1", value_name)
 
     writer.text(f"Densitometry: {sheet_title(section)}", _TITLE)
     if section.get("kept"):
@@ -324,7 +376,7 @@ def write_section(sheet, section: dict) -> None:
                 _MUTED)
     writer.gap()
 
-    facts = [("Values", value_name)]
+    facts = [("Values", section.get("value_name") or "Band intensity (net volume)")]
     if section.get("chart_shows_text"):
         facts.append(("The chart shows", section["chart_shows_text"]))
     if section.get("control_group"):
@@ -347,23 +399,15 @@ def write_section(sheet, section: dict) -> None:
     writer.paragraph(PRISM_NOTE, _MUTED)
     writer.gap()
 
-    blocks: list[tuple[str, list]] = []
-    if section.get("chart_values") is not None:
-        blocks.append((f"Chart values: {section.get('chart_shows_text') or 'as charted'}",
-                       section["chart_values"]))
-    blocks.append((f"Target band intensity: {protein} ({volume})", section.get("target")))
-    if divided:
-        blocks.append((
-            f"Divided by: {section.get('divided_by') or 'loading control'} ({volume})",
-            section.get("divided_by_values"),
-        ))
-        blocks.append((f"Ratio: {protein} ÷ {section.get('divided_by') or 'loading control'}",
-                       section.get("ratio")))
-    for title, lines in blocks:
+    for _kind, title, values in tables:
         writer.text(title, _HEADING)
-        matrix = _matrix(lines, count, len(groups))
-        writer.table(["Replicate", *headers],
-                     [[labels[rep], *matrix[rep]] for rep in range(count)])
+        first = writer.row
+        writer.table([SELECT_TABLE, *headers],
+                     [[label, *line] for label, line in zip(labels, values)])
+        if groups and count:
+            # A link to the cells themselves: one click selects them, titles included.
+            corner = f"{get_column_letter(1 + len(groups))}{first + count}"
+            _link(sheet.cell(first, 1), sheet.title, f"B{first}:{corner}")
         writer.gap()
 
     if summary:
@@ -389,6 +433,14 @@ def write_section(sheet, section: dict) -> None:
     _one_page_wide(sheet)
 
 
+def _link(cell, sheet_name: str, cells: str) -> None:
+    """Make a cell a link to other cells of the workbook; a click selects them."""
+    cell.hyperlink = Hyperlink(
+        ref=cell.coordinate, location="'" + sheet_name.replace("'", "''") + f"'!{cells}"
+    )
+    cell.font = _LINK
+
+
 def _picture(data: bytes, width: int) -> SheetImage | None:
     try:
         image = SheetImage(io.BytesIO(data))
@@ -404,7 +456,7 @@ def _place_pictures(sheet, section: dict, column: int) -> None:
     """The chart, then each blot with the band rows used outlined, beside the tables."""
     letter = get_column_letter(column)
     row = 1
-    chart = _decoded(section.get("chart_png"))
+    chart = decoded(section.get("chart_png"))
     if chart:
         sheet.cell(row, column, "Chart").font = _HEADING
         picture = _picture(chart, _CHART_PX)
@@ -417,7 +469,7 @@ def _place_pictures(sheet, section: dict, column: int) -> None:
         if blot.get("caption"):
             sheet.cell(row, column, blot["caption"]).font = _MUTED
             row += 1
-        data = _decoded(blot.get("picture"))
+        data = decoded(blot.get("picture"))
         picture = _picture(data, _BLOT_PX) if data else None
         if picture is None:
             sheet.cell(row, column, "(no picture: the image file could not be read)").font = _MUTED
@@ -443,9 +495,7 @@ def _contents(sheet, entries: list[tuple[str, dict]]) -> None:
                      if section.get("kept") else "open at export"])
     writer.table(["Sheet", "Densitometry", "Blots (files)", "Replicates", "Measured"], rows)
     for offset, (name, _section) in enumerate(entries):
-        cell = sheet.cell(5 + offset, 1)
-        cell.hyperlink = f"#'{name}'!A1"
-        cell.font = Font(color="0563C1", underline="single", bold=True)
+        _link(sheet.cell(5 + offset, 1), name, "A1")
     _one_page_wide(sheet)
 
 
@@ -457,15 +507,7 @@ def write_workbook(path: Path, sections: list[dict], extra: dict[str, pd.DataFra
     """
     book = Workbook()
     first = book.active
-    used: set[str] = set()
-    for name in extra:
-        used.add(name.casefold())
-    entries: list[tuple[str, dict]] = []
-    if len(sections) > 1:
-        used.add("contents")
-    for position, section in enumerate(sections, start=1):
-        base = section.get("protein") or f"Target {position}"
-        entries.append((_sheet_name(base, used), section))
+    entries = [(section["sheet"], section) for section in name_sheets(sections)]
     if len(sections) > 1:
         first.title = "Contents"
         _contents(first, entries)
@@ -481,8 +523,26 @@ def write_workbook(path: Path, sections: list[dict], extra: dict[str, pd.DataFra
         write_section(sheet, section)
     for name, frame in extra.items():
         _write_frame(book.create_sheet(name[:31]), frame)
+    _name_the_font(book)
     book.save(path)
     return [name for name, _section in entries]
+
+
+def _name_the_font(book: Workbook) -> None:
+    named: dict[tuple, Font] = {}
+    for sheet in book:
+        for cells in sheet.iter_rows():
+            for cell in cells:
+                if cell.value is None:
+                    continue
+                font = cell.font
+                key = (font.bold, font.italic, font.underline, font.size,
+                       font.color.rgb if font.color is not None and font.color.type == "rgb" else None)
+                if key not in named:
+                    bold, italic, underline, size, color = key
+                    named[key] = Font(name=_FONT, bold=bold, italic=italic, underline=underline,
+                                      size=(size or 11) - 1, color=color)
+                cell.font = named[key]
 
 
 def _plain(value: Any) -> Any:

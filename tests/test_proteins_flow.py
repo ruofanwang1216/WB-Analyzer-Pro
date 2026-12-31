@@ -133,11 +133,11 @@ class ProteinFlowTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             folder, written, _skipped = window.export_package(Path(parent))
             names = [name for name, _what in written]
-            self.assertIn("chart_pERK.pdf", names)
-            self.assertIn("chart_ERK.pdf", names)
-            self.assertNotIn("chart.pdf", names)
-            for name in ("chart_pERK.pdf", "chart_ERK.pdf"):
-                self.assertGreater((folder / name).stat().st_size, 0)
+            self.assertIn("densitometry_figures/", names)
+            self.assertEqual(
+                sorted(path.name for path in (folder / "densitometry_figures").iterdir()),
+                ["ERK.pdf", "ERK.tiff", "pERK.pdf", "pERK.tiff"],
+            )
 
             sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             self.assertEqual(
@@ -289,9 +289,8 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         window = self._open(self._one_row_blot())
 
         with tempfile.TemporaryDirectory() as parent:
-            folder, written, _skipped = window.export_package(Path(parent))
-            self.assertIn("chart.pdf", [name for name, _what in written])
-            self.assertGreater((folder / "chart.pdf").stat().st_size, 0)
+            folder, _written, _skipped = window.export_package(Path(parent))
+            self.assertTrue((folder / "densitometry_figures" / "Target 1.pdf").is_file())
             sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             workbook = folder / "densitometry_results.xlsx"
             self.assertEqual(list(sheets)[0], "Target 1")

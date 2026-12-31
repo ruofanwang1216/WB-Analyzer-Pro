@@ -1350,7 +1350,8 @@ is added, and no earlier export is replaced:
 | File | Content |
 | --- | --- |
 | `densitometry_results.xlsx` | one sheet per densitometry (see below), then every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels), the notices and the method |
-| `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
+| `densitometry.pzfx` | the tables of all densitometries as a GraphPad Prism file: open it in Prism, there is nothing to paste |
+| `densitometry_figures/` | the bar chart of each densitometry as a PDF (vector) and a TIFF (600 dpi), named as its sheet; also of blots whose window has been closed |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide, on which the figure covers half of the slide, or goes from margin to margin where it is too long and flat for that |
 | `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named as in the figure: its label and what stands above its lanes, e.g. "IB: MAP3K2 (48h)"; below it the same names and what the outlines are |
 | `uncropped_blots_unlabeled.pdf` | the same pages in the same order, with no outlines and no text |
@@ -1368,10 +1369,8 @@ holds:
   the Band rows list);
 - the values of the chart, the band intensities of the target and of what it is
   divided by, and their ratio, each as a table with one column per group and one
-  row per replicate: the layout of a Column table in GraphPad Prism. Select from
-  the first group name to the last value, copy, click the title of the first
-  column in Prism and paste. A group that was not renamed is called by its lane,
-  `Lane 1 (Group A)`;
+  row per replicate: the layout of a Column table in GraphPad Prism. A group that
+  was not renamed is called by its lane, `Lane 1 (Group A)`;
 - mean, SD, SEM, 95% CI and n of each group;
 - a picture of the chart, and of each blot with the band rows used outlined.
 
@@ -1384,8 +1383,12 @@ densitometry are open again, what they show now takes its place. If only some
 of them were opened again and their boxes or names changed, the sheet keeps the earlier
 values and says in red that it is out of date: open all its blots together and
 export again. Taking a blot off Uploaded Files removes its kept densitometries.
-`chart.pdf` is written for the blots that are open; the chart of a closed one is
-the picture in its sheet.
+
+**In GraphPad Prism.** Open `densitometry.pzfx`: it holds every table with the
+group names and the replicates in place; **New Graph** in Prism then draws the
+figure. To paste a single table instead, click **Select this table** in its
+sheet, copy, and paste into an empty Column table: the group names become the
+column titles. Both were tried with Prism 10.4 on macOS.
 
 The uncropped blots and `raw_blots/` hold every blot the figure was made from,
 also those whose window has been closed since (more than four blots can go into

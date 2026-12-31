@@ -25,9 +25,9 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
-from core.densitometry_workbook import sheet_title
+from core.densitometry_workbook import decoded, sheet_title
 from core.experiment_file import EXTENSION
-from core.export_engine import whole_blot_as_shown
+from core.export_engine import TIFFExporter, whole_blot_as_shown
 from core.image_transform import geometry_transform_from_dict
 from core import band_clarity, blank, box_fit, measure, provenance
 from core.quant_session import (
@@ -38,14 +38,17 @@ from core.report_text import (
 )
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
+from core.prism_file import write_prism_file
 from utils.logger import get_logger
+from gui.figure_generation import CHART_TIFF_DPI
 from gui.localization import MessageBox
 from gui.main_window_densitometry import without_pictures
 
 log = get_logger(__name__)
 
 RESULTS_FILE = "densitometry_results.xlsx"
-CHART_FILE = "chart.pdf"
+PRISM_FILE = "densitometry.pzfx"
+CHARTS_FOLDER = "densitometry_figures"
 METHODS_FILE = "methods.txt"
 RECORD_FILE = "analysis_record.json"
 FIGURE_STEM = "figure"
@@ -628,6 +631,25 @@ class ExportMixin:
         finally:
             painter.end()
 
+    # ── The densitometry figures ──────────────────────────────────────────────
+
+    @staticmethod
+    def _write_densitometry_figures(folder: Path, densitometries: list[dict]) -> int:
+        """The chart of each densitometry as a PDF and a TIFF in ``folder``; how many."""
+        count = 0
+        for section in densitometries:
+            pdf, picture = decoded(section.get("chart_pdf")), decoded(section.get("chart_print"))
+            if not pdf or not picture:
+                continue
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{section['sheet']}.pdf").write_bytes(pdf)
+            TIFFExporter().export_png(
+                picture, str(folder / f"{section['sheet']}.tiff"),
+                dpi=CHART_TIFF_DPI,
+            )
+            count += 1
+        return count
+
     # ── The imported files ────────────────────────────────────────────────────
 
     def _copy_raw_blots(self, folder: Path, blots: list[dict]) -> tuple[list[dict], list[str]]:
@@ -798,13 +820,15 @@ class ExportMixin:
         if table is not None and (
             table.has_data() or self._quant_session.has_rows() or self._kept_densitometries
         ):
+            densitometries: list[dict] = []
+
             def write_results() -> None:
-                table.export_table_xlsx(folder / RESULTS_FILE)
+                densitometries.extend(table.densitometries_to_export())
+                table.export_table_xlsx(folder / RESULTS_FILE, densitometries)
                 written.append((
                     RESULTS_FILE,
                     "one sheet per densitometry (which file and band row each replicate is, "
-                    "tables ready for GraphPad Prism, the chart and the blots), then every "
-                    "measured box and the method",
+                    "its tables, the chart and the blots), then every measured box and the method",
                 ))
                 for section in self._kept_for_export():
                     if section["outdated_files"]:
@@ -818,15 +842,28 @@ class ExportMixin:
             # record, the methods text and the legend are written from these.
             info["chart"] = table.last_chart_records()
 
-            def write_chart() -> None:
-                charts = table.export_figure_pdfs(folder, Path(CHART_FILE).stem)
-                for chart in charts:
-                    written.append((chart.name, "bar chart (vector)"))
-                if not charts:
+            def write_prism() -> None:
+                if write_prism_file(folder / PRISM_FILE, densitometries):
+                    written.append((
+                        PRISM_FILE,
+                        "the same tables as a GraphPad Prism file: open it in Prism, nothing to paste",
+                    ))
+            if any(self._has_values(section) for section in densitometries):
+                attempt(PRISM_FILE, write_prism)
+
+            def write_charts() -> None:
+                charts = self._write_densitometry_figures(folder / CHARTS_FOLDER, densitometries)
+                if charts:
+                    written.append((
+                        f"{CHARTS_FOLDER}/",
+                        f"the figure of each densitometry ({charts}), named as its sheet: PDF "
+                        f"(vector) and TIFF ({CHART_TIFF_DPI:.0f} dpi)",
+                    ))
+                else:
                     skipped.append(tr(
                         "Chart: there is no chart yet (the chart area says what is missing).", language
                     ))
-            attempt(CHART_FILE, write_chart)
+            attempt(CHARTS_FOLDER, write_charts)
         else:
             skipped.append(tr("Results and chart: no band has been measured.", language))
 
