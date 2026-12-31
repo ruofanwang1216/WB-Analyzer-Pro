@@ -1524,6 +1524,9 @@ class MainWindow(
         was_active = self._active_slot_index == slot_index
         if was_active:
             self._save_active_slot_state()
+        # Its boxes, roles and names come back when the blot is opened again.
+        self._keep_closed_blot(slot_index)
+        if was_active:
             self._active_slot_index = None
             self._image_path = None
             self._auto_detections = []

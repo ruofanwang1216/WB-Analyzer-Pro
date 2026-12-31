@@ -124,6 +124,7 @@ class UploadMixin:
         entry = self._converted_documents.pop(source_key, None)
         if not entry:
             return
+        self._forget_closed_blot(entry["source"])
         self._refresh_uploaded_files_list()
         self._status_bar.showMessage(
             f"Removed {entry['source'].name} from Uploaded Files.",
@@ -216,6 +217,8 @@ class UploadMixin:
         )
         # Nothing is detected on import: the user picks the blot and asks for it.
         self._quant_show_open_slots()
+        # A blot that was open before has its boxes, roles and names again.
+        self._restore_reopened_blot(slot_index)
         log.info(
             "TIFF load finished in viewer slot %d (%s): %s",
             slot_index + 1,

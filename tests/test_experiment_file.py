@@ -474,6 +474,111 @@ class ExperimentFlowTests(FlowCase):
         self.assertFalse(target.exists())
 
 
+class ClosedBlotTests(FlowCase):
+    """A blot whose window was closed keeps its boxes, roles and names (Skye, Dec 31 2026).
+
+    The windows hold four blots, so an experiment of more is worked through a
+    few at a time.  What was measured on a blot must still be there when the
+    blot is opened again, on the same day or from the experiment file.
+    """
+
+    _wait_opened = ExperimentFlowTests._wait_opened
+    _named_window = ExperimentFlowTests._named_window
+    _folder = ExperimentFlowTests._folder
+
+    @staticmethod
+    def _facts(window: MainWindow) -> list[tuple]:
+        return [
+            (row.name, row.role, [round(v, 3) for v in row.values().values()])
+            for row in window._quant_session.rows()
+        ]
+
+    def _slot_of(self, window: MainWindow, image_key: str) -> int:
+        return next(
+            i for i in window._loaded_slot_indices() if window._slot_states[i]["path"] == image_key
+        )
+
+    def _open_from_list(self, window: MainWindow, source: Path) -> None:
+        key = next(
+            key for key, entry in window._converted_documents.items()
+            if Path(entry["source"]).name == Path(source).name
+        )
+        window._open_uploaded_file_entry(key)
+        deadline = time.time() + 30
+        while time.time() < deadline and not window._quant_session.rows():
+            self._app.processEvents()
+            time.sleep(0.01)
+        self._pump(0.2)
+
+    def test_boxes_roles_and_names_come_back_when_the_blot_is_opened_again(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        slot = self._slot_of(window, image)
+        boxes = window._quant_boxes_signature(window._quant_state(slot))
+        facts = self._facts(window)
+        cells = [self._cell(window, 2, group) for group in range(6)]
+        self.assertTrue(boxes and facts)
+
+        window._on_panel_remove_requested(slot)
+        self._pump(0.1)
+        self.assertEqual(window._quant_session.rows(), [])
+
+        self._open_from_list(window, source)
+
+        slot = self._slot_of(window, image)
+        self.assertEqual(window._quant_boxes_signature(window._quant_state(slot)), boxes)
+        self.assertEqual(self._facts(window), facts)
+        self.assertEqual([self._cell(window, 2, group) for group in range(6)], cells)
+
+    def test_a_blot_taken_off_uploaded_files_starts_afresh(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        window._on_panel_remove_requested(self._slot_of(window, image))
+        key = next(iter(window._converted_documents))
+        window._remove_uploaded_file_entry(key)
+
+        self.assertEqual(window._kept_blots, {})
+
+    def test_the_file_holds_the_boxes_of_a_closed_blot(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        slot = self._slot_of(window, image)
+        boxes = window._quant_boxes_signature(window._quant_state(slot))
+        facts = self._facts(window)
+        # A second blot stays open: an experiment is saved with a blot in a window.
+        other_blot = self._folder() / "other.tif"
+        from PIL import Image
+        Image.fromarray(self._two_row_blot()).save(other_blot)
+        window._import_paths([str(other_blot)])
+        deadline = time.time() + 30
+        while time.time() < deadline and len(window._loaded_slot_indices()) < 2:
+            self._app.processEvents()
+            time.sleep(0.01)
+        self._pump(0.3)
+        window._on_panel_remove_requested(slot)
+        self._pump(0.1)
+
+        target = window.save_experiment(self._folder() / "closed")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        reopened = self._open()
+        self.assertTrue(reopened.open_experiment(target))
+        self._wait_opened(reopened)
+        self.assertFalse(reopened._experiment_has_unsaved_changes())
+        self.assertEqual(len(reopened._loaded_slot_indices()), 1)
+        self.assertEqual(reopened._quant_session.rows(), [])
+
+        self._open_from_list(reopened, source)
+
+        key = self._rows(reopened)[0].image_key
+        slot = self._slot_of(reopened, key)
+        self.assertEqual(reopened._quant_boxes_signature(reopened._quant_state(slot)), boxes)
+        self.assertEqual(self._facts(reopened), facts)
+
+
 class UnsavedWorkTests(FlowCase):
     def test_nothing_measured_is_nothing_to_lose(self) -> None:
         window = self._open(self._two_row_blot(), detect=False)

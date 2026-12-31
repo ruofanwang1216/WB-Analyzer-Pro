@@ -75,6 +75,10 @@ class ExperimentMixin:
         self._experiment_dirs: list[Path] = []
         # Files of an experiment that were listed but not open in a window.
         self._import_listed_only: set[str] = set()
+        # What was done to a blot whose window was closed (boxes, roles, names,
+        # display, rotation), by its imported file: put back when the blot is
+        # opened again, and saved with the experiment.
+        self._kept_blots: dict[str, dict] = {}
         self._experiment_timer = QTimer(self)
         self._experiment_timer.setInterval(80)
         self._experiment_timer.timeout.connect(self._experiment_continue_opening)
@@ -178,16 +182,7 @@ class ExperimentMixin:
                 "source": str(source),
                 "open": True,
                 "selected": slot_index == self._active_slot_index,
-                "display": image_transform_to_dict(canvas.get_image_transform_params()),
-                "geometry": geometry_transform_to_dict(canvas.get_geometry_transform()),
-                "operation_history": [
-                    dict(step) for step in slot.get("image_operation_history") or []
-                    if isinstance(step, dict)
-                ],
-                "quant": self._saved_quant_state(self._quant_state(slot_index)),
-                "rows": session_state["images"].get(
-                    slot["path"], {"roles": {}, "names": {}}
-                ),
+                **self._experiment_image_work(slot_index, session_state),
             })
         for entry in sorted(
             self._converted_documents.values(), key=lambda item: item["source"].name.lower()
@@ -196,6 +191,11 @@ class ExperimentMixin:
             if _resolved(source) not in open_sources and entry.get("display_tiff"):
                 images.append({"name": source.name, "source": str(source), "open": False})
         figure = self._experiment_figure_state(images)
+        # A blot that is not open keeps what was done to it before its window was closed.
+        for image in images:
+            kept = self._kept_blots.get(_resolved(image["source"]))
+            if kept is not None and not image.get("open", True):
+                image.update(json.loads(json.dumps(kept)))
         table = self._embedded_column_table
         return {
             "app": {"name": APP_NAME, "version": VERSION},
@@ -208,6 +208,95 @@ class ExperimentMixin:
             "table": table.state() if table is not None else None,
             "figure": figure,
         }
+
+    def _experiment_image_work(self, slot_index: int, session_state: dict | None = None) -> dict:
+        """What was done to one open image: display, rotation, boxes, roles and names."""
+        slot = self._slot_states[slot_index]
+        canvas = self._image_panels[slot_index].canvas
+        if session_state is None:
+            session_state = self._quant_session.export_state()
+        return {
+            "display": image_transform_to_dict(canvas.get_image_transform_params()),
+            "geometry": geometry_transform_to_dict(canvas.get_geometry_transform()),
+            "operation_history": [
+                dict(step) for step in slot.get("image_operation_history") or []
+                if isinstance(step, dict)
+            ],
+            "quant": self._saved_quant_state(self._quant_state(slot_index)),
+            "rows": session_state["images"].get(slot["path"], {"roles": {}, "names": {}}),
+        }
+
+    def _keep_closed_blot(self, slot_index: int) -> None:
+        """The window of a blot is being closed: keep what was done to it.
+
+        The windows hold four blots; an experiment of more is worked through
+        four at a time.  Until Dec 31 2026 closing a window forgot the boxes,
+        so the measurements of every batch but the last were gone, from the
+        screen and from the experiment file (Skye: "what I measured is gone").
+        """
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+            return      # not shown yet: nothing was done to it
+        if self._quant_dirty_slots:
+            # A box is still on its way: settle it first.
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        self._kept_blots[_resolved(self._source_file_for(path))] = json.loads(
+            json.dumps(self._experiment_image_work(slot_index))
+        )
+
+    def _forget_closed_blot(self, source: str | Path) -> None:
+        """The blot was taken off Uploaded Files: what was done to it goes with it."""
+        self._kept_blots.pop(_resolved(source), None)
+
+    def _restore_reopened_blot(self, slot_index: int, patience: int = 25) -> None:
+        """A blot whose window was closed is open again: its boxes, roles and names come back."""
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        source = _resolved(self._source_file_for(path))
+        if source not in self._kept_blots:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+            if patience > 0:
+                QTimer.singleShot(
+                    80, lambda: self._restore_reopened_blot(slot_index, patience - 1)
+                )
+            return
+        image = self._kept_blots.pop(source)
+        try:
+            self._experiment_apply_image(slot_index, image)
+            self._quant_session.restore_choices(path, {
+                **(image.get("rows") or {}), "references": {},
+            })
+        except Exception:   # the blot stays open, as a blot that is opened for the first time
+            log.exception("What was done to a reopened blot could not be put back")
+            return
+        self._refresh_quant_results()
+        self._sync_quant_controls()
+        self._quant_forget_undo(slot_index)
+
+    def _experiment_apply_image(self, slot_index: int, image: dict) -> None:
+        """Put back what was done to one image, and measure its boxes again."""
+        slot = self._slot_states[slot_index]
+        canvas = self._image_panels[slot_index].canvas
+        canvas.set_image_transform_params(image_transform_from_dict(
+            image.get("display"),
+            default_inverted=canvas.get_image_transform_params().inverted,
+        ))
+        canvas.set_geometry_transform(geometry_transform_from_dict(image.get("geometry")))
+        canvas.reset_zoom()
+        slot["image_operation_history"] = [
+            dict(step) for step in image.get("operation_history") or []
+            if isinstance(step, dict)
+        ]
+        slot["quant"] = self._restored_quant_state(image.get("quant"))
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index, refresh=False)
 
     def _experiment_figure_state(self, images: list[dict]) -> dict | None:
         """The Figure Layout figure; each strip names its image by its place in ``images``.
@@ -455,6 +544,7 @@ class ExperimentMixin:
             shutil.rmtree(folder, ignore_errors=True)
             self._experiment_dirs.remove(folder)
         self._converted_documents.clear()
+        self._kept_blots.clear()
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
         # New work is measured the default way, whatever the closed experiment used.
@@ -535,20 +625,7 @@ class ExperimentMixin:
             if slot_index is None:
                 continue
             slot = self._slot_states[slot_index]
-            canvas = self._image_panels[slot_index].canvas
-            canvas.set_image_transform_params(image_transform_from_dict(
-                image.get("display"),
-                default_inverted=canvas.get_image_transform_params().inverted,
-            ))
-            canvas.set_geometry_transform(geometry_transform_from_dict(image.get("geometry")))
-            canvas.reset_zoom()
-            slot["image_operation_history"] = [
-                dict(step) for step in image.get("operation_history") or []
-                if isinstance(step, dict)
-            ]
-            slot["quant"] = self._restored_quant_state(image.get("quant"))
-            self._quant_show_slot(slot_index)
-            self._quant_measure_slot(slot_index, refresh=False)
+            self._experiment_apply_image(slot_index, image)
             key_of[image["file"]] = slot["path"]
             rows_of[image["file"]] = image.get("rows") or {}
             if image.get("selected"):
@@ -575,6 +652,12 @@ class ExperimentMixin:
         for image, source in pending.get("listed") or []:
             if source in shown_as:
                 key_of.setdefault(image["file"], shown_as[source])
+            # What was done to it before its window was closed: back when it is opened.
+            if isinstance(image.get("quant"), dict):
+                self._kept_blots[source] = {
+                    key: image.get(key)
+                    for key in ("display", "geometry", "operation_history", "quant", "rows")
+                }
         self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:
