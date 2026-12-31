@@ -1315,6 +1315,12 @@ sets the height, and frames that are still empty take it too. A frame filled
 with the wrong bands is emptied with **Delete** (select the frame first): it
 goes back to "no image" and can be filled again.
 
+**A frame filled from a drawn region.** Drag a region round the bands on the
+blot, select a frame and press **Enter**. With **Auto** the strip is cut round
+the bands found in the region, and no side of it lies outside the region: move
+or narrow the region and press **Enter** again, and the strip follows. With
+**Manual** the strip is the region as drawn.
+
 ### Save an experiment
 
 **Experiment → Save Experiment** keeps the work in one file (`.wbexp`), in the
