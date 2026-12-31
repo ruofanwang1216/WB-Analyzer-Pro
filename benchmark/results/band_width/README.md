@@ -1,10 +1,11 @@
 # Share of a band that is measured as the band gets wider
 
-**Pre-run, not the final run.** Measured on 2026-12-25 by the app at `6ee69a8`
-(the code of the pre-run tables in `../imagej_three_ways/`), default settings,
-and ImageJ 1.54p on the same boxes. To be run again on the v1.1.0 tag.
-The app's batch table on these 110 images is the same, box for box and value
-for value, with the code the dev app held that afternoon (`c8925a6`).
+**Pre-run, not the final run.** Measured on 2026-12-30 by the app at `bba0d6b`
+(the code of the pre-run tables in `../imagej_three_ways_dec30/`), default
+settings, and ImageJ 1.54p on the same boxes. To be run again on the v1.1.0 tag.
+First measured on 2026-12-25 at `6ee69a8`: every box is the same now, ImageJ's
+columns are the same to the last digit, and the app's values moved by 3.1% at
+most (1,644 of the 1,718 boxed bands within 1%).
 
 ```
 python benchmark/width_series.py WORK --ij /path/to/ij.jar
@@ -32,7 +33,7 @@ the true amount.
    baseline takes nothing off; the box does (1% at 5 px, 2% at 30 px).
    Dip-to-dip on the lane profile, which is not held to the box's height: 0.993.
 2. **Even membrane, weak and wide band**: the app falls below its box. At
-   amount 0.05 (peak 5 times the pixel noise at 30 px): 0.97 at 16 px, 0.94 at
+   amount 0.05 (peak 5 times the pixel noise at 30 px): 0.96 at 16 px, 0.94 at
    22 px, 0.90 at 30 px (share in the box 0.97 to 0.98). Its baseline then ends
    2 to 3 px outside the box, on the tails of the band, about 11 counts over
    the membrane. Box minus background box stays at the share in the box;
@@ -43,8 +44,9 @@ the true amount.
    ball 0.96. Band on a hump: app 1.07, box minus background box 1.21, rolling
    ball 1.03. At 9 px all are within 2.5% (app 0.986 and 0.994).
 4. **A stronger band is wider** (G1; 18 px at amount 1 down to 6.6 px at 0.05):
-   the 20-fold change is read 5% too small by the app (fold 1.053), 4% by box
-   minus background box, 1% by dip-to-dip, 32% by rolling ball. With one shape
+   the 20-fold change is read 4% too small by the app (fold 1.037; 1.053 at
+   `6ee69a8`), 4% by box minus background box, 1% by dip-to-dip, 32% by rolling
+   ball. With one shape
    at every amount (G0) all but rolling ball are within 1%.
 
 ## Read with care

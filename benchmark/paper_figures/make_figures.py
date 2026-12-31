@@ -48,7 +48,8 @@ sys.path.insert(0, str(ROOT / "benchmark"))
 
 from three_ways import ratio_errors  # noqa: E402  (the same scores as tables.md)
 
-DATA = ROOT / "benchmark" / "results" / "imagej_three_ways"
+# The newest pre-run tables; after the v1.1.0 tag, the folder of the run on the tag.
+DATA = ROOT / "benchmark" / "results" / "imagej_three_ways_dec30"
 WIDTH_DATA = ROOT / "benchmark" / "results" / "band_width"  # width.csv of benchmark/width_series.py
 
 # One colour per way, the same in every panel; the app is the focal series.

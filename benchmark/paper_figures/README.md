@@ -15,8 +15,10 @@ what is missing; no number is made up for them.
 
 ## Source of the numbers
 
-Only `benchmark/results/imagej_three_ways/{syn,under,real,added}.csv` (made by
-`benchmark/three_ways.py`; another folder of such tables can be given with `--data`).
+Only `{syn,under,real,added}.csv` of the newest pre-run, now
+`benchmark/results/imagej_three_ways_dec30/` (made by `benchmark/three_ways.py`; another
+folder of such tables can be given with `--data`, and the constant `DATA` of the script
+names the default).
 The stamp takes the app commit from the first "at `xxxxxxx`" of the README beside the
 tables, or from `--numbers-commit`. Scores are computed with `three_ways.ratio_errors`,
 so they are the same as `tables.md`. `../results/summary_numbers.md` is **not** used:
@@ -38,6 +40,7 @@ No pixel of a real blot is drawn or committed here.
 |---|---|---|---|
 | Dec 24 2026, afternoon | `40caedc` | lane-profile baseline, before the nearest-low baseline ends | `18285e5` |
 | Dec 24 2026, late evening | `6ee69a8` (the dev app of that evening) | + baseline that ends at the nearest low, same boxes however a row is dragged, lane count of a band with two ends, box sides moved out to the end of the band | pre-run `025b432` |
+| Dec 30 2026, night | `bba0d6b` (the dev app of that night) | + baseline along the tail of a stronger band, a band beside a stronger one read between the lows of the lane curve itself, membrane level at a valley end, a lane read with its whole band row | `../results/imagej_three_ways_dec30/`, `../results/band_width/` |
 
 From the first to the second draft 3 of the 760 boxes of the made-up blots and 10 of
 the 234 boxes of the raw scans became wider; the weak bands under a strong one and the
@@ -68,6 +71,17 @@ quartiles. Numbers and what to read with care: `../results/band_width/README.md`
   band against the strongest of its row, measured / true; over 1 = the fold change is
   read too small.
 
+**Dec 30 2026, night: third draft, every table measured again at `bba0d6b`.** Every
+panel that is drawn has new numbers; the red boxes are the same. ImageJ's columns did not
+move where the box is the same, the app's did. What a reader sees: Fig. 2b and Fig. 4c,
+the app no longer reads the faintest added bands high (signed error at 0.3 times the
+pixel noise +84% before, +13% now); Fig. 5b, the app's line for a weak band under a
+strong one now lies below dip-to-dip at every distance and is read with the rule the
+app's table uses (40 / 16 / 4% at 10 / 12 / 15 px; the second draft drew 38 / 23 / 6%,
+read without that rule); Fig. 4b, blot S08 (low signal) reads worse, 4.3 -> 7.4%; Fig. 4i,
+the app's fold at the weakest band 1.053 -> 1.037. Fig. 2a, c, d, e and Fig. 4f to h
+moved by less than can be seen. All numbers: `../results/imagej_three_ways_dec30/README.md`.
+
 ## The other tools on the images of known amount (`make_tools_figure.py`)
 
 A second script draws one draft figure for the Supplementary: the app beside the other
@@ -78,6 +92,9 @@ and scores them the same way.
 ```
 python benchmark/paper_figures/make_tools_figure.py VALUES_FOLDER --app WAY --app-commit COMMIT --out FOLDER
 ```
+
+The app's own row is measured with `python benchmark/app_known_bands.py IMAGES SET_E_IMAGES --out VALUES_FOLDER/app.csv`
+(the boxes every tool is given, read as the app's table shows them).
 
 - One row per tool and setting (the list `TOOLS` in the script, with the versions of the
   pre-run of Dec 24 to 26 2026; change them with the formal run). Rows above the dashed
