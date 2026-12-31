@@ -1349,7 +1349,7 @@ is added, and no earlier export is replaced:
 
 | File | Content |
 | --- | --- |
-| `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels) and the method |
+| `densitometry_results.xlsx` | one sheet per densitometry (see below), then every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels), the notices and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide, on which the figure covers half of the slide, or goes from margin to margin where it is too long and flat for that |
 | `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named as in the figure: its label and what stands above its lanes, e.g. "IB: MAP3K2 (48h)"; below it the same names and what the outlines are |
@@ -1358,6 +1358,34 @@ is added, and no earlier export is replaced:
 | `<folder name>.wbexp` | the whole experiment as **Save Experiment** keeps it: open it with **Experiment → Open Experiment**, or drop it on the window, to go on editing |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
+
+**The densitometry sheets.** One target protein, with the blots it was measured
+on, is one densitometry and has one sheet, named after the protein. The sheet
+holds:
+
+- which file and which band row each replicate comes from, for the target and
+  for what it is divided by (`blot 1.scn, row 2 (GAPDH)`; rows are numbered as in
+  the Band rows list);
+- the values of the chart, the band intensities of the target and of what it is
+  divided by, and their ratio, each as a table with one column per group and one
+  row per replicate: the layout of a Column table in GraphPad Prism. Select from
+  the first group name to the last value, copy, click the title of the first
+  column in Prism and paste. A group that was not renamed is called by its lane,
+  `Lane 1 (Group A)`;
+- mean, SD, SEM, 95% CI and n of each group;
+- a picture of the chart, and of each blot with the band rows used outlined.
+
+The windows hold four blots, so more than four are measured in turns. When the
+window of a blot is closed, the densitometries it is part of are kept as they
+are (also in the `.wbexp` file), and each still gets its sheet; with more than
+one sheet, the first, **Contents**, lists them with their blots. Blots closed one
+after the other give one sheet, not several. Once all blots of a kept
+densitometry are open again, what they show now takes its place. If only some
+of them were opened again and their boxes or names changed, the sheet keeps the earlier
+values and says in red that it is out of date: open all its blots together and
+export again. Taking a blot off Uploaded Files removes its kept densitometries.
+`chart.pdf` is written for the blots that are open; the chart of a closed one is
+the picture in its sheet.
 
 The uncropped blots and `raw_blots/` hold every blot the figure was made from,
 also those whose window has been closed since (more than four blots can go into

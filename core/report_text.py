@@ -448,7 +448,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
         # The groups do not all have the same number of valid ratios.
         parts.append(
             f"Values are the {_spread(info)} of {fewest} to {most} replicates, depending on "
-            "the group (the workbook gives the n of each group, sheet Figure Summary"
+            "the group (the workbook gives the n of each group, table Chart summary per group"
             + ("; a group with one replicate has no error bar" if fewest == 1 else "")
             + "). No statistical test was applied by the software."
         )

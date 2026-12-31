@@ -141,8 +141,8 @@ class OtherMethodFlow(FlowCase):
         profile = self._measured(window)
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
-            method = pd.read_excel(folder / "results.xlsx", sheet_name="Method")
+            sheet = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Band measurements")
+            method = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Method")
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         window._set_background_method("strips")
         self._pump(0.2)
@@ -165,7 +165,7 @@ class OtherMethodFlow(FlowCase):
         self.assertNotIn("comparison", open(results_panel.__file__, encoding="utf-8").read())
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
+            sheet = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Band measurements")
         np.testing.assert_allclose(
             sheet[OTHER_METHOD_COLUMN["strips"]], [m["Net IntDen"] for m in profile], atol=0.001,
         )

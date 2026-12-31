@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QComboBox, QLabel
 from core.normalization import ERROR_SEM
 from core.quant_session import ROLE_LOADING, ROLE_TARGET, protein_id
 from test_lane_auto_detect import _synthetic_blot
+from test_densitometry_workbook import sheet_table
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 
 
@@ -138,13 +139,17 @@ class ProteinFlowTests(FlowCase):
             for name in ("chart_pERK.pdf", "chart_ERK.pdf"):
                 self.assertGreater((folder / name).stat().st_size, 0)
 
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            self.assertEqual(list(sheets)[:6], [
-                "Data table (pERK)", "Calculations (pERK)", "Summary (pERK)",
-                "Data table (ERK)", "Calculations (ERK)", "Summary (ERK)",
-            ])
-            self.assertEqual(set(sheets["Calculations (pERK)"]["Divided by"]), {"Vinculin"})
-            self.assertEqual(set(sheets["Summary (ERK)"]["Protein"]), {"ERK"})
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            self.assertEqual(
+                list(sheets), ["Contents", "pERK", "ERK", "Band measurements", "Notices", "Method"]
+            )
+            workbook = folder / "densitometry_results.xlsx"
+            for name, row in (("pERK", 1), ("ERK", 2)):
+                sources = sheet_table(workbook, "Which blot", name)
+                self.assertEqual(
+                    list(sources.iloc[0]),
+                    ["Rep 1", f"blot1.tif, row {row} ({name})", "blot1.tif, row 3 (Vinculin)"],
+                )
             boxes = sheets["Band measurements"]
             self.assertEqual(list(boxes["Protein"].unique()), ["pERK", "ERK", "Vinculin"])
             self.assertEqual(set(boxes[boxes["Protein"] == "ERK"]["Divided by"]), {"Vinculin (row 3)"})
@@ -287,18 +292,19 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             folder, written, _skipped = window.export_package(Path(parent))
             self.assertIn("chart.pdf", [name for name, _what in written])
             self.assertGreater((folder / "chart.pdf").stat().st_size, 0)
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            self.assertEqual(
-                list(sheets["Data table"]["Role"]), ["Target band", "Not divided", "Relative"]
-            )
-            self.assertEqual(set(sheets["Figure Calculations"]["Divided by"]), {"Nothing"})
-            self.assertEqual(len(sheets["Figure Summary"]), 6)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            workbook = folder / "densitometry_results.xlsx"
+            self.assertEqual(list(sheets)[0], "Target 1")
+            self.assertEqual(list(sheets["Target 1"].columns)[0], "Densitometry: Target (not divided)")
+            self.assertEqual(len(sheet_table(workbook, "Chart summary")), 6)
+            chart = sheet_table(workbook, "Chart values: Band intensity of each target band")
+            target = sheet_table(workbook, "Target band intensity")
+            self.assertEqual(list(chart.iloc[0]), list(target.iloc[0]))
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertTrue(method["Ratio"].startswith(
                 "Not calculated: no target is divided by a loading control."
             ))
             self.assertTrue(method["Chart"].startswith("Target band intensity as measured; "))
-            self.assertIn("Shown on the chart", sheets["Figure Summary"].columns)
             self.assertNotIn("Ratio left empty", method)
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
             self.assertIn("is reported without normalization to a loading control", methods)
@@ -311,12 +317,16 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         self._pump(0.05)
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertTrue(method["Chart"].startswith(
                 "Target band intensity ÷ mean target band intensity of the control group; "
             ))
-            self.assertIn("Normalized Mean", sheets["Figure Summary"].columns)
+            chart = sheet_table(
+                folder / "densitometry_results.xlsx",
+                "Chart values: Target band intensity ÷ mean target band intensity",
+            )
+            self.assertEqual(chart.iloc[0, 1], 1.0)
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
             self.assertNotIn("The chart shows the mean pixel value", methods)
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
@@ -335,15 +345,22 @@ class WithAndWithoutLoadingControlTests(FlowCase):
         self.assertTrue(table.has_generated_figure())
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertEqual(
                 method["Ratio"],
                 "Target band intensity ÷ loading-control band intensity of the same lane and replicate",
             )
             self.assertIn("Ratio left empty", method)
+            workbook = folder / "densitometry_results.xlsx"
+            self.assertTrue(
+                sheets[list(sheets)[0]].iloc[0, 0].startswith("Values typed by hand")
+            )
             self.assertEqual(
-                list(sheets["Data table"]["Role"]), ["Target band", "Loading control", "Ratio"]
+                list(sheet_table(workbook, "Divided by: loading control").iloc[0, 1:]), [5.0] * 6
+            )
+            self.assertEqual(
+                list(sheet_table(workbook, "Chart values: Ratio").iloc[:, 0]), ["Rep 1"]
             )
 
     def test_the_export_of_a_divided_target_describes_the_ratio(self) -> None:
@@ -351,7 +368,7 @@ class WithAndWithoutLoadingControlTests(FlowCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
             self.assertEqual(
                 method["Ratio"],
@@ -359,7 +376,9 @@ class WithAndWithoutLoadingControlTests(FlowCase):
             )
             self.assertTrue(method["Chart"].startswith("Ratio ÷ mean ratio of the control group; "))
             self.assertIn("Ratio left empty", method)
-            self.assertNotIn("Divided by", sheets["Figure Calculations"].columns)
+            self.assertEqual(
+                sheets[list(sheets)[0]].columns[0], "Densitometry: Target ÷ loading control"
+            )
 
 
 class _ReplicateCase(FlowCase):
@@ -415,11 +434,11 @@ class ErrorBarChoiceTests(_ReplicateCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            summary = sheets["Figure Summary"]
-            self.assertEqual(set(summary["Error bars on the chart"]), {"SEM"})
-            for sd, sem, n in zip(summary["Normalized SD"], summary["Normalized SEM"],
-                                  summary["Valid Replicates"]):
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            summary = sheet_table(folder / "densitometry_results.xlsx", "Chart summary")
+            facts = sheets[list(sheets)[0]].iloc[:, :2].dropna().values.tolist()
+            self.assertIn(["Error bars", "SEM"], facts)
+            for sd, sem, n in zip(summary["SD"], summary["SEM"], summary["n"]):
                 self.assertEqual(n, 3)
                 self.assertAlmostEqual(sem, sd / 3 ** 0.5, places=9)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
@@ -459,11 +478,11 @@ class ErrorBarChoiceTests(_ReplicateCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            summary = pd.read_excel(folder / "results.xlsx", sheet_name="Figure Summary")
+            summary = sheet_table(folder / "densitometry_results.xlsx", "Chart summary")
 
-        self.assertTrue(summary["Normalized SD"].isna().all())
-        self.assertTrue(summary["Normalized SEM"].isna().all())
-        self.assertEqual(set(summary["Valid Replicates"]), {1})
+        self.assertTrue(summary["SD"].isna().all())
+        self.assertTrue(summary["SEM"].isna().all())
+        self.assertEqual(set(summary["n"]), {1})
 
 
 class DataPointsTests(_ReplicateCase):

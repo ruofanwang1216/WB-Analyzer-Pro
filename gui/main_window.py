@@ -72,6 +72,7 @@ from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
 from gui.main_window_experiment import ExperimentMixin
+from gui.main_window_densitometry import DensitometryMixin
 from core import experiment_file
 from gui.localization import MessageBox, set_dialog_language
 
@@ -81,7 +82,8 @@ _MAX_IMAGE_PANELS = 4
 
 
 class MainWindow(
-    QuantifyMixin, ExportMixin, ExperimentMixin, ImageOperationsMixin, UploadMixin, QMainWindow
+    QuantifyMixin, ExportMixin, ExperimentMixin, DensitometryMixin, ImageOperationsMixin,
+    UploadMixin, QMainWindow
 ):
     def __init__(self) -> None:
         super().__init__()
@@ -1297,6 +1299,7 @@ class MainWindow(
         # "Divide by" under the data table is the choice of the Band rows list.
         table_window.referenceChanged.connect(self._on_quant_reference_changed)
         table_window.set_export_sheets_provider(self._quant_export_sheets)
+        table_window.set_densitometry_provider(self._workbook_densitometries)
         self._embedded_column_table = table_window
         table_window.set_language(self._language)
         table_window._show_chart_placeholder()

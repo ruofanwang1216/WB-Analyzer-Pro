@@ -107,10 +107,10 @@ class ReportTextTests(unittest.TestCase):
         self.assertEqual(len(lacking), 6)
 
     def test_document_lists_display_settings_and_files(self) -> None:
-        text = methods_document(_info(), [("results.xlsx", "data"), ("methods.txt", "this file")])
+        text = methods_document(_info(), [("densitometry_results.xlsx", "data"), ("methods.txt", "this file")])
 
         self.assertIn("a.tif: display range 100–40000, gamma 1.00", text)
-        self.assertIn("- results.xlsx: data", text)
+        self.assertIn("- densitometry_results.xlsx: data", text)
         self.assertLess(text.index("METHODS"), text.index("FIGURE LEGEND"))
 
     def test_small_helpers(self) -> None:
@@ -154,7 +154,7 @@ class ChartFactsInTheTextTests(unittest.TestCase):
         methods = methods_paragraph(info)
         self.assertIn(
             "mean ± SD of 2 to 3 replicates, depending on the group (the workbook gives the n "
-            "of each group, sheet Figure Summary).", methods,
+            "of each group, table Chart summary per group).", methods,
         )
         self.assertNotIn("of 4 replicates", methods)
         self.assertIn("(mean ± SD, n = 2 to 3 replicates per group)", figure_legend(info))
@@ -275,7 +275,7 @@ class ExportPackageTests(FlowCase):
             names = [name for name, _what in written]
             self.assertEqual(
                 names,
-                ["results.xlsx", "chart.pdf", "uncropped_blots_labeled.pdf",
+                ["densitometry_results.xlsx", "chart.pdf", "uncropped_blots_labeled.pdf",
                  "uncropped_blots_unlabeled.pdf", "raw_blots/", f"{folder.name}.wbexp",
                  "analysis_record.json", "methods.txt"],
             )
@@ -284,7 +284,7 @@ class ExportPackageTests(FlowCase):
             self.assertEqual(len(skipped), 1)
             self.assertIn("Blot figure", skipped[0])
 
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
             self.assertIn("Band measurements", sheets)
             self.assertEqual(len(sheets["Band measurements"]), 12)
 
@@ -310,7 +310,7 @@ class ExportPackageTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
 
         software = record["software"]
         self.assertIn("build", software)

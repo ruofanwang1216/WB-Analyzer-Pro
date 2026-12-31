@@ -866,6 +866,10 @@ class QuantSession:
         )
         return pairs, lanes
 
+    def table_rows(self, protein: str | None = None) -> list[tuple[BandRow | None, BandRow | None]]:
+        """The band rows behind each replicate of ``table()``: (target row, row it is divided by)."""
+        return self._table_pairs(protein)[0]
+
     def table(self, protein: str | None = None) -> dict[str, Any]:
         """Values for the data table of one target protein (the first by default).
 
@@ -1146,8 +1150,11 @@ class QuantSession:
 
     # ── Export ────────────────────────────────────────────────────────────────
 
-    def records(self) -> list[dict[str, Any]]:
-        """One flat record per measured box, traceable back to its image."""
+    def records(self, only: set[tuple[str, int]] | None = None) -> list[dict[str, Any]]:
+        """One flat record per measured box, traceable back to its image.
+
+        With ``only``, the boxes of these rows (``BandRow.key``) alone.
+        """
         out: list[dict[str, Any]] = []
         role_names = {ROLE_TARGET: "Target", ROLE_LOADING: "Loading control", ROLE_IGNORE: "Ignored"}
         rows = self.rows()
@@ -1161,6 +1168,8 @@ class QuantSession:
                     where += f" of {partner.image_name}"
                 divided_by[row.key] = f"{partner.name} ({where})" if partner.name else where.capitalize()
         for row in rows:
+            if only is not None and row.key not in only:
+                continue
             for index, m in enumerate(row.measurements, start=1):
                 out.append({
                     "Image": row.image_name,

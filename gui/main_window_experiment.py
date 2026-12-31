@@ -37,6 +37,7 @@ from core.image_transform import (
 )
 from gui.canvas_notice import CanvasNotice
 from gui.localization import MessageBox
+from gui.main_window_densitometry import without_pictures
 from utils.i18n import tr
 from utils.logger import get_logger
 
@@ -79,6 +80,10 @@ class ExperimentMixin:
         # display, rotation), by its imported file: put back when the blot is
         # opened again, and saved with the experiment.
         self._kept_blots: dict[str, dict] = {}
+        # The densitometries of blots whose windows were closed (see
+        # gui.main_window_densitometry), in the order they were kept.
+        self._kept_densitometries: list[dict] = []
+        self._closing_experiment = False
         self._experiment_timer = QTimer(self)
         self._experiment_timer.setInterval(80)
         self._experiment_timer.timeout.connect(self._experiment_continue_opening)
@@ -207,6 +212,8 @@ class ExperimentMixin:
             },
             "table": table.state() if table is not None else None,
             "figure": figure,
+            # Measured on blots that were closed: the export's sheets for them.
+            "densitometries": json.loads(json.dumps(self._kept_densitometries)),
         }
 
     def _experiment_image_work(self, slot_index: int, session_state: dict | None = None) -> dict:
@@ -244,6 +251,9 @@ class ExperimentMixin:
             # A box is still on its way: settle it first.
             self._quant_measure_timer.stop()
             self._quant_measure_dirty_slots()
+        # While it still counts as open and its rows are in the Data table: its
+        # densitometry goes into the export.
+        self._keep_densitometries_of(path)
         self._kept_blots[_resolved(self._source_file_for(path))] = json.loads(
             json.dumps(self._experiment_image_work(slot_index))
         )
@@ -251,6 +261,7 @@ class ExperimentMixin:
     def _forget_closed_blot(self, source: str | Path) -> None:
         """The blot was taken off Uploaded Files: what was done to it goes with it."""
         self._kept_blots.pop(_resolved(source), None)
+        self._forget_densitometries_of(source)
 
     def _restore_reopened_blot(self, slot_index: int, patience: int = 25) -> None:
         """A blot whose window was closed is open again: its boxes, roles and names come back."""
@@ -342,6 +353,9 @@ class ExperimentMixin:
             for frame in (image.get("quant") or {}).get("detections") or []:
                 for band in frame.get("bands") or []:
                     band.pop("held", None)
+        state["densitometries"] = [
+            without_pictures(section) for section in state["densitometries"]
+        ]
         style = (state.get("table") or {}).get("style") or {}
         if style.get("plot_width_auto"):
             # The chart sets this width itself each time it is drawn.
@@ -397,6 +411,7 @@ class ExperimentMixin:
         target = experiment_file.with_extension(path)
         state = self._experiment_state()
         files: list[tuple[str, str]] = []
+        names: dict[str, str] = {}
         for position, image in enumerate(state["images"], start=1):
             source = image.pop("source")
             if not Path(source).is_file():
@@ -410,6 +425,9 @@ class ExperimentMixin:
             image["original_path"] = self._experiment_origin_of(source)
             image["sha256"] = experiment_file.file_sha256(source)
             files.append((name, source))
+            names[_resolved(source)] = name
+        # In the file a blot goes by its name in the archive.
+        state["densitometries"] = self._densitometries_with_keys(names)
         state["saved"] = datetime.datetime.now().isoformat(timespec="seconds")
         experiment_file.write_experiment(target, state, files)
         log.info("Experiment saved: %s (%d image(s))", target, len(files))
@@ -571,8 +589,12 @@ class ExperimentMixin:
 
     def _close_experiment(self, *, keep: Path | None = None) -> None:
         """Take every image out of the windows and the list, and forget what was measured."""
-        for slot_index in list(self._loaded_slot_indices()):
-            self._on_panel_remove_requested(slot_index)
+        self._closing_experiment = True     # nothing of these blots is kept
+        try:
+            for slot_index in list(self._loaded_slot_indices()):
+                self._on_panel_remove_requested(slot_index)
+        finally:
+            self._closing_experiment = False
         # The blots of an experiment opened earlier are no longer shown.
         for folder in [folder for folder in self._experiment_dirs if folder != keep]:
             shutil.rmtree(folder, ignore_errors=True)
@@ -580,6 +602,7 @@ class ExperimentMixin:
         self._converted_documents.clear()
         self._unlisted_documents.clear()
         self._kept_blots.clear()
+        self._kept_densitometries = []
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
         # New work is measured the default way, whatever the closed experiment used.
@@ -693,6 +716,14 @@ class ExperimentMixin:
                     key: image.get(key)
                     for key in ("display", "geometry", "operation_history", "quant", "rows")
                 }
+        self._kept_densitometries = [
+            dict(section) for section in manifest.get("densitometries") or []
+            if isinstance(section, dict)
+        ]
+        self._kept_densitometries = self._densitometries_with_keys({
+            image["file"]: _resolved(source)
+            for image, source in [*pending["opened"], *(pending.get("listed") or [])]
+        })
         self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:

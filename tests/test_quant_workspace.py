@@ -22,6 +22,7 @@ from gui.figure_generation import (
     ColumnTableWindow,
 )
 from gui.main_window import MainWindow
+from test_densitometry_workbook import sheet_table
 
 
 def _cell(table: ColumnTableWindow, row: int, group: int) -> str:
@@ -708,19 +709,15 @@ class DataTableTests(unittest.TestCase):
             table.export_table_xlsx(path)
             book = pd.ExcelFile(path)
             sheets = book.sheet_names
-            summary = book.parse("Figure Summary")
             book.close()
+            summary = sheet_table(path, "Chart summary")
 
-        self.assertEqual(
-            sheets,
-            ["Data table", "Figure Calculations", "Figure Summary", "Band measurements", "Method"],
-        )
-        self.assertEqual(list(summary["Normalized Mean"]), [1.0, 2.0, 3.0])
+        self.assertEqual(sheets, ["Target 1", "Band measurements", "Method"])
+        self.assertEqual(list(summary["Mean"]), [1.0, 2.0, 3.0])
 
     def test_the_workbook_uses_the_names_shown_on_screen(self) -> None:
-        # One name per thing: the second column is "Role" and the third row
-        # "Ratio" as in the data table, and the group everything is divided by
-        # is the "Control group" as on the chart.
+        # One name per thing: "Ratio" as in the data table, and the group
+        # everything is divided by is the "Control group" as on the chart.
         table = self._table()
         table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]))
         table._auto_figure_timer.stop()
@@ -732,17 +729,15 @@ class DataTableTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "out.xlsx"
             table.export_table_xlsx(path)
-            data = pd.read_excel(path, sheet_name="Data table")
-            calculations = pd.read_excel(path, sheet_name="Figure Calculations")
+            sheet = pd.read_excel(path, header=None)
+            ratio = sheet_table(path, "Ratio: ")
 
-        self.assertEqual(list(data.columns[:2]), ["Replicate", "Role"])
-        self.assertEqual(
-            list(data["Role"]), ["Target band", "Loading control", "Ratio"]
-        )
-        self.assertIn("Control group", calculations.columns)
-        self.assertIn("Control group mean (Target/Loading)", calculations.columns)
+        self.assertEqual(list(ratio.iloc[0, 1:]), [2.0, 4.0, 6.0])
+        facts = {row[0]: row[1] for row in sheet.iloc[:, :2].dropna().values.tolist()}
+        self.assertTrue(facts["Control group"].startswith("Lane 1 (Group A), automatic"))
+        text = " ".join(str(cell) for cell in sheet.values.ravel())
         for old_name in ("Band Type", "Negative Control Group", "Baseline Mean (Target/Loading)"):
-            self.assertNotIn(old_name, list(data.columns) + list(calculations.columns))
+            self.assertNotIn(old_name, text)
 
 
 class MainWindowFactory:

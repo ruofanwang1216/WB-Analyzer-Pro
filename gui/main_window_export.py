@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
+from core.densitometry_workbook import sheet_title
 from core.experiment_file import EXTENSION
 from core.export_engine import whole_blot_as_shown
 from core.image_transform import geometry_transform_from_dict
@@ -39,10 +40,11 @@ from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
 from utils.logger import get_logger
 from gui.localization import MessageBox
+from gui.main_window_densitometry import without_pictures
 
 log = get_logger(__name__)
 
-RESULTS_FILE = "results.xlsx"
+RESULTS_FILE = "densitometry_results.xlsx"
 CHART_FILE = "chart.pdf"
 METHODS_FILE = "methods.txt"
 RECORD_FILE = "analysis_record.json"
@@ -121,6 +123,7 @@ class ExportMixin:
         return bool(
             self._quant_session.has_rows()
             or (table is not None and table.has_data())
+            or bool(self._kept_densitometries)
             or self._export_figure_window() is not None
         )
 
@@ -441,6 +444,11 @@ class ExportMixin:
                 for entry in info["proteins"]
             ],
             "data_table": session.table(),
+            # The densitometries kept from blots that were closed before the
+            # export: their sheets of the workbook, with the boxes behind them.
+            "kept_densitometries": [
+                without_pictures(section) for section in self._kept_for_export()
+            ],
             "images": images,
             # Blots of the figure whose windows were closed at the export:
             # nothing is measured on them, their strips are in the figure.
@@ -787,10 +795,24 @@ class ExportMixin:
                 skipped.append(f"{what}: {exc}")
 
         table = self._embedded_column_table
-        if table is not None and (table.has_data() or self._quant_session.has_rows()):
+        if table is not None and (
+            table.has_data() or self._quant_session.has_rows() or self._kept_densitometries
+        ):
             def write_results() -> None:
                 table.export_table_xlsx(folder / RESULTS_FILE)
-                written.append((RESULTS_FILE, "data table, calculations, every measured box, method"))
+                written.append((
+                    RESULTS_FILE,
+                    "one sheet per densitometry (which file and band row each replicate is, "
+                    "tables ready for GraphPad Prism, the chart and the blots), then every "
+                    "measured box and the method",
+                ))
+                for section in self._kept_for_export():
+                    if section["outdated_files"]:
+                        skipped.append(tr(
+                            "The latest values of {names} in the sheet of {title}: open all "
+                            "the blots of that sheet together, then export again.", language,
+                            names=", ".join(section["outdated_files"]), title=sheet_title(section),
+                        ))
             attempt(RESULTS_FILE, write_results)
             # The numbers of each chart exactly as the workbook holds them: the
             # record, the methods text and the legend are written from these.

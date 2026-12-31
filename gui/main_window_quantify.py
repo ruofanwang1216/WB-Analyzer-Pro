@@ -2484,8 +2484,13 @@ class QuantifyMixin:
         # arrived at, groups without a valid ratio, values typed by hand.
         method += chart_facts(table.last_chart_records() if table is not None else [])
         notices = notice_lines(session.warnings(), LANG_EN)
+        boxes = session.records()
+        kept_boxes = self._kept_boxes()
+        if kept_boxes:
+            # The boxes of the densitometries kept from closed blots, as they were then.
+            boxes = [{**box, "Measured": "open at export"} for box in boxes] + kept_boxes
         return {
-            "Band measurements": pd.DataFrame(session.records()),
+            "Band measurements": pd.DataFrame(boxes),
             "Notices": pd.DataFrame(
                 [(number, line) for number, line in enumerate(notices, start=1)]
                 or [("", "No notice: nothing to check was found.")],

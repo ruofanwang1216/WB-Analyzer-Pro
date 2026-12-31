@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import base64
 import copy
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
 import re
 
-from PySide6.QtCore import Qt, Signal, QEvent, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
+from PySide6.QtCore import Qt, Signal, QBuffer, QByteArray, QEvent, QIODevice, QLineF, QMarginsF, QPoint, QPointF, QRect, QRectF, QSize, QSizeF, QTimer
 from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
     QFontMetrics,
+    QImage,
     QPageLayout,
     QPageSize,
     QPainter,
@@ -66,7 +68,7 @@ from config.settings import (
     COLOR_TEXT_MUTED,
 )
 from gui import theming
-from core import normalization
+from core import densitometry_workbook, normalization
 from core.normalization import ERROR_KINDS, ERROR_SD
 from core.quant_session import (
     METRIC_LABEL, METRIC_MEAN, METRIC_NET, METRIC_RAW, METRICS,
@@ -2231,7 +2233,7 @@ NO_VALUE_NOTE = (
     "No value (n = 0): no replicate of this group was measured. No mean is given; "
     "the chart shows NA, not a bar."
 )
-# The same in the workbook (sheet Figure Summary) and the analysis record.
+# The same in the workbook (Chart summary per group) and the analysis record.
 NO_VALID_RATIO_NOTE = (
     "No valid ratio (n = 0): no replicate of this group has both a target value and a "
     "value above zero to divide it by. No mean is given; the chart shows NA, not a bar."
@@ -2343,6 +2345,7 @@ class ColumnTableWindow(QMainWindow):
         # Per replicate, per lane: target values that are not above blank.
         self._below_blank: list = []
         self._export_sheets_provider = None
+        self._densitometry_provider = None
         self._samples_spin: QSpinBox | None = None
         self._replicates_spin: QSpinBox | None = None
         self._suppress_item_changed = False
@@ -3478,56 +3481,20 @@ class ColumnTableWindow(QMainWindow):
         self._apply_figure_zoom()
         return True
 
-    def table_to_dataframe(self) -> pd.DataFrame:
-        rows: list[dict[str, str]] = []
-        for rep_index in range(self._replicates):
-            top_row = rep_index * self._ROWS_PER_REPLICATE
-            bottom_row = top_row + 1
-            normalized_row = top_row + 2
-            rep_name = f"Replicate {rep_index + 1}"
-            for row_idx in (top_row, bottom_row, normalized_row):
-                if row_idx == top_row:
-                    default_type = "Target band"
-                elif row_idx == bottom_row:
-                    default_type = "Loading control"
-                else:
-                    # The same word as on screen; "normalized" is kept for values
-                    # divided by the mean of the control group.
-                    default_type = "Ratio" if self._divided else "Relative"
-                # The table shows short labels for the bands; exports keep the full wording.
-                band_type = tr(default_type, self._language)
-                if row_idx == top_row and self._target_name:
-                    band_type = f"{band_type} ({self._target_name})"
-                elif row_idx == bottom_row and not self._divided:
-                    band_type = tr("Not divided", self._language)
-                elif row_idx == bottom_row and self._reference_name:
-                    band_type = f"{tr('Divided by', self._language)} ({self._reference_name})"
-                row_data: dict[str, str] = {
-                    "Replicate": rep_name,
-                    "Role": band_type,
-                }
-                for g in range(self._samples):
-                    col = 2 + g
-                    item = self._table.item(row_idx, col) if self._table is not None else None
-                    row_data[self._group_names[g]] = item.text() if item is not None else ""
-                rows.append(row_data)
-        return pd.DataFrame(rows)
-
-    def export_sections(self) -> list[tuple[str, pd.DataFrame, tuple[pd.DataFrame, pd.DataFrame] | None]]:
-        """Per target protein: its name, its data table and its calculations.
+    def export_densitometries(self) -> list[dict]:
+        """Per target protein, its densitometry as plain data (see core.densitometry_workbook).
 
         A table typed by hand, or a session with one target protein, is one
-        section.  With several proteins each is shown in turn (the chooser
-        ends where it was), so what is written is what the screen showed.
-        The numbers of each chart are kept at the same moment as plain data
+        densitometry.  With several proteins each is shown in turn (the
+        chooser ends where it was), so what is written is what the screen
+        showed.  The numbers of each chart are kept at the same moment
         (``last_chart_records``), so the analysis record says exactly what
-        the workbook says.
+        the workbook says.  Which file and band row each replicate is, and
+        the blots, are added by the window (it knows the images).
         """
         self._last_chart_records = []
         if not self._auto_fill_checked or len(self._proteins) <= 1:
-            frames = self._build_figure_export_frames()
-            self._last_chart_records.append(self.chart_record(frames))
-            return [(self._target_name, self.table_to_dataframe(), frames)]
+            return [self._densitometry(self._target_name)]
         shown = self._protein_id
         # Showing another protein writes the measured values back; a value
         # typed over one of the shown protein is put back when its turn comes
@@ -3538,13 +3505,108 @@ class ColumnTableWindow(QMainWindow):
             self.select_protein(key)
             if key == shown:
                 self._retype(typed)
-            frames = self._build_figure_export_frames()
-            self._last_chart_records.append(self.chart_record(frames, name=name))
-            sections.append((self._target_name or name, self.table_to_dataframe(), frames))
+            sections.append(self._densitometry(self._target_name or name))
         if shown is not None:
             self.select_protein(shown)
             self._retype(typed)
         return sections
+
+    def _densitometry(self, name: str) -> dict:
+        """The protein shown now: its values, its chart numbers and a picture of its chart."""
+        frames = self._build_figure_export_frames()
+        record = self.chart_record(frames, name=name)
+        self._last_chart_records.append(record)
+        target, reference = self._table_lines()
+        divided = bool(self._divided)
+        ratios = [
+            [normalization.ratio(t, r, divided=divided) for t, r in zip(t_line, r_line)]
+            for t_line, r_line in zip(target, reference)
+        ]
+        shows = self.chart_shows()
+        control = record.get("control_group_mean_ratio")
+        chart_values = None
+        if frames is not None:
+            chart_values = []
+            for rep_index, line in enumerate(ratios):
+                values = []
+                for group, ratio in enumerate(line):
+                    if ratio is None:
+                        values.append(None)
+                    elif shows == CHART_RELATIVE:
+                        values.append(ratio / control if control else None)
+                    elif shows == self._metric:
+                        values.append(ratio)
+                    else:
+                        values.append(self._box_value(shows, rep_index, group))
+                chart_values.append(values)
+        volume = METRIC_LABEL[self._metric].lower()
+        if shows == CHART_RELATIVE:
+            control_name = record.get("control_group") or ""
+            chart_text = (
+                f"Ratio ÷ mean ratio of the control group ({control_name})" if divided
+                else f"Target {volume} ÷ mean target {volume} of the control group ({control_name})"
+            )
+        else:
+            chart_text = f"{METRIC_LABEL[shows]} of each target band, as measured"
+        value_name = {
+            METRIC_NET: "Band intensity (net volume)",
+            METRIC_RAW: "Raw volume (IntDen)",
+            METRIC_MEAN: "Mean pixel value of the box (raw volume ÷ box area)",
+        }[self._metric]
+        png = self.chart_png()
+        return {
+            "protein": self._target_name or name,
+            "protein_id": self._target_id if self._auto_fill_checked else None,
+            "divided": divided,
+            "divided_by": (self._reference_name or "") if divided else "",
+            "groups": list(self._group_names),
+            "target": target,
+            "divided_by_values": reference if divided else None,
+            "ratio": ratios if divided else None,
+            "chart_values": chart_values,
+            "chart_shows_text": chart_text if frames is not None else "",
+            "control_group": record.get("control_group") or "",
+            "control_group_is": record.get("control_group_is") or "",
+            "control_group_note": record.get("control_group_note") or "",
+            "error_bars": normalization.error_label(self._figure_style_config.error_kind)
+            if frames is not None else "",
+            "summary": record.get("summary") or [],
+            "typed_over": record.get("typed_over") or [],
+            "values_from": "typed" if not self._auto_fill_checked else "images",
+            "value_name": value_name,
+            "chart_png": base64.b64encode(png).decode("ascii") if png else None,
+            "replicates": [],
+            "blots": [],
+        }
+
+    def chart_png(self, scale: float = 2.0) -> bytes | None:
+        """The chart as shown, as a PNG picture (for the workbook)."""
+        if self._preview_plot is None:
+            return None
+        size = self._preview_plot.preferred_size(for_export=True)
+        if size.width() <= 0 or size.height() <= 0:
+            return None
+        image = QImage(
+            int(math.ceil(size.width() * scale)), int(math.ceil(size.height() * scale)),
+            QImage.Format.Format_RGB32,
+        )
+        image.fill(Qt.GlobalColor.white)
+        painter = QPainter(image)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            painter.scale(scale, scale)
+            self._preview_plot.paint_figure(painter, size, editing=False)
+        except Exception:
+            return None
+        finally:
+            painter.end()
+        data = QByteArray()
+        buffer = QBuffer(data)
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        buffer.close()
+        return bytes(data)
 
     def last_chart_records(self) -> list[dict]:
         """The numbers of every chart as the last workbook export wrote them."""
@@ -3605,7 +3667,7 @@ class ColumnTableWindow(QMainWindow):
 
         The values the chart was made from (measured or typed), each point
         and each group with its n, mean and spread: the same numbers as the
-        workbook sheets Figure Calculations and Figure Summary, so every
+        workbook sheet of the densitometry, so every
         number of the chart can be worked out again from the record alone.
         ``frames`` is ``_build_figure_export_frames()`` when the caller has it.
         """
@@ -3680,63 +3742,21 @@ class ColumnTableWindow(QMainWindow):
             "summary": summary,
         }
 
-    @staticmethod
-    def _sheet_name(base: str, protein: str, used: set[str]) -> str:
-        """A workbook sheet name: at most 31 characters, none of []:*?/\\, not used twice."""
-        clean = re.sub(r"[\[\]:*?/\\]", "-", protein).strip()
-        name = f"{base} ({clean})" if clean else base
-        if len(name) > 31:
-            room = max(1, 31 - len(base) - 3)
-            name = f"{base} ({clean[:room]})"[:31]
-        candidate, counter = name, 2
-        while candidate.casefold() in used:
-            tail = f" {counter}"
-            candidate = name[: 31 - len(tail)] + tail
-            counter += 1
-        used.add(candidate.casefold())
-        return candidate
+    def export_table_xlsx(self, path: Path) -> list[dict]:
+        """The densitometry workbook: one sheet per densitometry, then every box and the method.
 
-    def export_table_xlsx(self, path: Path) -> None:
-        sections = self.export_sections()
-        several = len(sections) > 1
-        used: set[str] = set()
-
-        with pd.ExcelWriter(path, engine="openpyxl") as writer:
-            for position, (protein, raw_df, figure_frames) in enumerate(sections, start=1):
-                # One protein keeps the plain sheet names; several are told apart by name.
-                label = (protein or f"Target {position}") if several else ""
-                raw_df.to_excel(
-                    writer, sheet_name=self._sheet_name("Data table", label, used), index=False
-                )
-                if figure_frames is None:
-                    pd.DataFrame(
-                        [
-                            {
-                                "Status": (
-                                    "Figure calculation data is unavailable. "
-                                    "Choose a control group and fill in the Target and Loading values."
-                                )
-                            }
-                        ]
-                    ).to_excel(
-                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
-                        index=False,
-                    )
-                else:
-                    detail_df, summary_df = figure_frames
-                    detail_df.to_excel(
-                        writer, sheet_name=self._sheet_name("Calculations" if several else "Figure Calculations", label, used),
-                        index=False,
-                    )
-                    summary_df.to_excel(
-                        writer, sheet_name=self._sheet_name("Summary" if several else "Figure Summary", label, used),
-                        index=False,
-                    )
-            # Every measured box and how it was measured, so each number in
-            # the table can be traced back to its image.
-            extra = self._export_sheets_provider() if self._export_sheets_provider else {}
-            for sheet_name, frame in extra.items():
-                frame.to_excel(writer, sheet_name=sheet_name, index=False)
+        The window adds to the densitometries of the table where each value
+        comes from, the blots, and those kept from closed blots
+        (``set_densitometry_provider``).  Returns the densitometries written.
+        """
+        sections = self.export_densitometries()
+        if self._densitometry_provider is not None:
+            sections = self._densitometry_provider(sections)
+        # Every measured box and how it was measured, so each number in
+        # the table can be traced back to its image.
+        extra = self._export_sheets_provider() if self._export_sheets_provider else {}
+        densitometry_workbook.write_workbook(Path(path), sections, extra)
+        return sections
 
     def export_figure_pdfs(self, folder: Path, stem: str = "chart") -> list[Path]:
         """The chart of every target protein as a vector PDF; the files written.
@@ -3748,7 +3768,7 @@ class ColumnTableWindow(QMainWindow):
             path = Path(folder) / f"{stem}.pdf"
             return [path] if self.export_current_figure_pdf(path) else []
         shown = self._protein_id
-        typed = self._typed_cells()   # as in export_sections
+        typed = self._typed_cells()   # as in export_densitometries
         written: list[Path] = []
         names: set[str] = set()
         for position, (key, name) in enumerate(self._proteins, start=1):
@@ -3772,6 +3792,10 @@ class ColumnTableWindow(QMainWindow):
     def set_export_sheets_provider(self, provider) -> None:
         """``provider()`` → ``{sheet name: DataFrame}`` added to the exported workbook."""
         self._export_sheets_provider = provider
+
+    def set_densitometry_provider(self, provider) -> None:
+        """``provider(densitometries)`` → the densitometries to write, completed and added to."""
+        self._densitometry_provider = provider
 
     def baseline_group_name(self) -> str:
         """The group every ratio is expressed relative to ("" before a chart exists)."""

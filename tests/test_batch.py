@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QMessageBox
 import batch
 from gui.localization import MessageBox
 from gui.main_window import MainWindow
+from test_densitometry_workbook import sheet_table
 from test_quantify_flow import FlowCase
 
 
@@ -108,7 +109,7 @@ class BatchRunTests(FlowCase):
         )
         export = Path(line["Export folder"])
         self.assertEqual(export, self.out / "blot")
-        for name in ("results.xlsx", "chart.pdf", "figure.pdf", "uncropped_blots_labeled.pdf",
+        for name in ("densitometry_results.xlsx", "chart.pdf", "figure.pdf", "uncropped_blots_labeled.pdf",
                      "analysis_record.json", "methods.txt"):
             self.assertTrue((export / name).is_file(), name)
             self.assertIn(name, line["Files"])
@@ -152,8 +153,6 @@ class BatchRunTests(FlowCase):
         # An experiment with its own group names and control group, saved by a build
         # that still offered raw volumes and with them chosen,
         # then a plain blot: the blot is worked out as if it had been run alone.
-        import pandas as pd
-
         from core.quant_session import METRIC_RAW
         from gui.figure_generation import CONTROL_AUTOMATIC, CONTROL_CHOSEN
 
@@ -171,8 +170,8 @@ class BatchRunTests(FlowCase):
 
         def chart(folder: str) -> dict:
             record = json.loads((self.out / folder / "analysis_record.json").read_text("utf-8"))
-            return record | {"points": pd.read_excel(
-                self.out / folder / "results.xlsx", sheet_name="Figure Calculations"
+            return record | {"values": sheet_table(
+                self.out / folder / "densitometry_results.xlsx", "Chart values"
             )}
 
         first, second = chart("with choices"), chart("blot")
@@ -185,8 +184,10 @@ class BatchRunTests(FlowCase):
         self.assertEqual(second["chart"][0]["control_group_is"], CONTROL_AUTOMATIC)
         self.assertEqual(second["chart"][0]["groups"][2], "Group C")
         self.assertEqual(second["value_used"], "net_volume")
-        self.assertEqual(set(second["points"]["Control group"]), {"Group A"})
-        self.assertEqual(float(second["points"]["Normalized Value"][0]), 1.0)
+        self.assertIn("Rescue", first["values"].columns)
+        self.assertEqual(list(second["values"].columns)[1:4],
+                         ["Lane 1 (Group A)", "Lane 2 (Group B)", "Lane 3 (Group C)"])
+        self.assertEqual(float(second["values"].iloc[0, 1]), 1.0)
         # ... and the same numbers as when it is the only input.
         self.out = self.folder / "alone"
         self.assertEqual(self._run(blot), 0)
