@@ -34,6 +34,7 @@ from PySide6.QtGui import (
 )
 
 from core.image_transform import (
+    ImageTransformParams,
     apply_geometry_to_display,
     default_display_params,
     geometry_transform_from_dict,
@@ -296,6 +297,39 @@ def crop_box_in_whole_pixels(
     return view_left - left, view_top - top, view_right - view_left, view_bottom - view_top
 
 
+def _open_for_display(
+    image_path: str, image_transform: dict | None
+) -> tuple[np.ndarray, ImageTransformParams]:
+    """The pixels of an image file, and the display settings to show them with.
+
+    Without saved settings the image is shown the way the Quantify view first
+    shows it (Image Lab's stored settings, or an auto scale).
+    """
+    with Image.open(image_path) as img:
+        source = np.array(img)
+        default_tone = default_display_params(img, source)
+        pixels = image_array_to_uint16_luminance(source)
+    tone = (
+        image_transform_from_dict(image_transform, default_inverted=default_tone.inverted)
+        if image_transform
+        else default_tone
+    )
+    return pixels, tone
+
+
+def whole_blot_as_shown(
+    image_path: str,
+    image_transform: dict | None = None,
+    geometry_transform: dict | None = None,
+) -> tuple[np.ndarray, ImageTransformParams]:
+    """A whole image file with the display and geometry a figure strip was cut with."""
+    pixels, tone = _open_for_display(image_path, image_transform)
+    display = transform_pixels_16_to_8(pixels, tone)
+    return apply_geometry_to_display(
+        display, geometry_transform_from_dict(geometry_transform)
+    ), tone
+
+
 def _render_crop(
     image_path: str,
     crop_px: dict | None,
@@ -306,20 +340,9 @@ def _render_crop(
 ) -> tuple[QImage, tuple[int, int]]:
     """The cropped image, and the (width, height) of the image it was cut from."""
     try:
-        with Image.open(image_path) as img:
-            source = np.array(img)
-            default_tone = default_display_params(img, source)
-            pixels = image_array_to_uint16_luminance(source)
+        pixels, tone = _open_for_display(image_path, image_transform)
     except Exception:
         return QImage(), (0, 0)
-
-    # Without saved settings the image is shown the way the Quantify view
-    # first shows it (Image Lab's stored settings, or an auto scale).
-    tone = (
-        image_transform_from_dict(image_transform, default_inverted=default_tone.inverted)
-        if image_transform
-        else default_tone
-    )
     geometry = geometry_transform_from_dict(geometry_transform)
     if geometry.is_identity():
         full_size = (int(pixels.shape[1]), int(pixels.shape[0]))

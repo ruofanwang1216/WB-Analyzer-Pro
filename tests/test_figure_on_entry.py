@@ -147,8 +147,8 @@ class FigureOnEntryTests(_FigureCase):
             ["44 kDa", "kDa"],
         )
         # The uncropped blots name the regions; the size stays on the figure.
-        outlines = window._export_outlines()
-        labels = [label for regions in outlines.values() for label, _box in regions]
+        blots, _missing = window._export_blots(window._export_info())
+        labels = [label for blot in blots for label, _box in blot["regions"]]
         self.assertFalse([label for label in labels if "kDa" in label])
 
     def test_reset_leaves_the_page_empty_when_the_workspace_is_opened_again(self) -> None:
@@ -197,8 +197,8 @@ class FigureOnEntryTests(_FigureCase):
         self.assertNotIn("sizes", info)
         self.assertNotIn("sizes_missing", info)
         self.assertFalse([row for row in record["images"][0]["band_rows"] if "size_kda" in row])
-        outlines = window._export_outlines()
-        labels = [label for regions in outlines.values() for label, _box in regions]
+        blots, _missing = window._export_blots(window._export_info())
+        labels = [label for blot in blots for label, _box in blot["regions"]]
         self.assertEqual(labels, ["pERK", "Vinculin"])
 
     def test_the_size_mark_is_translated_in_the_workspace(self) -> None:

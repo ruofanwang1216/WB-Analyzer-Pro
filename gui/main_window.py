@@ -123,6 +123,9 @@ class MainWindow(
         self._direct_tiff_exts: set[str] = {".tif", ".tiff"}
         self._conversion_cache_dir = Path(tempfile.mkdtemp(prefix="wb_analyzer_tiff_cache_"))
         self._converted_documents: dict[str, dict] = {}
+        # Taken off Uploaded Files: a figure strip or an open window may still
+        # show one, and Export then needs the file it was imported from.
+        self._unlisted_documents: dict[str, dict] = {}
         self._main_splitter: QSplitter | None = None
         self._viewer_splitters: list[QSplitter] = []
         self._files_panel_collapsed = False
@@ -370,14 +373,15 @@ class MainWindow(
         stretch.setStyleSheet("background: transparent;")
         tb.addWidget(stretch)
 
-        # One export for both workspaces: data, chart, figure, uncropped blots, methods.
+        # One export for both workspaces: data, chart, figure, uncropped blots, original files, methods.
         self._export_btn = QPushButton("Export")
         self._export_btn.setObjectName("export_btn")
         self._export_btn.setFixedHeight(30)
         self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._export_btn.setToolTip(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record."
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record."
         )
         self._export_btn.clicked.connect(self._on_export_requested)
         self._export_toolbar_action = tb.addWidget(self._export_btn)
@@ -971,7 +975,8 @@ class MainWindow(
         self._export_btn.setText(tr("Export", language))
         self._export_btn.setToolTip(tr(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record.",
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record.",
             language,
         ))
         if self._video_tutorial_window is not None:

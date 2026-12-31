@@ -14,7 +14,12 @@ from typing import Any
 from core.normalization import ERROR_CI95, ERROR_SD, error_label
 from core.quant_session import METRIC_MEAN, METRIC_NET, METRIC_TEXT
 
-UNCROPPED_FILE = "uncropped_blots.pdf"
+# The whole blots twice: with the regions of the figure outlined and named,
+# and with nothing drawn on them.
+UNCROPPED_FILE = "uncropped_blots_labeled.pdf"
+UNCROPPED_PLAIN_FILE = "uncropped_blots_unlabeled.pdf"
+# The imported files themselves (.scn, TIFF), byte for byte.
+RAW_FOLDER = "raw_blots"
 _DEFAULT_LANE_NAME = re.compile(r"^Group [A-Z]+$")
 
 
@@ -539,7 +544,7 @@ def figure_legend(info: dict[str, Any]) -> str:
     )
     non_linear = [
         f"{image['name']} (gamma {float(image['gamma']):.2f})"
-        for image in info.get("images", [])
+        for image in _shown_images(info)
         if abs(float(image.get("gamma", 1.0)) - 1.0) > 1e-3
     ]
     if non_linear:
@@ -554,10 +559,15 @@ def figure_legend(info: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def _shown_images(info: dict[str, Any]) -> list[dict[str, Any]]:
+    """The open images, and the blots of the figure whose windows are closed."""
+    return [*info.get("images", []), *info.get("figure_images", [])]
+
+
 def display_settings_lines(info: dict[str, Any]) -> list[str]:
     """One line per image: the display settings the figure was made with."""
     lines: list[str] = []
-    for image in info.get("images", []):
+    for image in _shown_images(info):
         text = (
             f"{image['name']}: display range {int(image['low'])}–{int(image['high'])}, "
             f"gamma {float(image['gamma']):.2f}"

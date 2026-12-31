@@ -1049,7 +1049,12 @@ class FigureCanvas(QGraphicsView):
             if self._background_item is not None
             else QRectF()
         )
-        content_rect = self._scene.itemsBoundingRect()
+        # Only what is drawn counts: the hidden rotation handles stand above
+        # their texts and would add an empty edge to the page.
+        content_rect = QRectF()
+        for item in self._scene.items():
+            if item.isVisible():
+                content_rect = content_rect.united(item.sceneBoundingRect())
         if include_overflow and not content_rect.isNull():
             source = (
                 page_rect.united(content_rect)
