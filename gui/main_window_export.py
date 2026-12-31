@@ -290,6 +290,22 @@ class ExportMixin:
     def _analysis_record(self, info: dict) -> dict:
         """Everything needed to trace a number back to its box, as plain data."""
         session = self._quant_session
+
+        def closed_image(image: dict) -> dict:
+            return {
+                "file": image["name"],
+                "path": self._experiment_origin_of(image["source"]),
+                "sha256": _file_sha256(image["source"]),
+                "display": {
+                    "low": image["low"], "high": image["high"],
+                    "gamma": image["gamma"], "inverted": image["inverted"],
+                },
+                "geometry": {
+                    "rotation_deg": image["rotation"],
+                    "flip_x": image["flip_x"], "flip_y": image["flip_y"],
+                },
+            }
+
         by_image: dict[str, list[dict]] = {}
         name_of = {image["path"]: image["name"] for image in info["images"]}
         for row in session.rows():
@@ -453,23 +469,11 @@ class ExportMixin:
                 without_pictures(section) for section in self._kept_for_export()
             ],
             "images": images,
-            # Blots of the figure whose windows were closed at the export:
-            # nothing is measured on them, their strips are in the figure.
-            "figure_images": [
-                {
-                    "file": image["name"],
-                    "path": self._experiment_origin_of(image["source"]),
-                    "sha256": _file_sha256(image["source"]),
-                    "display": {
-                        "low": image["low"], "high": image["high"],
-                        "gamma": image["gamma"], "inverted": image["inverted"],
-                    },
-                    "geometry": {
-                        "rotation_deg": image["rotation"],
-                        "flip_x": image["flip_x"], "flip_y": image["flip_y"],
-                    },
-                }
-                for image in info.get("figure_images", [])
+            # Blots whose windows were closed at the export: those with strips
+            # in the figure, and those only a kept densitometry was measured on.
+            "figure_images": [closed_image(image) for image in info.get("figure_images", [])],
+            "densitometry_images": [
+                closed_image(image) for image in info.get("densitometry_images", [])
             ],
             "raw_files": list(info.get("raw_files", [])),
             "figure_crops": [
@@ -487,7 +491,7 @@ class ExportMixin:
     # ── Uncropped blots ───────────────────────────────────────────────────────
 
     def _measured_row_outlines(self) -> dict[str, list[tuple[str, QRectF]]]:
-        """Per image file: the measured rows to outline when there is no figure."""
+        """Per open image: its measured rows, outlined where the figure does not show the blot."""
         outlines: dict[str, list[tuple[str, QRectF]]] = {}
         for row in self._measured_rows_for_figure()["rows"]:
             box = QRectF(row["boxes"][0])
@@ -500,10 +504,13 @@ class ExportMixin:
     def _export_blots(self, info: dict) -> tuple[list[dict], list[str]]:
         """Every whole blot of the package, and the names of those whose file is gone.
 
-        The blots of the figure come first, in its order, then the other open
-        images.  A figure is often filled from more blots than the windows
-        hold, so a blot whose window is closed is read from its file and shown
-        with the display settings and the rotation its strip was cut with.
+        The blots of the figure come first, in its order, then the closed ones
+        that only a densitometry of the workbook was measured on, then the
+        other open images.  An experiment often has more blots than the
+        windows hold, so a blot whose window is closed is read from its file
+        and shown with the display settings and the rotation its strip was
+        cut with, or it was measured with.  A blot that is not in the figure
+        has its measured band rows outlined.
         """
         open_canvas = {
             state["path"]: self._image_panels[index].canvas for index, state in self._export_slots()
@@ -524,6 +531,34 @@ class ExportMixin:
                 blots[key] = {
                     "path": path, "info": open_info[path], "image": _gray_qimage(pixels),
                     "scene": scene, "regions": [], "proteins": {}, "open": True,
+                    "in_figure": False,
+                }
+            return blots[key]
+
+        def add_closed(path: str, display: dict | None, turned: dict | None) -> dict | None:
+            geometry = geometry_transform_from_dict(turned).sanitized()
+            key = (path, geometry)
+            if key not in blots:
+                source = self._source_file_for(path)
+                try:
+                    pixels, tone = whole_blot_as_shown(path, display, turned)
+                except Exception as exc:
+                    log.warning("The blot %s could not be read for the export: %s", path, exc)
+                    if source.name not in missing:
+                        missing.append(source.name)
+                    return None
+                blots[key] = {
+                    "path": path,
+                    "info": {
+                        "name": source.name, "source": str(source), "path": path,
+                        "low": tone.low, "high": tone.high,
+                        "gamma": tone.gamma, "inverted": tone.inverted,
+                        "rotation": geometry.rotation,
+                        "flip_x": geometry.flip_x, "flip_y": geometry.flip_y,
+                    },
+                    "image": _gray_qimage(pixels),
+                    "scene": QSizeF(pixels.shape[1], pixels.shape[0]),
+                    "regions": [], "proteins": {}, "open": False, "in_figure": False,
                 }
             return blots[key]
 
@@ -536,43 +571,36 @@ class ExportMixin:
             else:
                 # A blot that is open but was turned after its strip was cut
                 # is shown here the way the strip shows it.
-                key = (path, geometry)
-                blot = blots.get(key)
-                if blot is None:
-                    source = self._source_file_for(path)
-                    try:
-                        pixels, tone = whole_blot_as_shown(
-                            path, crop["image_transform"], crop["geometry_transform"]
-                        )
-                    except Exception as exc:
-                        log.warning("The blot %s could not be read for the export: %s", path, exc)
-                        if source.name not in missing:
-                            missing.append(source.name)
-                        continue
-                    blot = blots[key] = {
-                        "path": path,
-                        "info": {
-                            "name": source.name, "source": str(source), "path": path,
-                            "low": tone.low, "high": tone.high,
-                            "gamma": tone.gamma, "inverted": tone.inverted,
-                            "rotation": geometry.rotation,
-                            "flip_x": geometry.flip_x, "flip_y": geometry.flip_y,
-                        },
-                        "image": _gray_qimage(pixels),
-                        "scene": QSizeF(pixels.shape[1], pixels.shape[0]),
-                        "regions": [], "proteins": {}, "open": False,
-                    }
+                blot = add_closed(path, crop["image_transform"], crop["geometry_transform"])
             if blot is not None:
+                blot["in_figure"] = True
                 label = " ".join(crop["label"].split())
                 shown = blot["proteins"].setdefault(label, [])
                 shown.extend(text for text in crop["headings"] if text not in shown)
                 blot["regions"].append(
                     (self._named(label, crop["headings"]), QRectF(*crop["box"]))
                 )
-        measured = self._measured_row_outlines() if figure is None else {}
-        for path in open_canvas:
-            if any(blot["path"] == path for blot in blots.values()):
+        # A blot of the figure is there already, an open one comes below.
+        there = {self._blot_key(path) for path in open_canvas}
+        there.update(self._blot_key(blot["path"]) for blot in blots.values())
+        for closed in self._closed_blots_of_densitometries():
+            if closed["key"] in there:
                 continue
+            blot = add_closed(
+                str(self._viewer_file_of(closed["key"])), closed["display"], closed["geometry"]
+            )
+            if blot is None:
+                continue
+            for name, number, box in closed["rows"]:
+                label = name or tr("Row {row}", self._language, row=number)
+                blot["proteins"].setdefault(label, [])
+                region = (label, QRectF(*box)) if box else None
+                if region and region not in blot["regions"]:    # one loading row of two proteins
+                    blot["regions"].append(region)
+        shown = {blot["path"] for blot in blots.values()}
+        rest = [path for path in open_canvas if path not in shown]
+        measured = self._measured_row_outlines() if rest else {}
+        for path in rest:
             blot = add_open(path)
             if blot is not None:
                 blot["regions"].extend(measured.get(path, []))
@@ -599,10 +627,6 @@ class ExportMixin:
         others carry no text.  Which file is on which page, and the display
         settings, are for the author: methods.txt lists them by page.
         """
-        outlined = (
-            "the regions shown in the figure" if self._export_figure_window() is not None
-            else "the measured band rows"
-        )
         writer = QPdfWriter(str(path))
         writer.setResolution(_PAGE_DPI)
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
@@ -624,7 +648,10 @@ class ExportMixin:
                 if regions:
                     proteins = ", ".join(self._blot_labels(blot))
                     caption = f"{proteins}. " if proteins else ""
-                    caption += f"Red outlines: {outlined}."
+                    caption += "Red outlines: " + (
+                        "the regions shown in the figure." if blot["in_figure"]
+                        else "the measured band rows."
+                    )
                 self._paint_uncropped_page(
                     painter, page, point, blot["image"], blot["scene"], regions, caption,
                 )
@@ -655,8 +682,7 @@ class ExportMixin:
     def _copy_raw_blots(self, folder: Path, blots: list[dict]) -> tuple[list[dict], list[str]]:
         """Copy the file each blot was imported from into ``folder``, unchanged.
 
-        In front of its own name each copy says what it is in the figure, in
-        the words of the uncropped blots: "MAP3K2 (48h) - scan 12.scn".
+        In front of its own name each copy says what it shows, in the words of the uncropped blots: "MAP3K2 (48h) - scan 12.scn".
         Returns what was copied (name in the folder, where the user keeps it,
         hash) and the names of the files that are gone.  One Image Lab
         document that gave several of the blots is copied once.
@@ -887,7 +913,12 @@ class ExportMixin:
         def collect_blots() -> None:
             found, missing = self._export_blots(info)
             blots.extend(found)
-            info["figure_images"] = [blot["info"] for blot in blots if not blot["open"]]
+            info["figure_images"] = [
+                blot["info"] for blot in blots if not blot["open"] and blot["in_figure"]
+            ]
+            info["densitometry_images"] = [
+                blot["info"] for blot in blots if not blot["open"] and not blot["in_figure"]
+            ]
             info["uncropped_pages"] = [
                 {"image": blot["info"], "labels": self._blot_labels(blot)} for blot in blots
             ]
@@ -923,7 +954,7 @@ class ExportMixin:
                     written.append((
                         f"{RAW_FOLDER}/",
                         f"the imported image files, unchanged ({len(copied)}); in front of the "
-                        "name of each stands what it shows in the figure",
+                        "name of each stands what it shows",
                     ))
             attempt(RAW_FOLDER, copy_raw)
 

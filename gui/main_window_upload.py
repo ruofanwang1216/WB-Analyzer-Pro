@@ -145,6 +145,14 @@ class UploadMixin:
                     return Path(entry["source"])
         return Path(image_path)
 
+    def _viewer_file_of(self, source: str | Path) -> Path:
+        """The file the windows open for an imported one: the other way round of _source_file_for."""
+        imported = Path(source).expanduser().resolve()
+        for entry in self._converted_documents.values():
+            if entry.get("display_tiff") and Path(entry["source"]).expanduser().resolve() == imported:
+                return Path(entry["display_tiff"])
+        return imported
+
     def _load_converted_tiff_into_viewer(
         self,
         image_path: Path,

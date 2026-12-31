@@ -1353,9 +1353,9 @@ is added, and no earlier export is replaced:
 | `densitometry.pzfx` | the tables of all densitometries as a GraphPad Prism file: open it in Prism, there is nothing to paste |
 | `densitometry_figures/` | the bar chart of each densitometry as a PDF (vector) and a TIFF (600 dpi), named as its sheet; also of blots whose window has been closed |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide, on which the figure covers half of the slide, or goes from margin to margin where it is too long and flat for that |
-| `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named as in the figure: its label and what stands above its lanes, e.g. "IB: MAP3K2 (48h)"; below it the same names and what the outlines are |
+| `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named as in the figure: its label and what stands above its lanes, e.g. "IB: MAP3K2 (48h)"; below it the same names and what the outlines are. A blot that is not in the figure has its measured band rows outlined, with their names |
 | `uncropped_blots_unlabeled.pdf` | the same pages in the same order, with no outlines and no text |
-| `raw_blots/` | the image files as they were imported (`.scn`, `.tif` ...), copied unchanged; in front of its own name each says what it is in the figure, e.g. `MAP3K2 (48h) - scan 12.scn` (a character a file name cannot hold, such as `/`, becomes `-`) |
+| `raw_blots/` | the image files as they were imported (`.scn`, `.tif` ...), copied unchanged; in front of its own name each says what it shows, e.g. `MAP3K2 (48h) - scan 12.scn` (a character a file name cannot hold, such as `/`, becomes `-`) |
 | `<folder name>.wbexp` | the whole experiment as **Save Experiment** keeps it: open it with **Experiment → Open Experiment**, or drop it on the window, to go on editing |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
@@ -1390,10 +1390,11 @@ figure. To paste a single table instead, click **Select this table** in its
 sheet, copy, and paste into an empty Column table: the group names become the
 column titles. Both were tried with Prism 10.4 on macOS.
 
-The uncropped blots and `raw_blots/` hold every blot the figure was made from,
-also those whose window has been closed since (more than four blots can go into
-one figure), and the other open images. A closed blot is shown with the display
-settings and the rotation its strips were cut with. The pages do not name the
+The uncropped blots and `raw_blots/` hold every blot the figure or a
+densitometry was made from, also those whose window has been closed since (more
+than four blots can go into one figure), and the other open images. A closed
+blot is shown with the display settings and the rotation its strips were cut
+with, or, when it is not in the figure, it was measured with. The pages do not name the
 files: `methods.txt` lists, page by page, the image file, its proteins and its
 display settings. If a file has been moved or
 deleted since it was imported, the message after the export names it. A figure

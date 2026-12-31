@@ -560,8 +560,11 @@ def figure_legend(info: dict[str, Any]) -> str:
 
 
 def _shown_images(info: dict[str, Any]) -> list[dict[str, Any]]:
-    """The open images, and the blots of the figure whose windows are closed."""
-    return [*info.get("images", []), *info.get("figure_images", [])]
+    """The open images, and the blots of the figure and the densitometries whose windows are closed."""
+    return [
+        *info.get("images", []), *info.get("figure_images", []),
+        *info.get("densitometry_images", []),
+    ]
 
 
 def display_settings_lines(info: dict[str, Any]) -> list[str]:

@@ -342,6 +342,72 @@ class DensitometryFlowTests(FlowCase):
         self.assertIn("pERK: chart values", titles)
         self.assertIn("pERK (2): chart values", titles)
 
+    def test_a_closed_blot_of_a_densitometry_is_in_the_package_with_its_file(self) -> None:
+        """Measured, closed and never put into the figure: its scan still belongs to the export."""
+        window = self._open(self._blot(7), tiff_compression="tiff_lzw")
+        slot = window._loaded_slot_indices()[0]
+        path = Path(window._slot_states[slot]["path"])
+        window._set_active_slot(slot)
+        window._on_flip_image_requested(vertical=False)
+        self._detect_all(window)
+        self._name_rows(window)
+        measured = {
+            row.name: window._row_box(row) for row in self._rows(window) if row.role != "ignore"
+        }
+        shown = window._image_panels[slot].canvas.current_display_pixels()
+        self._close(window, slot)
+        self._import_more(window, self._blot(13), name="other")
+        self._name_rows(window)
+
+        for with_figure in (False, True):
+            if with_figure:                             # a figure of the open blot alone
+                window._open_layout_workspace()
+                self._pump(0.3)
+                window._figure_mode_window._on_use_measured_bands()
+                self._pump(0.3)
+            blots, missing = window._export_blots(window._export_info())
+            self.assertEqual(missing, [])
+            closed = next(blot for blot in blots if not blot["open"])
+            self.assertEqual(
+                [(blot["open"], blot["in_figure"]) for blot in blots],
+                [(True, True), (False, False)] if with_figure else [(False, False), (True, False)],
+            )
+            self.assertEqual({label: region.getRect() for label, region in closed["regions"]},
+                             {name: tuple(box) for name, box in measured.items()})
+            # Turned and toned as the window showed it when it was measured.
+            image = closed["image"]
+            dots = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+                image.height(), image.bytesPerLine())[:, : image.width()]
+            np.testing.assert_array_equal(dots, shown)
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, skipped = window.export_package(Path(parent))
+            self.assertEqual(skipped, [])
+            copy = folder / "raw_blots" / "pERK, GAPDH - blot1.tif"
+            self.assertEqual(copy.read_bytes(), path.read_bytes())
+            self.assertEqual(len(list(copy.parent.iterdir())), 2)
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+        self.assertEqual([image["path"] for image in record["densitometry_images"]], [str(path)])
+        self.assertEqual(record["figure_images"], [])
+        self.assertRegex(methods, r"Page 2 \(pERK, GAPDH\): blot1\.tif: .*flipped horizontally")
+
+        # Kept by the first build that kept densitometries: no look, no place of the rows.
+        (kept,) = window._kept_densitometries
+        for blot in kept["blots"]:
+            for name in ("key", "display", "geometry"):
+                del blot[name]
+        for row in kept["measured_rows"]:
+            del row["box"]
+        blots, _missing = window._export_blots(window._export_info())
+        closed = next(blot for blot in blots if not blot["open"])
+        self.assertEqual((closed["regions"], closed["info"]["flip_x"]), ([], True))
+        self.assertEqual(window._blot_labels(closed), ["pERK", "GAPDH"])
+
+        path.unlink()
+        _blots, missing = window._export_blots(window._export_info())
+        self.assertEqual(missing, ["blot1.tif"])
+
     def test_a_loading_blot_closed_after_its_target_blot_makes_no_sheet_of_its_own(self) -> None:
         # The usual two blots: one shows the target, the other its loading control.
         window = self._open(self._one_row_blot(), self._one_row_blot(), tiff_compression="tiff_lzw")

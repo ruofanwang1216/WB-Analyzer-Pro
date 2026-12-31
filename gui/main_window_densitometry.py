@@ -29,6 +29,7 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 
 from core.densitometry_workbook import section_keys
+from core.image_transform import geometry_transform_to_dict, image_transform_to_dict
 from core.quant_session import ROLE_TARGET
 from utils.logger import get_logger
 
@@ -117,17 +118,10 @@ class DensitometryMixin:
             painter.setFont(font)
             metrics = painter.fontMetrics()
             for row, label in rows:
-                boxes = [
-                    QRectF(m["box_x"], m["box_y"], m["box_width"], m["box_height"])
-                    for m in row.measurements if m.get("box_width")
-                ]
-                if not boxes:
+                whole = self._row_box(row)
+                if whole is None:
                     continue
-                box = boxes[0]
-                for other in boxes[1:]:
-                    box = box.united(other)
-                box = QRectF(box.x() * per_px, box.y() * per_px,
-                             box.width() * per_px, box.height() * per_px)
+                box = QRectF(*(side * per_px for side in whole))
                 painter.setPen(QPen(_OUTLINE, line))
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(box)
@@ -172,6 +166,8 @@ class DensitometryMixin:
                 picture = None
             blots.append({
                 "file": self._source_file_for(image_key).name,
+                "key": self._blot_key(image_key),
+                **self._blot_shown_as(image_key),
                 "caption": "Red outlines: " + "; ".join(label for _row, label in rows),
                 "picture": picture,
             })
@@ -179,11 +175,31 @@ class DensitometryMixin:
         rows = {row.key: row for pair in pairs for row in pair if row is not None}
         section["measured_rows"] = [
             {"key": self._blot_key(row.image_key), "file": self._row_source(row)["file"],
-             **self._row_print(row)}
+             "box": self._row_box(row), **self._row_print(row)}
             for row in rows.values()
         ]
         section["boxes"] = self._quant_session.records(set(rows))
         return section
+
+    @staticmethod
+    def _row_box(row) -> list[float] | None:
+        """x, y, width and height around the boxes of a band row, in pixels of the blot as shown."""
+        box = QRectF()
+        for m in row.measurements:
+            if m.get("box_width"):
+                box = box.united(QRectF(m["box_x"], m["box_y"], m["box_width"], m["box_height"]))
+        return None if box.isEmpty() else [box.x(), box.y(), box.width(), box.height()]
+
+    def _blot_shown_as(self, image_key: str) -> dict:
+        """Display settings and rotation of an open blot: its whole picture is made again from them."""
+        for index, state in enumerate(self._slot_states):
+            if state.get("path") == image_key:
+                canvas = self._image_panels[index].canvas
+                return {
+                    "display": image_transform_to_dict(canvas.get_image_transform_params()),
+                    "geometry": geometry_transform_to_dict(canvas.get_geometry_transform()),
+                }
+        return {}
 
     @staticmethod
     def _row_print(row) -> dict:
@@ -322,6 +338,24 @@ class DensitometryMixin:
             ]
         return [*kept, *live]
 
+    def _closed_blots_of_densitometries(self) -> list[dict]:
+        """The blots of the kept densitometries, as they were shown, with the rows measured on them."""
+        out: list[dict] = []
+        for section in self._kept_for_export():
+            shown_as = {blot.get("key"): blot for blot in section.get("blots") or []}
+            rows: dict[str, list[tuple]] = {}
+            for row in section.get("measured_rows") or []:
+                rows.setdefault(row["key"], []).append((row["name"], row["row"], row.get("box")))
+            for key, measured in rows.items():
+                # An experiment saved on Dec 31 2026 has neither the look of
+                # the blot here nor the place of its rows: as it was closed.
+                blot = shown_as.get(key) or self._kept_blots.get(key) or {}
+                out.append({
+                    "key": key, "display": blot.get("display"), "geometry": blot.get("geometry"),
+                    "rows": measured,
+                })
+        return out
+
     def _kept_boxes(self) -> list[dict]:
         """The boxes behind the kept densitometries, for the sheet Band measurements."""
         out: list[dict] = []
@@ -345,7 +379,9 @@ class DensitometryMixin:
                 source for replicate in section.get("replicates") or []
                 for source in (replicate or {}).values() if source
             ]
-            for item in [*sources, *(section.get("measured_rows") or [])]:
+            for item in [
+                *sources, *(section.get("measured_rows") or []), *(section.get("blots") or []),
+            ]:
                 item["key"] = names.get(item.get("key"), item.get("key"))
             section["changed"] = {
                 names.get(key, key): name for key, name in (section.get("changed") or {}).items()
