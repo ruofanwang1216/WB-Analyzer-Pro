@@ -264,7 +264,9 @@ class BatchRunner:
                 line["Status"] = "nothing boxed"
                 line["Notes"] = "; ".join(notes + ([status] if status else []))
                 return line, []
-            export_folder, written, skipped = window.export_package(folder, dated=False)
+            export_folder, written, skipped = window.export_package(
+                folder, dated=False, raw_files=False,
+            )
             notes += self._boxes.take()
             line["Status"] = "exported"
             line["Export folder"] = str(export_folder)

@@ -7,7 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pandas as pd
+from PySide6.QtCore import QSize
+from PySide6.QtGui import QImage
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QPushButton
 
 from core.report_text import (
@@ -76,7 +80,7 @@ class ReportTextTests(unittest.TestCase):
         self.assertIn("Western blot of pERK, with GAPDH as the loading control.", text)
         self.assertIn("Lanes: 1, Ctrl; 2, Drug.", text)
         self.assertIn("pERK/GAPDH band intensity ratio relative to Ctrl (mean ± SD, n = 3 replicates)", text)
-        self.assertIn("Supplementary Fig. S1 (uncropped_blots.pdf)", text)
+        self.assertIn("Supplementary Fig. S1 (uncropped_blots_labeled.pdf)", text)
         self.assertIn("adjusted linearly", text)
 
     def test_legend_discloses_gamma_and_unnamed_lanes(self) -> None:
@@ -269,7 +273,8 @@ class ExportPackageTests(FlowCase):
             names = [name for name, _what in written]
             self.assertEqual(
                 names,
-                ["results.xlsx", "chart.pdf", "uncropped_blots.pdf", "band_audit.pdf",
+                ["results.xlsx", "chart.pdf", "uncropped_blots_labeled.pdf",
+                 "uncropped_blots_unlabeled.pdf", "raw_blots/", "band_audit.pdf",
                  "analysis_record.json", "methods.txt"],
             )
             for name in names:
@@ -295,7 +300,7 @@ class ExportPackageTests(FlowCase):
 
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
             self.assertIn("band intensity of pERK was divided by the band intensity of GAPDH", methods)
-            self.assertIn("uncropped_blots.pdf", methods)
+            self.assertIn("uncropped_blots_labeled.pdf", methods)
             self.assertIn("blot1.tif: display range", methods)
 
     def test_record_names_the_build_the_libraries_and_how_the_boxes_were_found(self) -> None:
@@ -357,6 +362,142 @@ class ExportPackageTests(FlowCase):
             self.assertEqual(skipped, [])
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             self.assertEqual([crop["label"] for crop in record["figure_crops"]], ["pERK", "GAPDH"])
+
+    @staticmethod
+    def _pdf_pages(path: Path) -> list[tuple[str, int]]:
+        """Per page: its letters (without gaps), and how many of its dots are red."""
+        document = QPdfDocument()
+        document.load(str(path))
+        pages = []
+        for number in range(document.pageCount()):
+            size = document.pagePointSize(number)
+            drawn = document.render(number, QSize(int(size.width() * 2), int(size.height() * 2)))
+            drawn = drawn.convertToFormat(QImage.Format.Format_RGBA8888)
+            dots = np.frombuffer(drawn.constBits(), dtype=np.uint8).reshape(
+                drawn.height(), drawn.bytesPerLine()
+            )[:, : drawn.width() * 4].reshape(drawn.height(), drawn.width(), 4).astype(int)
+            red = (dots[..., 0] > 150) & (dots[..., 1] < 80) & (dots[..., 3] > 200)
+            pages.append(("".join(document.getAllText(number).text().split()), int(red.sum())))
+        document.close()
+        return pages
+
+    def _figure_of_two_blots_one_closed(self):
+        """Strips of two blots are in the figure; the second, flipped, is then closed."""
+        window = self._open(self._two_row_blot(), self._two_row_blot())
+        first, second = window._loaded_slot_indices()
+        window._set_active_slot(second)
+        window._on_flip_image_requested(vertical=False)
+        self._pump(0.2)
+        window._open_layout_workspace()
+        self._pump(0.3)
+        figure = window._figure_mode_window
+        figure._on_use_measured_bands()
+        self._pump(0.3)
+        closed = window._slot_states[second]["path"]
+        self.assertIn(closed, [crop["image_path"] for crop in figure.figure_crops()])
+        shown = window._image_panels[second].canvas.current_display_pixels()
+        window._on_panel_remove_requested(second)
+        self._pump(0.2)
+        return window, closed, shown
+
+    def test_the_uncropped_blots_come_with_and_without_the_regions_marked(self) -> None:
+        window = self._named_window()
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            labeled = self._pdf_pages(folder / "uncropped_blots_labeled.pdf")
+            plain = self._pdf_pages(folder / "uncropped_blots_unlabeled.pdf")
+
+        self.assertEqual((len(labeled), len(plain)), (1, 1))
+        self.assertIn("GAPDH", labeled[0][0])
+        self.assertGreater(labeled[0][1], 100)
+        self.assertNotIn("GAPDH", plain[0][0])
+        self.assertNotIn("outlines", plain[0][0])
+        self.assertEqual(plain[0][1], 0)
+        self.assertIn("blot1.tif", plain[0][0])
+
+    def test_the_imported_files_go_into_the_package_unchanged(self) -> None:
+        window = self._named_window()
+        source = Path(self._rows(window)[0].image_key)
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            copies = sorted((folder / "raw_blots").iterdir())
+            self.assertEqual([copy.name for copy in copies], ["blot1.tif"])
+            self.assertEqual(copies[0].read_bytes(), source.read_bytes())
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            without, written, _skipped = window.export_package(Path(parent), raw_files=False)
+            self.assertFalse((without / "raw_blots").exists())
+            self.assertNotIn("raw_blots/", [name for name, _what in written])
+        self.assertEqual(record["raw_files"][0]["file"], "raw_blots/blot1.tif")
+        self.assertEqual(record["raw_files"][0]["path"], str(source))
+        self.assertEqual(record["raw_files"][0]["sha256"], record["images"][0]["sha256"])
+
+    def test_a_closed_blot_of_the_figure_is_in_the_package_as_its_strip_shows_it(self) -> None:
+        """Skye, Dec 31 2026: a figure of 13 blots is filled four windows at a time."""
+        window, closed, shown = self._figure_of_two_blots_one_closed()
+        blots, missing = window._export_blots(window._export_info())
+        self.assertEqual(missing, [])
+        self.assertEqual([blot["open"] for blot in blots], [True, False])
+        self.assertTrue(all(blot["regions"] for blot in blots))
+        # Turned and toned exactly as the window showed it before it was closed.
+        self.assertTrue(blots[1]["info"]["flip_x"])
+        image = blots[1]["image"]
+        dots = np.frombuffer(image.constBits(), dtype=np.uint8).reshape(
+            image.height(), image.bytesPerLine()
+        )[:, : image.width()]
+        np.testing.assert_array_equal(dots, shown)
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, skipped = window.export_package(Path(parent))
+            pages = self._pdf_pages(folder / "uncropped_blots_labeled.pdf")
+            names = sorted(path.name for path in (folder / "raw_blots").iterdir())
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+        self.assertEqual(skipped, [])
+        self.assertEqual(len(pages), 2)
+        self.assertIn("blot2.tif", pages[1][0])
+        self.assertGreater(pages[1][1], 100)
+        self.assertEqual(names, ["blot1.tif", "blot2.tif"])
+        self.assertEqual([image["file"] for image in record["images"]], ["blot1.tif"])
+        self.assertEqual([image["path"] for image in record["figure_images"]], [closed])
+        self.assertIn("blot2.tif: display range", methods)
+
+        Path(closed).unlink()
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, skipped = window.export_package(Path(parent))
+            names = [path.name for path in (folder / "raw_blots").iterdir()]
+        self.assertEqual(names, ["blot1.tif"])
+        self.assertEqual(len(skipped), 1)
+        self.assertIn("blot2.tif", skipped[0])
+
+    def test_the_raw_files_are_the_documents_not_their_converted_copies(self) -> None:
+        window = self._named_window()
+        with tempfile.TemporaryDirectory() as parent:
+            parent = Path(parent)
+            scans = []
+            for day in ("mon", "tue"):
+                scan = parent / day / "GAPDH.scn"
+                scan.parent.mkdir()
+                scan.write_bytes(f"scan of {day}".encode())
+                tiff = parent / f"{day}.tif"
+                window._converted_documents[str(scan)] = {
+                    "source": scan, "tiffs": [tiff], "display_tiff": tiff,
+                }
+                scans.append((scan, tiff))
+            # Taking a blot off Uploaded Files does not lose where it came from.
+            window._remove_uploaded_file_entry(str(scans[0][0]))
+            blots = [
+                {"info": {"source": str(window._source_file_for(tiff))}}
+                for _scan, tiff in [*scans, scans[0]]
+            ]
+            copied, missing = window._copy_raw_blots(parent / "raw_blots", blots)
+            contents = {
+                path.name: path.read_bytes() for path in (parent / "raw_blots").iterdir()
+            }
+        self.assertEqual(missing, [])
+        self.assertEqual(len(copied), 2)
+        self.assertEqual(
+            contents, {"GAPDH.scn": b"scan of mon", "GAPDH (2).scn": b"scan of tue"}
+        )
 
     def test_measured_bands_become_labelled_strips_with_lane_names(self) -> None:
         window = self._named_window()

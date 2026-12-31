@@ -124,6 +124,7 @@ class UploadMixin:
         entry = self._converted_documents.pop(source_key, None)
         if not entry:
             return
+        self._unlisted_documents[source_key] = entry
         self._forget_closed_blot(entry["source"])
         self._refresh_uploaded_files_list()
         self._status_bar.showMessage(
@@ -138,7 +139,7 @@ class UploadMixin:
         shown or written about the image names the document itself.
         """
         opened = Path(image_path).expanduser().resolve()
-        for entry in self._converted_documents.values():
+        for entry in (*self._converted_documents.values(), *self._unlisted_documents.values()):
             for tiff in entry.get("tiffs", []):
                 if Path(tiff).expanduser().resolve() == opened:
                     return Path(entry["source"])

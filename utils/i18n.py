@@ -253,7 +253,7 @@ _ZH_CN: dict[str, str] = {
     "Background (per px)": "背景（每像素）",
     "Band intensity (net volume)": "条带强度（净体积）",
     "Saturated pixels": "饱和像素",
-    "Select an image and click Detect Band: a box appears on every band and is measured.\nThe numbers update as you change the boxes.\nWrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\nDrag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\nHold Space + drag to pan. Scroll to zoom.": "选中一张图像后点击“识别条带”：每条条带上会出现一个框并被测量。\n修改框后数值会立即更新。\n框的数量不对：修改“泳道数”。位置不对：自己在条带上拖一个框。\n拖动框可移动，拖动边缘可调整整行的大小，方向键微调，Delete 删除。\n按住空格拖动可平移，滚轮缩放。",
+    "Select an image and click Detect Band: a box appears on every band and is measured.\nThe numbers update as you change the boxes.\nWrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\nDrag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\nScroll, or hold Space + drag, to move the picture. Pinch, or hold Ctrl (Cmd on a Mac) and scroll, to zoom.": "选中一张图像后点击“识别条带”：每条条带上会出现一个框并被测量。\n修改框后数值会立即更新。\n框的数量不对：修改“泳道数”。位置不对：自己在条带上拖一个框。\n拖动框可移动，拖动边缘可调整整行的大小，方向键微调，Delete 删除。\n滚动或按住空格拖动可移动图像；双指捏合，或按住 Ctrl（Mac 上为 Cmd）滚动可缩放。",
     "Data table": "数据表",
     "Raw volume": "原始体积",
     "Choose control group": "选择对照组",
@@ -360,7 +360,7 @@ _ZH_CN: dict[str, str] = {
     "The tutorial video could not be opened on this computer. The example blot was opened instead.": "这台电脑无法播放教程视频，已改为打开示例印迹图。",
 
     # ── Export ────────────────────────────────────────────────────────────────
-    "Save everything for the paper into one folder: results workbook, chart, blot figure, uncropped blots, methods text and the analysis record.": "把投稿需要的内容一次存进一个文件夹：结果工作簿、柱状图、印迹图、未裁剪的原始印迹图、方法描述和分析记录。",
+    "Save everything for the paper into one folder: results workbook, chart, blot figure, uncropped blots, original image files, methods text and the analysis record.": "把投稿需要的内容一次存进一个文件夹：结果工作簿、柱状图、印迹图、未裁剪的印迹图、导入的原始图像文件、方法描述和分析记录。",
     "Choose where to save the export folder": "选择导出文件夹的保存位置",
     "There is nothing to export yet. Import a blot image first.": "还没有可导出的内容，请先导入印迹图。",
     "The export folder could not be created:\n{error}": "无法创建导出文件夹：\n{error}",
@@ -373,6 +373,8 @@ _ZH_CN: dict[str, str] = {
     "Chart: there is no chart yet (the chart area says what is missing).": "柱状图：还没有柱状图（图表区域里写着还缺什么）。",
     "Blot figure: none yet. Open ② Figure Layout and choose Use Measured Bands.": "印迹图：还没有。请打开“② 图像排版”并点击“使用已测量的条带”。",
     "Uncropped blots: no image is open.": "未裁剪的印迹图：没有打开的图像。",
+    "{name}: the image file is no longer there, so the whole blot and its original file are not included.": "{name}：图像文件已不在原处，因此没有包含整张印迹图和它的原始文件。",
+    "{name}: the file it was imported from is no longer there, so it is not in {folder}.": "{name}：导入时的原始文件已不在原处，因此没有放进 {folder}。",
     "Export Display TIFFs": "导出显示用 TIFF",
     "Copies of the converted images with the display contrast applied, for slides and other programs. Not for quantification: the original files stay untouched.": "导出已应用显示对比度的图像副本，用于幻灯片或其他软件。不要用它做定量：原始文件保持不变。",
     "No TIFF files to export.": "没有可导出的 TIFF 图像。",

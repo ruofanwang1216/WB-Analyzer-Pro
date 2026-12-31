@@ -240,7 +240,7 @@ class AuditInTheExportTests(FlowCase):
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
 
         self.assertIn(AUDIT_FILE, names)
-        self.assertLess(names.index("uncropped_blots.pdf"), names.index(AUDIT_FILE))
+        self.assertLess(names.index("uncropped_blots_labeled.pdf"), names.index(AUDIT_FILE))
         self.assertLess(names.index(AUDIT_FILE), names.index("analysis_record.json"))
         self.assertIn(AUDIT_FILE, methods)
         self.assertEqual(len(pages), 2)                       # twelve boxes, eight to a page

@@ -108,7 +108,7 @@ class BatchRunTests(FlowCase):
         )
         export = Path(line["Export folder"])
         self.assertEqual(export, self.out / "blot")
-        for name in ("results.xlsx", "chart.pdf", "figure.pdf", "uncropped_blots.pdf",
+        for name in ("results.xlsx", "chart.pdf", "figure.pdf", "uncropped_blots_labeled.pdf",
                      "analysis_record.json", "methods.txt"):
             self.assertTrue((export / name).is_file(), name)
             self.assertIn(name, line["Files"])

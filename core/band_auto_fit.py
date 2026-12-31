@@ -117,8 +117,8 @@ def calculate_band_auto_fit(
 ) -> BandAutoFitResult:
     """Calculate one source crop for a detected cross-lane band row.
 
-    The rough ROI is used only to obtain detections. Final crop geometry is
-    derived from source-image signal bounds and explicit margins.
+    The crop is cut round the detected bands plus the margins, and never
+    reaches outside the drawn region (``search_roi``).
     """
     if image_width <= 0 or image_height <= 0:
         raise ValueError("Source image dimensions must be positive.")
@@ -230,8 +230,6 @@ def calculate_band_auto_fit(
     desired_right = band_right + horizontal_margin
     desired_top = band_top - vertical_margin
     desired_bottom = band_bottom + vertical_margin
-    # The rough ROI restricts detection, not the final background margin.
-    # Final cropping may extend beyond it, but never beyond the source image.
     left = max(0.0, desired_left)
     top = max(0.0, desired_top)
     right = min(float(image_width), desired_right)
@@ -247,6 +245,22 @@ def calculate_band_auto_fit(
             abs(bottom - desired_bottom) > 0.01,
         )
     )
+
+    # The drawn region is the outer limit of the strip.  The boxes of a
+    # drawn region fill it from side to side and may reach a little past it
+    # (a box is as wide as its band), so the bands plus the margin used to
+    # run past the region and showed a piece of the band beside it; and a
+    # region pulled in afterwards changed nothing.  Now no side of the strip
+    # lies outside the region as drawn, so the strip follows the region.
+    search_x, search_y = float(_search_x), float(_search_y)
+    roi_left = max(left, search_x)
+    roi_right = min(right, search_x + float(search_w))
+    roi_top = max(top, search_y)
+    roi_bottom = min(bottom, search_y + float(search_h))
+    if roi_right - roi_left >= 1.0:
+        left, right = roi_left, roi_right
+    if roi_bottom - roi_top >= 1.0:
+        top, bottom = roi_top, roi_bottom
 
     # The crop is one continuous source rectangle, like a screenshot.  Lanes
     # are never extracted separately or shifted vertically: that would change

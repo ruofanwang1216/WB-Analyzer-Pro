@@ -1315,6 +1315,12 @@ sets the height, and frames that are still empty take it too. A frame filled
 with the wrong bands is emptied with **Delete** (select the frame first): it
 goes back to "no image" and can be filled again.
 
+**A frame filled from a drawn region.** Drag a region round the bands on the
+blot, select a frame and press **Enter**. With **Auto** the strip is cut round
+the bands found in the region, and no side of it lies outside the region: move
+or narrow the region and press **Enter** again, and the strip follows. With
+**Manual** the strip is the region as drawn.
+
 ### Save an experiment
 
 **Experiment → Save Experiment** keeps the work in one file (`.wbexp`), in the
@@ -1336,10 +1342,23 @@ in the same file, with its labels, size marks, texts and lines.
 | `results.xlsx` | data table, chart calculations, every measured box (image, position, background, raw volume and band intensity, its ranges, how it stands to the blank, saturated pixels) and the method |
 | `chart.pdf` | the bar chart as vector graphics (one per protein, `chart_<protein>.pdf`, when there are several) |
 | `figure.pdf`, `figure.tiff`, `figure.pptx` | the blot figure: a PDF page with real text and lines (sharp at any size; each blot strip is a picture of at least 600 dpi), a 1200 dpi image (600 dpi when the figure is larger than about 55 square inches) and an editable slide |
-| `uncropped_blots.pdf` | each whole blot with the regions shown in the figure outlined and named |
+| `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named |
+| `uncropped_blots_unlabeled.pdf` | the same whole blots with nothing drawn on them |
+| `raw_blots/` | the image files as they were imported (`.scn`, `.tif` ...), copied unchanged |
 | `band_audit.pdf` | every measured box, eight to a page: the blot around the box, its lane curve with the baseline and what is counted, and its numbers |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
+
+The uncropped blots and `raw_blots/` hold every blot the figure was made from,
+also those whose window has been closed since (more than four blots can go into
+one figure), and the other open images. A closed blot is shown with the display
+settings and the rotation its strips were cut with. If a file has been moved or
+deleted since it was imported, the message after the export names it. A figure
+opened from Saved Blots only has the TIFF copy that was saved with it. A batch
+run does not copy the imported files.
+
+`figure.pdf` and `figure.tiff` show the whole figure, also what stands beside
+the page, such as a long row name of the condition table.
 
 The methods and legend text are generated from what was actually done (net or
 raw volume, loading control, control group, number of valid replicates per
