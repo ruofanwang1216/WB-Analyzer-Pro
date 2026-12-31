@@ -361,7 +361,7 @@ _ZH_CN: dict[str, str] = {
 
     # ── Export ────────────────────────────────────────────────────────────────
     "Save everything for the paper into one folder: results workbook, chart, blot figure, uncropped blots, original image files, methods text and the analysis record.": "把投稿需要的内容一次存进一个文件夹：结果工作簿、柱状图、印迹图、未裁剪的印迹图、导入的原始图像文件、方法描述和分析记录。",
-    "Choose where to save the export folder": "选择导出文件夹的保存位置",
+    "Name the export folder and choose where to save it": "给导出文件夹命名并选择保存位置",
     "There is nothing to export yet. Import a blot image first.": "还没有可导出的内容，请先导入印迹图。",
     "The export folder could not be created:\n{error}": "无法创建导出文件夹：\n{error}",
     "Saved to:\n{folder}": "已保存到：\n{folder}",

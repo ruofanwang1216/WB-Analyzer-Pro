@@ -1342,7 +1342,10 @@ Figure Layout empties the figure only.
 
 ### Export
 
-**Export** in the top bar writes one folder with everything a submission needs:
+**Export** in the top bar writes one folder with everything a submission needs.
+You name the folder and choose its place in one window; the suggested name is
+that of the experiment file, or the date and time. If the name is taken a number
+is added, and no earlier export is replaced:
 
 | File | Content |
 | --- | --- |
@@ -1352,6 +1355,7 @@ Figure Layout empties the figure only.
 | `uncropped_blots_labeled.pdf` | each whole blot with the regions shown in the figure outlined and named |
 | `uncropped_blots_unlabeled.pdf` | the same whole blots with nothing drawn on them |
 | `raw_blots/` | the image files as they were imported (`.scn`, `.tif` ...), copied unchanged |
+| `<folder name>.wbexp` | the whole experiment as **Save Experiment** keeps it: open it with **Experiment → Open Experiment**, or drop it on the window, to go on editing |
 | `band_audit.pdf` | every measured box, eight to a page: the blot around the box, its lane curve with the baseline and what is counted, and its numbers |
 | `methods.txt` | methods paragraph, figure legend draft, display settings per image and a list of what the journal will still ask for |
 | `analysis_record.json` | file hash, boxes, roles, values and display settings of the analysis; the build of the app and the versions of its libraries; for each blot its size, exposure time (from a `.scn`) and whether the lane count was typed or estimated |
@@ -1362,7 +1366,13 @@ one figure), and the other open images. A closed blot is shown with the display
 settings and the rotation its strips were cut with. If a file has been moved or
 deleted since it was imported, the message after the export names it. A figure
 opened from Saved Blots only has the TIFF copy that was saved with it. A batch
-run does not copy the imported files.
+run copies neither the imported files nor the experiment.
+
+The `.wbexp` file is a copy: **Save Experiment** goes on writing to the file
+you chose for the experiment, not into the export folder. Recent Experiments
+lists it. Once it is written, work that had no file of its own counts as saved.
+After opening the copy, Save writes to the copy; the other files of that folder
+stay as they were exported, so **Export** again after a change.
 
 `figure.pdf` and `figure.tiff` show the whole figure, also what stands beside
 the page, such as a long row name of the condition table.

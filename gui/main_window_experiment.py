@@ -376,6 +376,24 @@ class ExperimentMixin:
 
     def save_experiment(self, path: str | Path) -> Path:
         """Write the open blots and everything done to them into one file."""
+        target = self._write_experiment_file(path)
+        self._experiment_mark_saved(target)
+        self._persistence.remember_experiment(target)
+        return target
+
+    def write_experiment_copy(self, path: str | Path) -> Path:
+        """The experiment as a file of its own inside an export folder.
+
+        The app goes on working on the file it had: the next Save writes there,
+        or asks where when there is none.  Work that had no file yet is kept by
+        the copy, so closing or Reset All right after the export does not ask.
+        """
+        target = self._write_experiment_file(path)
+        if self._experiment_path is None:
+            self._experiment_saved_signature = self._experiment_signature()
+        return target
+
+    def _write_experiment_file(self, path: str | Path) -> Path:
         target = experiment_file.with_extension(path)
         state = self._experiment_state()
         files: list[tuple[str, str]] = []
@@ -394,8 +412,6 @@ class ExperimentMixin:
             files.append((name, source))
         state["saved"] = datetime.datetime.now().isoformat(timespec="seconds")
         experiment_file.write_experiment(target, state, files)
-        self._experiment_mark_saved(target)
-        self._persistence.remember_experiment(target)
         log.info("Experiment saved: %s (%d image(s))", target, len(files))
         return target
 

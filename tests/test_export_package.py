@@ -274,7 +274,8 @@ class ExportPackageTests(FlowCase):
             self.assertEqual(
                 names,
                 ["results.xlsx", "chart.pdf", "uncropped_blots_labeled.pdf",
-                 "uncropped_blots_unlabeled.pdf", "raw_blots/", "band_audit.pdf",
+                 "uncropped_blots_unlabeled.pdf", "raw_blots/", f"{folder.name}.wbexp",
+                 "band_audit.pdf",
                  "analysis_record.json", "methods.txt"],
             )
             for name in names:
@@ -466,8 +467,10 @@ class ExportPackageTests(FlowCase):
             folder, _written, skipped = window.export_package(Path(parent))
             names = [path.name for path in (folder / "raw_blots").iterdir()]
         self.assertEqual(names, ["blot1.tif"])
-        self.assertEqual(len(skipped), 1)
+        # Neither the whole blot nor an experiment that holds it can be written.
+        self.assertEqual(len(skipped), 2)
         self.assertIn("blot2.tif", skipped[0])
+        self.assertIn(".wbexp: blot2.tif is no longer where", skipped[1])
 
     def test_the_raw_files_are_the_documents_not_their_converted_copies(self) -> None:
         window = self._named_window()
@@ -631,23 +634,37 @@ class ExportPackageTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             with (
                 patch(
-                    "gui.main_window_export.QFileDialog.getExistingDirectory", return_value=parent
+                    "gui.main_window_export.QFileDialog.getSaveFileName",
+                    return_value=(str(Path(parent) / "MEK rep 1"), ""),
                 ),
                 patch("gui.main_window_export.QMessageBox.exec", return_value=0) as shown,
                 patch.object(window._persistence, "remember_results_export_dir") as remembered,
+                patch.object(window._persistence, "remember_experiment") as listed,
             ):
                 window._export_btn.click()
+                window._export_btn.click()
 
-            shown.assert_called_once()
-            remembered.assert_called_once()
-            folders = list(Path(parent).iterdir())
-            self.assertEqual(len(folders), 1)
-            self.assertTrue((folders[0] / "methods.txt").exists())
+            self.assertEqual(shown.call_count, 2)
+            remembered.assert_called_with(Path(parent))
+            # The name that was typed; the second export replaces nothing.
+            folders = sorted(path.name for path in Path(parent).iterdir())
+            self.assertEqual(folders, ["MEK rep 1", "MEK rep 1 (2)"])
+            for name in folders:
+                self.assertTrue((Path(parent) / name / "methods.txt").exists())
+                self.assertTrue((Path(parent) / name / f"{name}.wbexp").exists())
+            listed.assert_called_with(Path(parent) / "MEK rep 1 (2)" / "MEK rep 1 (2).wbexp")
+
+    def test_the_suggested_name_is_that_of_the_experiment(self) -> None:
+        window = self._named_window()
+        self.assertTrue(window._suggested_export_name().startswith("WB export "))
+        with tempfile.TemporaryDirectory() as parent:
+            window.save_experiment(Path(parent) / "MEK time course")
+            self.assertEqual(window._suggested_export_name(), "MEK time course")
 
     def test_export_with_nothing_open_says_so(self) -> None:
         window = self._open()
         with (
-            patch("gui.main_window_export.QFileDialog.getExistingDirectory") as chooser,
+            patch("gui.main_window_export.QFileDialog.getSaveFileName") as chooser,
             patch("gui.localization.QMessageBox.information") as information,
         ):
             window._on_export_requested()

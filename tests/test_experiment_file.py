@@ -684,8 +684,8 @@ class UnsavedWorkTests(FlowCase):
         self.assertIn("Import a blot first", window._experiment_notice.text())
 
 
-class ResetAllTests(FlowCase):
-    """One click ends the experiment: the app is as if it was just opened."""
+class NewExperimentCase(FlowCase):
+    """Helpers for work that is cleared or opened again in the same window."""
 
     def _window(self, *blots, **kwargs) -> MainWindow:
         window = self._open(*(blots or (self._two_row_blot(),)), **kwargs)
@@ -719,6 +719,20 @@ class ResetAllTests(FlowCase):
     def _assert_as_new(self, window: MainWindow) -> None:
         new = self._open()
         self.assertEqual(self._content(window), self._content(new))
+
+    def _wait_loaded(self, window: MainWindow) -> None:
+        end = time.time() + 20
+        while time.time() < end:
+            self._pump(0.05)
+            slots = window._loaded_slot_indices()
+            if slots and not window._image_panels[slots[0]].canvas.is_loading():
+                break
+        self._pump(0.2)
+        self.assertEqual(len(window._loaded_slot_indices()), 1)
+
+
+class ResetAllTests(NewExperimentCase):
+    """One click ends the experiment: the app is as if it was just opened."""
 
     def test_the_button_stands_beside_export(self) -> None:
         window = self._open()
@@ -759,16 +773,6 @@ class ResetAllTests(FlowCase):
         where.assert_called_once()
         self.assertTrue(second.is_file())
         self.assertEqual(target.read_bytes(), before)
-
-    def _wait_loaded(self, window: MainWindow) -> None:
-        end = time.time() + 20
-        while time.time() < end:
-            self._pump(0.05)
-            slots = window._loaded_slot_indices()
-            if slots and not window._image_panels[slots[0]].canvas.is_loading():
-                break
-        self._pump(0.2)
-        self.assertEqual(len(window._loaded_slot_indices()), 1)
 
     def test_unsaved_work_is_asked_about_and_cancel_keeps_it(self) -> None:
         window = self._window()
@@ -865,6 +869,58 @@ class ResetAllTests(FlowCase):
 
         asked.assert_not_called()
         self.assertEqual(target.read_bytes(), before)
+
+
+class ExportedExperimentTests(NewExperimentCase):
+    """The export folder holds the experiment, to be opened and edited later."""
+
+    def test_the_exported_file_brings_everything_back(self) -> None:
+        window = self._window()
+        edit = window.results_panel.name_edit(0)
+        edit.setText("MEK")
+        edit.editingFinished.emit()
+        window._open_layout_workspace()
+        self._pump(0.3)
+        folder, written, _skipped = window.export_package(self._folder())
+        exported = f"{folder.name}.wbexp"
+        self.assertIn(exported, [name for name, _what in written])
+        self.assertIn(exported, (folder / "methods.txt").read_text(encoding="utf-8"))
+        rows = [(row.name, row.role) for row in window._quant_session.rows()]
+        table = window._quant_session.table()
+
+        # The export keeps the work: nothing to ask about, and Save asks for a file.
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            window._reset_all_btn.click()
+        asked.assert_not_called()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+        self.assertTrue(window.open_experiment(folder / exported))
+        self._wait_loaded(window)
+        self._pump(0.5)
+        self.assertEqual([(row.name, row.role) for row in window._quant_session.rows()], rows)
+        self.assertEqual(window._quant_session.table(), table)
+        self.assertIsNotNone(window._figure_mode_window.saved_state())
+
+    def test_an_experiment_with_its_own_file_keeps_that_file(self) -> None:
+        window = self._window()
+        own = window.save_experiment(self._folder() / "own")
+        before = own.read_bytes()
+        edit = window.results_panel.name_edit(0)
+        edit.setText("MEK")
+        edit.editingFinished.emit()
+
+        window.export_package(self._folder())
+
+        self.assertEqual(window._experiment_path, own)
+        self.assertEqual(own.read_bytes(), before)
+        # The change is in the export, but the file of the experiment lacks it.
+        self.assertTrue(window._experiment_has_unsaved_changes())
+
+    def test_a_batch_run_writes_no_experiment(self) -> None:
+        window = self._window()
+        folder, _written, _skipped = window.export_package(self._folder(), raw_files=False)
+        self.assertEqual(list(folder.glob("*.wbexp")), [])
 
 
 class RecentExperimentsTests(FlowCase):

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from config.settings import APP_NAME, APP_URL, VERSION
 from core.normalization import ERROR_SD, error_label
+from core.experiment_file import EXTENSION
 from core.export_engine import whole_blot_as_shown
 from core.image_transform import geometry_transform_from_dict
 from core import band_clarity, blank, box_fit, measure, provenance
@@ -723,29 +724,40 @@ class ExportMixin:
     # ── The package ───────────────────────────────────────────────────────────
 
     @staticmethod
-    def _new_export_folder(parent: Path) -> Path:
-        stamp = datetime.datetime.now().strftime("%Y-%m-%d %H%M")
-        folder = parent / f"WB export {stamp}"
-        counter = 2
-        while folder.exists():
-            folder = parent / f"WB export {stamp} ({counter})"
+    def _free_export_folder(folder: Path) -> Path:
+        """``folder``, or the first "name (2)" that is not taken: nothing is ever replaced."""
+        free, counter = folder, 2
+        while free.exists():
+            free = folder.with_name(f"{folder.name} ({counter})")
             counter += 1
-        folder.mkdir(parents=True)
-        return folder
+        return free
+
+    def _suggested_export_name(self) -> str:
+        """The name of the experiment's own file; without one, the date and time."""
+        if self._experiment_path is not None:
+            return self._experiment_path.stem
+        return f"WB export {datetime.datetime.now():%Y-%m-%d %H%M}"
 
     def export_package(
-        self, parent: Path, *, dated: bool = True, raw_files: bool = True,
+        self, parent: Path, *, name: str | None = None, dated: bool = True,
+        raw_files: bool = True,
     ) -> tuple[Path, list[tuple[str, str]], list[str]]:
-        """Write the package into a new folder under ``parent``.
+        """Write the package into a new folder under ``parent``, called ``name``.
 
+        Without a name the folder gets the suggested one; where the name is
+        taken, a number is added.
         With ``dated=False`` the files go into ``parent`` itself (a batch run
         names the folders after its inputs).  With ``raw_files=False`` the
-        imported files are not copied (a batch run has them at hand).  Returns the folder, the files
-        written as (name, what it is) and the parts left out, each with its
-        reason.
+        imported files are not copied, neither on their own nor inside an
+        experiment file (a batch run has them at hand).  Returns the folder,
+        the files written as (name, what it is) and the parts left out, each
+        with its reason.
         """
         if dated:
-            folder = self._new_export_folder(Path(parent))
+            folder = self._free_export_folder(
+                Path(parent) / (name or self._suggested_export_name())
+            )
+            folder.mkdir(parents=True)
         else:
             folder = Path(parent)
             folder.mkdir(parents=True, exist_ok=True)
@@ -839,6 +851,18 @@ class ExportMixin:
                     ))
             attempt(RAW_FOLDER, copy_raw)
 
+        if raw_files and self._experiment_has_blots():
+            # Named like the folder, so Recent Experiments tells two exports apart.
+            experiment_name = f"{folder.name}{EXTENSION}"
+
+            def write_experiment() -> None:
+                self.write_experiment_copy(folder / experiment_name)
+                written.append((
+                    experiment_name,
+                    "the whole experiment: open it in WB Analyzer Pro to go on editing",
+                ))
+            attempt(experiment_name, write_experiment)
+
         if self._quant_session.has_rows():
             def write_audit() -> None:
                 if self._write_band_audit(folder / AUDIT_FILE):
@@ -871,20 +895,29 @@ class ExportMixin:
             )
             return
         start = self._persistence.default_results_export_dir()
-        chosen = QFileDialog.getExistingDirectory(
-            self, tr("Choose where to save the export folder", language), str(start)
+        # The folder is named and placed in one window.  A name that is taken
+        # gets a number, so there is no question about replacing anything.
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, tr("Name the export folder and choose where to save it", language),
+            str(self._free_export_folder(Path(start) / self._suggested_export_name())),
+            options=QFileDialog.Option.DontConfirmOverwrite,
         )
         if not chosen:
             return
         try:
-            folder, written, skipped = self.export_package(Path(chosen))
+            folder, written, skipped = self.export_package(
+                Path(chosen).parent, name=Path(chosen).name
+            )
         except OSError as exc:
             MessageBox.critical(
                 self, tr("Export", language),
                 tr("The export folder could not be created:\n{error}", language, error=str(exc)),
             )
             return
-        self._persistence.remember_results_export_dir(Path(chosen))
+        self._persistence.remember_results_export_dir(Path(chosen).parent)
+        experiment = folder / f"{folder.name}{EXTENSION}"
+        if experiment.is_file():
+            self._persistence.remember_experiment(experiment)
 
         lines = [tr("Saved to:\n{folder}", language, folder=str(folder)), ""]
         lines += [f"✓ {name}" for name, _what in written]
