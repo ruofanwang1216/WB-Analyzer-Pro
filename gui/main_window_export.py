@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -37,7 +38,6 @@ from core.report_text import (
 from utils.i18n import LANG_EN, tr
 from core.notice_text import notice_lines
 from utils.logger import get_logger
-from gui.band_audit import AUDIT_FILE
 from gui.localization import MessageBox
 
 log = get_logger(__name__)
@@ -49,6 +49,7 @@ RECORD_FILE = "analysis_record.json"
 FIGURE_STEM = "figure"
 
 _PAGE_DPI = 300
+_RAW_PREFIX_LENGTH = 80
 _OUTLINE = QColor("#D0021B")
 
 
@@ -83,6 +84,19 @@ def _gray_qimage(pixels: np.ndarray) -> QImage:
         height, width = data.shape
         image = QImage(data.data, width, height, width, QImage.Format.Format_Grayscale8)
     return image.copy()
+
+
+def _raw_file_prefix(labels: list[str]) -> str:
+    """The figure names of a scan as the start of a file name: "MAP3K2me2-3 (4h, 8h) - ".
+
+    A file name cannot hold ":" or "/", so "IB:" is left out and "me2/3"
+    becomes "me2-3".  A long list is cut, for the path lengths Windows allows.
+    """
+    text = ", ".join(re.sub(r"^\s*IB\s*:\s*", "", label) for label in labels)
+    text = " ".join(re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", text).split()).lstrip(". ")
+    if len(text) > _RAW_PREFIX_LENGTH:
+        text = text[:_RAW_PREFIX_LENGTH].rstrip(" ,(") + "..."
+    return f"{text} - " if text else ""
 
 
 class ExportMixin:
@@ -611,6 +625,8 @@ class ExportMixin:
     def _copy_raw_blots(self, folder: Path, blots: list[dict]) -> tuple[list[dict], list[str]]:
         """Copy the file each blot was imported from into ``folder``, unchanged.
 
+        In front of its own name each copy says what it is in the figure, in
+        the words of the uncropped blots: "MAP3K2 (48h) - scan 12.scn".
         Returns what was copied (name in the folder, where the user keeps it,
         hash) and the names of the files that are gone.  One Image Lab
         document that gave several of the blots is copied once.
@@ -619,9 +635,17 @@ class ExportMixin:
         missing: list[str] = []
         seen: set[str] = set()
         taken: set[str] = set()
+
+        def source_key(blot: dict) -> str:
+            return str(Path(blot["info"]["source"]).expanduser().resolve())
+
+        labels: dict[str, list[str]] = {}
+        for blot in blots:
+            names = labels.setdefault(source_key(blot), [])
+            names.extend(name for name in self._blot_labels(blot) if name not in names)
         for blot in blots:
             source = Path(blot["info"]["source"])
-            key = str(source.expanduser().resolve())
+            key = source_key(blot)
             if key in seen:
                 continue
             seen.add(key)
@@ -630,9 +654,10 @@ class ExportMixin:
                 continue
             # Two scans of one name (from two folders) stay apart; Windows and
             # macOS take "A.scn" and "a.scn" for the same file.
-            name, counter = source.name, 2
+            stem = _raw_file_prefix(labels[key]) + source.stem
+            name, counter = stem + source.suffix, 2
             while name.casefold() in taken:
-                name = f"{source.stem} ({counter}){source.suffix}"
+                name = f"{stem} ({counter}){source.suffix}"
                 counter += 1
             taken.add(name.casefold())
             folder.mkdir(parents=True, exist_ok=True)
@@ -646,42 +671,6 @@ class ExportMixin:
                 "sha256": digest,
             })
         return copied, missing
-
-    def _write_band_audit(self, path: Path) -> int:
-        """Every measured box with its lane curve and baseline.  Pages written."""
-        from gui.band_audit import AuditImage, box_from_record, write_band_audit
-        from gui.image_canvas import BACKGROUND_STRIP_RGB
-
-        session = self._quant_session
-        rows = session.rows()
-        records = session.records()
-        labels = [str(m.get("band") or "") for row in rows for m in row.measurements]
-        keys = [row.image_key for row in rows for _m in row.measurements]
-        images: list = []
-        for index, state in self._export_slots():
-            canvas = self._image_panels[index].canvas
-            pixels = canvas.current_display_pixels()
-            scene = canvas.image_scene_size()
-            if pixels is None or scene is None or scene.width() <= 0:
-                continue
-            curves = canvas.auto_band_curves()
-            boxes = []
-            for key, label, record in zip(keys, labels, records):
-                if key != state["path"]:
-                    continue
-                rect = tuple(
-                    round(float(record.get(name) or 0.0))
-                    for name in ("Box x", "Box y", "Box width", "Box height")
-                )
-                boxes.append(box_from_record(label, record, curves.get(rect)))
-            if boxes:
-                images.append(AuditImage(
-                    name=str(records[keys.index(state["path"])]["Image"]),
-                    image=_gray_qimage(pixels), scene_size=scene, boxes=boxes,
-                ))
-        return write_band_audit(
-            path, images, line_rgb=BACKGROUND_STRIP_RGB, software=f"{APP_NAME} {VERSION}",
-        )
 
     @staticmethod
     def _paint_uncropped_page(painter, page, point, image, scene, regions, caption) -> None:
@@ -874,7 +863,8 @@ class ExportMixin:
                     info["raw_files"] = copied
                     written.append((
                         f"{RAW_FOLDER}/",
-                        f"the imported image files, unchanged ({len(copied)})",
+                        f"the imported image files, unchanged ({len(copied)}); in front of the "
+                        "name of each stands what it shows in the figure",
                     ))
             attempt(RAW_FOLDER, copy_raw)
 
@@ -889,14 +879,6 @@ class ExportMixin:
                     "the whole experiment: open it in WB Analyzer Pro to go on editing",
                 ))
             attempt(experiment_name, write_experiment)
-
-        if self._quant_session.has_rows():
-            def write_audit() -> None:
-                if self._write_band_audit(folder / AUDIT_FILE):
-                    written.append((
-                        AUDIT_FILE, "every measured box with its lane curve, baseline and numbers",
-                    ))
-            attempt(AUDIT_FILE, write_audit)
 
         def write_record() -> None:
             record = self._analysis_record(info)

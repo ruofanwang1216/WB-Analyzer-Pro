@@ -19,6 +19,7 @@ from core.report_text import (
     before_you_submit, chart_facts, figure_legend, join_names, lanes_are_named,
     methods_document, methods_paragraph,
 )
+from gui.main_window_export import _raw_file_prefix
 from test_quantify_flow import FlowCase
 
 
@@ -276,7 +277,6 @@ class ExportPackageTests(FlowCase):
                 names,
                 ["results.xlsx", "chart.pdf", "uncropped_blots_labeled.pdf",
                  "uncropped_blots_unlabeled.pdf", "raw_blots/", f"{folder.name}.wbexp",
-                 "band_audit.pdf",
                  "analysis_record.json", "methods.txt"],
             )
             for name in names:
@@ -480,13 +480,13 @@ class ExportPackageTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
             copies = sorted((folder / "raw_blots").iterdir())
-            self.assertEqual([copy.name for copy in copies], ["blot1.tif"])
+            self.assertEqual([copy.name for copy in copies], ["pERK, GAPDH - blot1.tif"])
             self.assertEqual(copies[0].read_bytes(), source.read_bytes())
             record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
             without, written, _skipped = window.export_package(Path(parent), raw_files=False)
             self.assertFalse((without / "raw_blots").exists())
             self.assertNotIn("raw_blots/", [name for name, _what in written])
-        self.assertEqual(record["raw_files"][0]["file"], "raw_blots/blot1.tif")
+        self.assertEqual(record["raw_files"][0]["file"], "raw_blots/pERK, GAPDH - blot1.tif")
         self.assertEqual(record["raw_files"][0]["path"], str(source))
         self.assertEqual(record["raw_files"][0]["sha256"], record["images"][0]["sha256"])
 
@@ -515,7 +515,9 @@ class ExportPackageTests(FlowCase):
         self.assertEqual(len(pages), 2)
         self.assertIn("Redoutlines:theregionsshowninthefigure.", pages[1][0])
         self.assertGreater(pages[1][1], 100)
-        self.assertEqual(names, ["blot1.tif", "blot2.tif"])
+        self.assertEqual(len(names), 2)
+        self.assertTrue(names[0].endswith(" - blot1.tif"), names)
+        self.assertTrue(names[1].endswith(" - blot2.tif"), names)
         self.assertEqual([image["file"] for image in record["images"]], ["blot1.tif"])
         self.assertEqual([image["path"] for image in record["figure_images"]], [closed])
         self.assertRegex(methods, r"Page 1 .*blot1\.tif: display range")
@@ -525,7 +527,8 @@ class ExportPackageTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, skipped = window.export_package(Path(parent))
             names = [path.name for path in (folder / "raw_blots").iterdir()]
-        self.assertEqual(names, ["blot1.tif"])
+        self.assertEqual(len(names), 1)
+        self.assertTrue(names[0].endswith(" - blot1.tif"), names)
         # Neither the whole blot nor an experiment that holds it can be written.
         self.assertEqual(len(skipped), 2)
         self.assertIn("blot2.tif", skipped[0])
@@ -548,8 +551,13 @@ class ExportPackageTests(FlowCase):
             # Taking a blot off Uploaded Files does not lose where it came from.
             window._remove_uploaded_file_entry(str(scans[0][0]))
             blots = [
-                {"info": {"source": str(window._source_file_for(tiff))}}
-                for _scan, tiff in [*scans, scans[0]]
+                {"info": {"source": str(window._source_file_for(tiff))}, "proteins": proteins}
+                for (_scan, tiff), proteins in zip(
+                    [*scans, scans[0]],
+                    [{"IB: MAP3K2me2/3": ["4h", "8h"]},
+                     {"IB: MAP3K2me2/3": ["4h", "8h"], "IB: GAPDH": []},
+                     {"IB: GAPDH": []}],
+                )
             ]
             copied, missing = window._copy_raw_blots(parent / "raw_blots", blots)
             contents = {
@@ -558,8 +566,20 @@ class ExportPackageTests(FlowCase):
         self.assertEqual(missing, [])
         self.assertEqual(len(copied), 2)
         self.assertEqual(
-            contents, {"GAPDH.scn": b"scan of mon", "GAPDH (2).scn": b"scan of tue"}
+            contents, {
+                "MAP3K2me2-3 (4h, 8h), GAPDH - GAPDH.scn": b"scan of mon",
+                "MAP3K2me2-3 (4h, 8h), GAPDH - GAPDH (2).scn": b"scan of tue",
+            }
         )
+
+    def test_the_prefix_of_a_raw_file_is_a_safe_and_short_part_of_a_file_name(self) -> None:
+        self.assertEqual(_raw_file_prefix([]), "")
+        self.assertEqual(
+            _raw_file_prefix(["IB: MAP3K2 (48h)", 'IB:p"53"?']), "MAP3K2 (48h), p-53-- - "
+        )
+        long = _raw_file_prefix([f"IB: Protein {number} (4h, 8h, 24h)" for number in range(9)])
+        self.assertLess(len(long), 90)
+        self.assertTrue(long.endswith("... - "))
 
     def test_measured_bands_become_labelled_strips_with_lane_names(self) -> None:
         window = self._named_window()

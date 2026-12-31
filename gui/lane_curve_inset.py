@@ -75,14 +75,11 @@ class LaneCurveInset(QWidget):
             "counted": "counted", "baseline": "baseline", "box": "box edges",
             "above": "above the band", "below": "below the band",
         }
-        #: True for a card that is painted on a page of the export: it then
-        #: has the colours of the light theme, whatever theme the window shows.
-        self.on_paper = False
         theming.on_change(self.update)
         self.hide()
 
     def _color(self, value) -> QColor:
-        return theming.paper_color(value) if self.on_paper else theming.color(value)
+        return theming.color(value)
 
     def set_curve(self, curve: dict | None, title: str = "") -> None:
         """Show the curve of one box (``core.measure.lane_curve``), or hide the card."""
