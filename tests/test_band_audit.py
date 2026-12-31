@@ -70,7 +70,7 @@ def _box(index: int, *, curve: dict | None = None, notes: list[str] | None = Non
         where=f"Row 1 · pERK · lane {index}",
         rect=(10.0 + 12 * (index % 12), 32.0, 10.0, 17.0),
         curve=_curve() if curve is None else curve,
-        facts=[f"Net volume {1000 + index:,}", "Raw volume 5,000 · background 100.0 per pixel · 170 px"],
+        facts=[f"Band intensity {1000 + index:,}", "Raw volume 5,000 · background 100.0 per pixel · 170 px"],
         notes=notes or [],
     )
 
@@ -103,7 +103,7 @@ class AuditPagesTests(unittest.TestCase):
         first, second, third = _letters(self.path)
         for index in range(1, 9):
             self.assertIn(f"Lanecurveof#{index}", first)
-            self.assertIn(f"Netvolume{1000 + index:,}", first)
+            self.assertIn(f"Bandintensity{1000 + index:,}", first)
         self.assertNotIn("Lanecurveof#9", first)
         self.assertIn("Bandaudit:first.tif", second)
         self.assertIn("Lanecurveof#9", second)
@@ -134,7 +134,7 @@ class AuditPagesTests(unittest.TestCase):
         self.assertEqual(write_band_audit(self.path, [image], line_rgb=TEAL), 1)
         text = _letters(self.path)[0]
         self.assertIn("Nolanecurveforthisbox", text)
-        self.assertIn("Netvolume1,001", text)
+        self.assertIn("Bandintensity1,001", text)
 
     def test_the_page_is_light_whatever_theme_the_window_wears(self) -> None:
         before = theming.current()
@@ -191,7 +191,7 @@ class AuditPagesTests(unittest.TestCase):
         record = {
             "Row": 2, "Protein": "GAPDH", "Lane": 3,
             "Box x": 40.0, "Box y": 60.0, "Box width": 30.0, "Box height": 18.0,
-            "Net volume (Net IntDen)": 123456.4, "Net volume range (±%)": 6.5,
+            "Band intensity (net volume)": 123456.4, "Band intensity range (±%)": 6.5,
             "Raw volume (IntDen)": 654321.0, "Background (per px)": 248.04, "Area (px)": 540,
             "Baseline first row": 51, "Baseline last row": 88,
             "Background from": "lane profile: valley above, foot below",
@@ -205,7 +205,7 @@ class AuditPagesTests(unittest.TestCase):
         self.assertEqual(box.where, "Row 2 · GAPDH · lane 3")
         self.assertEqual(box.rect, (40.0, 60.0, 30.0, 18.0))
         self.assertEqual(box.facts, [
-            "Net volume 123,456 (±6.5% when the box is redrawn)",
+            "Band intensity 123,456 (±6.5% when the box is redrawn)",
             "Raw volume 654,321 · background 248.0 per pixel · 540 px",
             "Baseline rows 51 to 88 (lane profile: valley above, foot below)",
         ])
@@ -249,7 +249,7 @@ class AuditInTheExportTests(FlowCase):
         text = "".join(pages)
         for index, record in enumerate(records, start=1):
             self.assertIn(f"Lanecurveof#{index}", text)       # the curve of the box is on its panel
-            self.assertIn(f"Netvolume{record['Net volume (Net IntDen)']:,.0f}", text)
+            self.assertIn(f"Bandintensity{record['Band intensity (net volume)']:,.0f}", text)
             self.assertIn(
                 f"Baselinerows{int(record['Baseline first row'])}to{int(record['Baseline last row'])}",
                 text,
@@ -283,7 +283,7 @@ class AuditInTheExportTests(FlowCase):
         text = "".join(pages)
         self.assertEqual(text.count("Nolanecurveforthisbox"), 12)
         self.assertNotIn("Lanecurveof#", text)
-        self.assertIn("Netvolume", text)
+        self.assertIn("Bandintensity", text)
 
     def test_nothing_boxed_means_no_audit_file(self) -> None:
         window = self._open(self._two_row_blot(), detect=False)

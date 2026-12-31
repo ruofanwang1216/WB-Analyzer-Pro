@@ -12,7 +12,7 @@ import re
 from typing import Any
 
 from core.normalization import ERROR_CI95, ERROR_SD, error_label
-from core.quant_session import METRIC_NET
+from core.quant_session import METRIC_MEAN, METRIC_NET, METRIC_TEXT
 
 UNCROPPED_FILE = "uncropped_blots.pdf"
 _DEFAULT_LANE_NAME = re.compile(r"^Group [A-Z]+$")
@@ -32,7 +32,7 @@ def lanes_are_named(lane_names: list[str]) -> bool:
 
 
 def _volume(info: dict[str, Any]) -> str:
-    return "net volume" if info.get("metric") == METRIC_NET else "raw volume"
+    return METRIC_TEXT.get(info.get("metric"), METRIC_TEXT[METRIC_NET])
 
 
 def _saturation_sentence(info: dict[str, Any]) -> str:
@@ -107,6 +107,32 @@ def _named_pairs(info: dict[str, Any]) -> list[tuple[str, str | None]]:
 def _charts(info: dict[str, Any]) -> list[dict[str, Any]]:
     """The numbers of each chart as the workbook holds them (none in an older caller)."""
     return [entry for entry in info.get("chart") or [] if isinstance(entry, dict)]
+
+
+def _none_divided(info: dict[str, Any]) -> bool:
+    """True when the charts are known and not one of them shows a ratio."""
+    charts = _charts(info)
+    return bool(charts) and all(entry.get("divided") is False for entry in charts)
+
+
+def _bars_of_undivided(info: dict[str, Any]) -> set[str]:
+    """What the bars of the charts are when none shows a ratio: net, raw, mean, relative."""
+    if not _none_divided(info):
+        return set()
+    return {
+        str(entry.get("chart_shows") or "relative")
+        for entry in _charts(info) if entry.get("summary")
+    }
+
+
+MEAN_VALUE_SENTENCE = (
+    "The mean pixel value of a box is its raw volume divided by its area; the background was "
+    "not subtracted from it."
+)
+MEAN_CHART_SENTENCE = (
+    "The chart shows the mean pixel value of each box (the raw volume divided by the area "
+    "of the box); the background was not subtracted from it."
+)
 
 
 def _of_protein(entry: dict[str, Any], several: bool) -> str:
@@ -287,7 +313,7 @@ def _blank_sentences(info: dict[str, Any]) -> list[str]:
             "50) were placed on bare membrane in the lanes above and below the bands of the "
             "image, clear of every band, and measured in the same way as the bands of the "
             "row. Their 95th percentile was taken as the blank limit. Nothing was subtracted "
-            "from the net volumes. A band whose net volume did not exceed the blank limit was "
+            "from the band intensities. A band whose band intensity did not exceed the blank limit was "
             "reported as not above the blank (its measured value was kept; nothing was divided "
             "by such a band); a band above the limit but "
             "under four times the limit was reported as detected, to be quantified with "
@@ -311,7 +337,7 @@ def _blank_sentences(info: dict[str, Any]) -> list[str]:
             )
     elif no_limit:
         out.append(
-            "The net volumes were not compared with a blank (what an empty box measures on "
+            "The band intensities were not compared with a blank (what an empty box measures on "
             "bare membrane), because fewer than 50 blank boxes fitted on bare membrane "
             "beside the bands: " + "; ".join(no_limit) + "."
         )
@@ -323,7 +349,10 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     targets = join_names(info.get("targets", [])) or "the target protein"
     loadings = join_names(info.get("loadings", [])) or "the loading control"
     volume = _volume(info)
-    net = info.get("metric") == METRIC_NET
+    # Net volumes are described also when only a chart shows them.
+    net = info.get("metric") == METRIC_NET or any(
+        entry.get("chart_shows") == METRIC_NET for entry in _charts(info)
+    )
 
     box = "A rectangular box of the same size" if info.get("equal_boxes") else "A rectangular box"
     software = info.get("software", "WB Analyzer Pro")
@@ -342,10 +371,21 @@ def methods_paragraph(info: dict[str, Any]) -> str:
             "median width at half height) from the middle of the box and at least half the "
             "box height beyond it, but only half the box height beyond it where a stronger "
             "band lay within 15 pixels, and never into another box. A straight baseline was drawn under the "
-            "band between the valleys on either side of it; where the profile kept falling "
+            "band between the valleys on either side of it, at the level of the membrane beside "
+            "each valley (the mean of the smoothed profile over up to five rows from the valley "
+            "outwards, within three times the noise of the profile) and not of the valley itself, "
+            "which is a low of the noise, except where that level lay further than 1.25 times "
+            "the noise of the profile from the valley, where the rows beside the valley were not "
+            "level membrane and the valley itself was kept; where the profile kept falling "
             "instead of forming a valley, the baseline ended where it touched the profile from "
             "below, and where a band leaned on a stronger band without a dip between them it "
-            "was cut off at the edge of its box over a level baseline. The net volume was "
+            "was cut off at the edge of its box over a level baseline, or, where the top of "
+            "the stronger band lay three rows or more outside the box, over the lowest line "
+            "under the lane profile between the two ends, so that the tail of the stronger "
+            "band was not counted. In a band row beside a stronger band, the ends of the "
+            "baseline and its height were read on the unsmoothed lane profile, at its lowest "
+            "row within one row of the end found on the smoothed profile, as a line drawn by "
+            "hand from low to low. The band intensity was "
             "taken as the signal above this baseline within the rows of the box only, so that "
             "each value is of the band the box frames: a baseline could end outside its box, "
             "but nothing outside the box was counted. A box that was ended between two "
@@ -369,7 +409,7 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     named = _division_sentences(info, volume)
     if named:
         parts.extend(named)
-    elif info.get("has_loading"):
+    elif info.get("has_loading") and not _none_divided(info):
         sentence = (
             f"For each lane, the {volume} of {targets} was divided by the {volume} of "
             f"{loadings} measured in the same lane"
@@ -381,6 +421,13 @@ def methods_paragraph(info: dict[str, Any]) -> str:
     else:
         parts.append(
             f"The {volume} of {targets} is reported without normalization to a loading control."
+        )
+    if info.get("metric") == METRIC_MEAN:
+        parts.append(MEAN_VALUE_SENTENCE)
+    for bars in sorted(_bars_of_undivided(info) - {"relative", info.get("metric")}):
+        parts.append(
+            MEAN_CHART_SENTENCE if bars == METRIC_MEAN
+            else f"The chart shows the {METRIC_TEXT[bars]} of each box."
         )
     parts.extend(_control_notes(info))
     for sentence in (_no_ratio_sentence(info),):
@@ -437,7 +484,24 @@ def figure_legend(info: dict[str, Any]) -> str:
         parts.append("Lanes: [name the lanes in the data table header].")
     pairs = _named_pairs(info)
     ratios = [f"{target}/{other}" for target, other in pairs if other]
-    if len(pairs) > 1 and ratios:
+    bars = _bars_of_undivided(info)
+    if _none_divided(info):
+        chart = ""
+        if bars:
+            # Relative bars are calculated from the values of the table.
+            shown = next(iter(bars)) if len(bars) == 1 else info.get("metric")
+            shown = info.get("metric") if shown == "relative" else shown
+            what = (
+                f"the mean pixel value of the boxes of {targets} (raw volume divided by "
+                "box area; background not subtracted)" if shown == METRIC_MEAN
+                else f"the {METRIC_TEXT.get(shown, METRIC_TEXT[METRIC_NET])} of {targets}"
+            )
+            several = len([entry for entry in _charts(info) if entry.get("summary")]) > 1
+            chart = (
+                f"The chart{'s show' if several else ' shows'} {what}, not normalized to a "
+                "loading control"
+            )
+    elif len(pairs) > 1 and ratios:
         chart = (
             f"The charts show the {join_names(ratios)} {_volume(info)} "
             f"ratio{'s' if len(ratios) > 1 else ''}"
@@ -447,7 +511,9 @@ def figure_legend(info: dict[str, Any]) -> str:
     else:
         chart = ""
     if chart:
-        if _control_text(info):
+        if bars and "relative" not in bars:
+            chart += ", as measured (arbitrary units)"
+        elif _control_text(info):
             chart += f" relative to {_control_text(info)}"
         if most > 1:
             points = "; points are the single replicates" if info.get("data_points") else ""

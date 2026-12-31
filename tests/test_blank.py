@@ -118,7 +118,7 @@ def test_the_same_image_gives_the_same_places():
 
 
 def test_empty_membrane_measures_above_zero():
-    # The finding this module answers: noise alone gives a positive net volume.
+    # The finding this module answers: noise alone gives a positive band intensity.
     image, boxes, _truth = blot([8000.0] * LANES)
     places = blank.blank_places(blank.occupied(image), [boxes], (BOX_W, BOX_H))
     values = np.array([profile_background(image, {"rect": place})["net"] for place in places])
@@ -152,7 +152,7 @@ def test_a_truly_empty_lane_is_not_above_the_blank_and_keeps_its_value():
 
 
 def test_nothing_is_subtracted():
-    # Flag only: the net volume of a band is what it measured, with or without a blank.
+    # Flag only: the band intensity of a band is what it measured, with or without a blank.
     image, boxes, truth = blot([8000.0, 4000.0, 2000.0, 1000.0, 500.0, 8000.0, 4000.0, 2000.0])
     from core.measure import measure_all_lanes_in_array
 
@@ -212,10 +212,14 @@ def test_a_dilution_series_down_to_the_noise():
     np.testing.assert_allclose(values[:4], 1.0, atol=0.05)
     assert np.all(below[:5] == 0)
     assert np.all(caution[:3] == 0)
-    # The faint end bends upwards, more with every step: that is what the tiers are for ...
-    assert values[6] > 1.2 and values[7] > 1.5
-    assert values[7] > values[6] > values[4]
-    # ... the two faintest steps are flagged in nearly every copy, one way or the other.
+    # Down to a band as high as the pixel noise (the sixth step) the faint end no longer
+    # bends upwards: a valley beside level membrane takes the level of that membrane, not of
+    # its own low, which is a low of the noise.  Under the pixel noise the reading still
+    # runs high (the seventh step read 1.2 times the truth and more before, the eighth 1.5
+    # times): that is what the tiers are for ...
+    assert np.all(np.abs(values[4:6] - 1.0) < 0.1)
+    assert values[6] < 1.25
+    # ... and the two faintest steps are flagged in nearly every copy, one way or the other.
     assert np.all((below + caution)[6:] > 0.9)
     assert below[7] > 0.5 and below[6] > 0.1
 

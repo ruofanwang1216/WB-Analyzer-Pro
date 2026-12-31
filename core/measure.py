@@ -6,6 +6,9 @@ Canvas ROIs into raw-image geometry before entering this module.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
+
 from typing import Any
 
 import numpy as np
@@ -508,6 +511,57 @@ SMOOTHED_NOISE = float(np.sqrt(6.0) / 4.0)
 # this share of the higher one above the baseline (less is a shoulder or grain).
 JOINED_BANDS_SHARE = 0.2
 PROFILE_SOURCE = "lane profile: {above} above, {below} below"
+# What is added to it for a box that stands on the tail of a stronger band:
+# its baseline is not a straight line but follows the lane curve from below.
+ALONG_THE_TAIL = ", along the tail"
+# What is added to it for a band of a band row beside a stronger band whose
+# value is read between the lows of the lane curve itself (see
+# ``as_measured``):
+BETWEEN_THE_LOWS = ", between the lows of the lane curve"
+# How far from an end found on the smoothed profile the low of the lane curve
+# itself is looked for, in rows.
+LOW_WITHIN_ROWS = 1
+
+_AS_MEASURED: contextvars.ContextVar[bool] = contextvars.ContextVar("as_measured", default=False)
+
+
+@contextlib.contextmanager
+def as_measured():
+    """Inside this block ``profile_background`` reads a value as the table shows it.
+
+    A band row beside a stronger band (``spec["beside_stronger"]``) stands on
+    the tail of that band, and its bands are a few rows high: smoothing the
+    lane profile over three rows lifts the lows beside such a band and takes
+    from its top, so a baseline between the smoothed lows reads the band at
+    about half.  For the value of such a band the ends of the baseline are
+    therefore moved to the lowest row of the lane curve itself within
+    ``LOW_WITHIN_ROWS`` of where the smoothed profile has them (never past
+    the top of the band), the baseline takes the height of the lane curve
+    there, and a baseline along a tail is drawn under the lane curve itself:
+    the line a person draws by hand under the band on a gel plot.
+
+    Also only as measured: an end of a baseline at a valley beside bare
+    membrane takes the level of that membrane (``_membrane_end``), in every
+    band row but one read between the lows.  The valley itself is a low of
+    the noise, and a line between two such lows reads every band high by the
+    same number of counts.
+
+    Only the value is read so (``measure_all_lanes_in_array``, the blank
+    boxes of the row, and the lane curve card that shows it).  Where the
+    boxes are placed (``box_fit``) the ends stay on the smoothed profile, as
+    for every other band: single noisy rows must not move a box.
+    """
+    token = _AS_MEASURED.set(True)
+    try:
+        yield
+    finally:
+        _AS_MEASURED.reset(token)
+# A band that leans on a stronger band (``ANCHOR_SHOULDER``) stands on the
+# tail of that band where the lane curve keeps rising for this many rows
+# beyond the edge of the box: the top it leans on lies well outside the box.
+# With the top at the edge of the box or within these rows of it, the box
+# cuts off a band of its own and is measured over a level line, as before.
+TAIL_ROWS = 3
 
 
 def profile_reach(height: float) -> int:
@@ -650,6 +704,45 @@ def stronger_band_nearby(
     return bool(float(profile[outside].max()) > peak + needed)
 
 
+def _rises_beyond(smooth: np.ndarray, edge: int, step: int) -> bool:
+    """Whether the lane curve keeps rising for ``TAIL_ROWS`` rows beyond the box edge.
+
+    ``smooth`` is the smoothed lane profile (the band pointing up), ``edge``
+    the first or last row of the box on it and ``step`` the way out of the
+    box (-1 above, 1 below).  The top that the box leans on then lies well
+    outside it: the box stands on the tail of another band.  False where the
+    curve turns within those rows, or where the rows read end before them.
+    """
+    for number in range(TAIL_ROWS):
+        here = edge + step * number
+        beyond = here + step
+        if not 0 <= beyond < len(smooth) or smooth[beyond] <= smooth[here]:
+            return False
+    return True
+
+
+def _string_under(values: np.ndarray) -> np.ndarray:
+    """The lowest line under ``values`` that never rises above them: a string drawn taut.
+
+    The lower convex hull of the points, read at every one of them.  Its two
+    ends are the first and the last value.  Under a curve that only bends
+    upwards (the tail of a band) it is the curve itself; under a band that
+    stands on such a tail it runs straight from one foot of the band to the
+    other.
+    """
+    count = len(values)
+    kept: list[int] = []
+    for index in range(count):
+        while len(kept) >= 2:
+            a, b = kept[-2], kept[-1]
+            if (values[b] - values[a]) * (index - a) >= (values[index] - values[a]) * (b - a):
+                kept.pop()
+            else:
+                break
+        kept.append(index)
+    return np.interp(np.arange(count), kept, np.asarray(values, dtype=np.float64)[kept])
+
+
 def _line_under(smooth: np.ndarray, above: int, below: int, peak: int) -> tuple[int, int]:
     """Ends of the lowest line under ``peak`` that touches the profile from below.
 
@@ -732,6 +825,58 @@ def _steps_on_the_way_down(
     return found
 
 
+# The level of a baseline end at a valley, read as measured (``as_measured``).
+# A valley is the first low of the smoothed lane profile beside the band.  On
+# bare membrane that low is a low of the noise: it lies under the membrane
+# (about half the grain of the profile at each end), so a line between two
+# such lows lies under the membrane too and every band reads high by the same
+# number of counts, which is nothing for a clear band and a fifth of a band
+# whose top is as high as the pixel noise.  The level of such an end is
+# therefore that of the membrane beside it: the mean of the smoothed profile
+# over the rows from the valley outwards, as far as the profile stays within
+# ``MEMBRANE_GRAINS`` times its grain of the valley (a rise beyond that is
+# another band, a fall beyond that is a slope: neither is membrane), up to
+# ``MEMBRANE_ROWS`` rows.  With fewer than ``MEMBRANE_LEAST_ROWS`` such rows
+# (a real valley between two bands) the end keeps the level of the valley.
+# So does an end that the level of those rows would move further from the
+# valley than ``MEMBRANE_NEAR`` times the grain: a low of the noise lies about
+# half the grain under level membrane, so rows that lie further off are not
+# level membrane but the flank of something beside the band (a band, a smear,
+# the edge of a lighter patch), and their level is not that under the band.
+# On made-up blots with such a flank beside the band, bands as high as the
+# pixel noise read 22% low without this bound, 14% low with it (1% low with
+# the valley itself); on bare membrane of real scans the bound costs nothing.
+MEMBRANE_ROWS = 5
+MEMBRANE_GRAINS = 3.0
+MEMBRANE_LEAST_ROWS = 3
+MEMBRANE_NEAR = 1.25
+
+
+def _membrane_end(
+    smooth: np.ndarray, end: int, side: int, grain: float,
+) -> tuple[float, float] | None:
+    """Where and how high the membrane is beyond a valley end, or None.
+
+    ``end`` is the row of the valley on the smoothed profile ``smooth``,
+    ``side`` -1 above the band and 1 below it, ``grain`` the noise left in
+    the smoothed profile.  Returns the middle of the rows of membrane (the
+    valley and the rows beyond it, see ``MEMBRANE_ROWS``) and the mean of the
+    profile over them; None where fewer than ``MEMBRANE_LEAST_ROWS`` rows
+    are membrane, and the end stays as it is.
+    """
+    last = end
+    count = len(smooth)
+    while (
+        abs(last + side - end) < MEMBRANE_ROWS and 0 <= last + side < count
+        and abs(smooth[last + side] - smooth[end]) <= MEMBRANE_GRAINS * grain
+    ):
+        last += side
+    if abs(last - end) + 1 < MEMBRANE_LEAST_ROWS:
+        return None
+    stretch = np.arange(min(end, last), max(end, last) + 1)
+    return float(stretch.mean()), float(smooth[stretch].mean())
+
+
 def profile_background(
     raw_image: np.ndarray,
     spec: dict[str, Any],
@@ -763,7 +908,14 @@ def profile_background(
     - where the strongest row of the box is its first or last one (the band
       leans on a stronger band with no dip between them), the band is cut off
       at that box edge and the baseline is level, at the height of its other
-      end.
+      end;
+    - but where the lane curve keeps rising for ``TAIL_ROWS`` rows beyond
+      that box edge, the top the box leans on lies well outside it: the box
+      stands on the tail of a stronger band, and a level line would count
+      the tail itself as band.  The baseline is then the lowest line under
+      the smoothed lane curve between the two ends, a string drawn taut
+      under it (``_string_under``).  A tail alone measures nothing; a band
+      on it measures what stands above the string.
 
     A dip inside the box does not end the band when another top follows it
     inside the box, and neither does a step inside the box: the box holds
@@ -791,20 +943,34 @@ def profile_background(
     the whole group of bands, and the rows of the box are summed over it
     (``group_box``).  ``spec["reach"]`` is then the reach of the taller box.
 
-    The baseline is the straight line between the two ends, which may lie
+    As measured (``as_measured``), an end at a valley beside bare membrane
+    takes the level of that membrane, not that of the valley, which is a low
+    of the noise (``_membrane_end``): the mean of the smoothed profile over
+    the rows of membrane from the valley outwards, with the line through the
+    middle of those rows on either side.  An end that this would move
+    further from its valley than ``MEMBRANE_NEAR`` times the grain keeps the
+    level of the valley (what lies beside it is not level membrane).  The
+    rows of the two ends stay those of the valleys.  ``membrane`` says that
+    it was done.
+
+    The baseline is the straight line between the two ends (the string
+    under the curve for a box on a tail), which may lie
     outside the box when the band does.  The net volume is what stands above
     it, summed over the rows of the box only: the value of a box is of what
     the user framed, as with a box drawn by hand in ImageJ.  A band that
     reaches past its box is therefore read low by the part outside.
 
     Returns ``{"net", "level", "source", "rows", "area", "joined", "kinds",
-    "inner", "steps"}``: the net volume (positive for a band, whatever the
-    polarity), the mean baseline per pixel in image values, how each end was
-    found, the first and last row of the baseline on the image as shown, and
-    the pixels summed; ``steps`` is how many rows from the top of the band a
-    step stands clear of the grain by itself, above and below (for
-    ``_set_steps_of_the_rows``).  ``net`` is None when the box lies outside
-    the image.
+    "inner", "steps", "tail", "baseline"}``: the net volume (positive for a
+    band, whatever the polarity), the mean baseline per pixel in image
+    values, how each end was found, the first and last row of the baseline
+    on the image as shown, and the pixels summed; ``steps`` is how many rows
+    from the top of the band a step stands clear of the grain by itself,
+    above and below (for ``_set_steps_of_the_rows``); ``tail`` whether the
+    box stands on the tail of a stronger band, and ``baseline`` then the
+    baseline in every row from its first to its last (the band pointing up;
+    None for a straight baseline).  ``net`` is None when the box lies
+    outside the image.
     """
     sign = 1.0 if light_on_dark else -1.0
     rect = tuple(float(value) for value in spec["rect"])
@@ -833,7 +999,7 @@ def profile_background(
     result: dict[str, Any] = {
         "net": None, "level": None, "source": None, "rows": None, "area": 0, "joined": False,
         "kinds": None, "levels": None, "line": None, "inner": (None, None),
-        "steps": (None, None),
+        "steps": (None, None), "tail": False, "lows": False, "membrane": False, "baseline": None,
     }
     y, height = rect[1], rect[3]
     box_first = int(np.floor(y)) - first
@@ -1044,18 +1210,111 @@ def profile_background(
             above, kinds[-1] = hull_above, ANCHOR_TANGENT
         if hull_below != below:
             below, kinds[1] = hull_below, ANCHOR_TANGENT
+    # The value of a band of a band row beside a stronger band is read
+    # between the lows of the lane curve itself (``as_measured``); with the
+    # ends of another box (``given``) it is as that box was.
+    if given is not None:
+        lows = bool(given.get("lows")) and not limited
+    else:
+        lows = (
+            _AS_MEASURED.get() and not limited
+            and (beside_stronger or bool(spec.get("between_the_lows")))
+        )
+    if lows and given is None:
+        if kinds[-1] in ON_THE_CURVE:
+            near = [
+                row for row in range(above - LOW_WITHIN_ROWS, above + LOW_WITHIN_ROWS + 1)
+                if 0 <= row < peak
+            ]
+            if near:
+                above = min(near, key=lambda row: (profile[row], abs(row - above)))
+        if kinds[1] in ON_THE_CURVE:
+            near = [
+                row for row in range(below - LOW_WITHIN_ROWS, below + LOW_WITHIN_ROWS + 1)
+                if peak < row < count
+            ]
+            if near:
+                below = min(near, key=lambda row: (profile[row], abs(row - below)))
     span = np.arange(above, below + 1)
     # The height of the baseline at its two ends: that of the smoothed profile
-    # there, or as given with the ends (the same columns measured over a
-    # taller box, whose profile may end at that row).
+    # there (of the lane curve itself for an end on the curve of a band read
+    # between its lows), or as given with the ends (the same columns measured
+    # over a taller box, whose profile may end at that row).
     level_above, level_below = float(smooth[above]), float(smooth[below])
+    if lows:
+        # Also for the columns of a box beside it laid over the same rows
+        # (the sideways range): each is read as the box itself.
+        if kinds[-1] in ON_THE_CURVE:
+            level_above = float(profile[above])
+        if kinds[1] in ON_THE_CURVE:
+            level_below = float(profile[below])
+    # A valley on bare membrane is a low of the noise.  As measured, the level
+    # of such an end is that of the membrane beside it (``_membrane_end``),
+    # and the line goes through the middle of those rows of membrane on
+    # either side; the baseline still begins and ends on the rows of the two
+    # valleys.  An end that this would move further from its valley than
+    # ``MEMBRANE_NEAR`` times the grain keeps the level of the valley: what
+    # lies beside it is not level membrane.  Not for a band row read between
+    # the lows of the lane curve (it stands on a slope, not on membrane), not
+    # for a box whose top or bottom was set by hand, and with the levels of
+    # another box (``given``) it is as that box was.
+    on_membrane = False
+    if _AS_MEASURED.get() and not limited and not lows and below > above and (
+        given is None or (given.get("levels") is None and given.get("membrane", True))
+    ):
+        valleys = {-1: (float(above), float(smooth[above])), 1: (float(below), float(smooth[below]))}
+        points = dict(valleys)
+        taken = set()
+        for side, end in ((-1, above), (1, below)):
+            beyond = _membrane_end(smooth, end, side, grain) if kinds[side] == ANCHOR_VALLEY else None
+            if beyond is not None:
+                points[side] = beyond
+                taken.add(side)
+        while taken:
+            (at_above, value_above), (at_below, value_below) = points[-1], points[1]
+            if ANCHOR_SHOULDER in (kinds[-1], kinds[1]):
+                # The other end lies at the edge of the box, on the band
+                # itself: the line to it says nothing of the membrane.
+                levels = {-1: value_above, 1: value_below}
+            else:
+                slope = (value_below - value_above) / (at_below - at_above)
+                levels = {
+                    -1: value_above + slope * (above - at_above),
+                    1: value_above + slope * (below - at_above),
+                }
+            off = {side: abs(levels[side] - valleys[side][1]) for side in taken}
+            furthest = max(off, key=lambda side: off[side])
+            if off[furthest] <= MEMBRANE_NEAR * grain:
+                level_above, level_below = levels[-1], levels[1]
+                on_membrane = True
+                break
+            # Not level membrane beside this end: it keeps its valley, and
+            # the line is drawn again from there.
+            points[furthest] = valleys[furthest]
+            taken.discard(furthest)
     if given is not None and given.get("levels") is not None:
         level_above, level_below = (float(value) for value in given["levels"])
+    # A band that leans on a stronger band stands on the tail of that band
+    # where the top it leans on lies well outside the box (``TAIL_ROWS``).
+    # With the ends of another box (``given``) it is as that box was.
+    if given is not None:
+        tail = bool(given.get("tail")) and not limited
+    else:
+        tail = not limited and any(
+            kinds[side] == ANCHOR_SHOULDER and _rises_beyond(smooth, edge, side)
+            for side, edge in ((-1, edge_above), (1, edge_below))
+        )
     if limited:
         baseline = (
             np.interp(span, (above, below), (level_above, level_below))
             if below > above else profile[span]
         )
+    elif tail:
+        # A level line from the other end would count the tail itself as
+        # band.  The baseline is the lowest line under the lane curve between
+        # the two ends, a string drawn taut under it: a tail alone measures
+        # nothing, and a band on it measures what stands above the string.
+        baseline = _string_under(profile[span] if lows else smooth[span])
     elif kinds[-1] == ANCHOR_SHOULDER and kinds[1] == ANCHOR_SHOULDER:
         baseline = np.full(len(span), min(level_above, level_below))
     elif kinds[-1] == ANCHOR_SHOULDER:
@@ -1081,7 +1340,11 @@ def profile_background(
     result.update(
         net=net,
         level=None if level is None else sign * level,
-        source=PROFILE_SOURCE.format(above=kinds[-1], below=kinds[1]),
+        source=(
+            PROFILE_SOURCE.format(above=kinds[-1], below=kinds[1])
+            + (BETWEEN_THE_LOWS if lows else "")
+            + (ALONG_THE_TAIL if tail else "")
+        ),
         rows=(first + low + above, first + low + below),
         area=int(round(area)),
         joined=joined,
@@ -1090,12 +1353,23 @@ def profile_background(
         # The baseline as it was drawn, at its first and last row (the band
         # pointing up): for showing it, see ``lane_curve``.
         line=(float(baseline[0]), float(baseline[-1])) if len(span) else None,
+        # Whether the box stands on the tail of a stronger band, and then the
+        # baseline row by row from its first to its last row: it is no
+        # straight line (None for every other box).
+        tail=tail,
+        # Whether the value was read between the lows of the lane curve itself.
+        lows=lows,
+        # Whether an end at a valley took the level of the membrane beside it.
+        membrane=on_membrane and not tail,
+        baseline=tuple(float(value) for value in baseline) if tail else None,
         inner=tuple(
             None if inner[side] is None else first + low + int(inner[side]) for side in (-1, 1)
         ),
         # Rows from the top of the band to a step that stands clear of the
         # grain by itself, above and below (None where there is none).
         steps=tuple(None if steps_seen[side] is None else steps_seen[side][0] for side in (-1, 1)),
+        # The row of the top of the band: the strongest row inside the box.
+        top=first + low + peak,
     )
     return result
 
@@ -1128,7 +1402,11 @@ def lane_curve(
          "ends":      (first, last) row of the baseline,
          "line":      the baseline at those two rows,
          "kinds":     how each end was found (a valley or a step lies on the
-                      smoothed curve itself, at the middle of its row)}
+                      smoothed curve itself, at the middle of its row),
+         "baseline":  for a box on the tail of a stronger band, the baseline
+                      in every row from the first to the last of ``ends``
+                      (it follows the lane curve from below); None where
+                      the baseline is the straight line between its ends}
     """
     found = profile_background(raw_image, spec, light_on_dark=light_on_dark)
     if found["net"] is None or found["rows"] is None or found["line"] is None:
@@ -1169,6 +1447,8 @@ def lane_curve(
         "ends": (end_above, end_below),
         "line": tuple(float(value) for value in found["line"]),
         "kinds": tuple(found["kinds"]) if found.get("kinds") else None,
+        "baseline": list(found["baseline"]) if found.get("baseline") else None,
+        "lows": bool(found.get("lows")),
     }
 
 
@@ -1244,8 +1524,12 @@ def _over_the_group_baseline(
     """Net volume of a shortened box over the baseline of the box it was cut from."""
     plain = {
         key: value for key, value in spec.items()
-        if key not in ("group", "beside_stronger", "step_near")
+        if key not in ("group", "beside_stronger", "step_near", "row_beside_stronger")
     }
+    # The box it was cut from is read as the other boxes of its band row are:
+    # between the lows of the lane curve itself where that row stands beside a
+    # stronger band (the step rule stays off for it).
+    plain["between_the_lows"] = bool(spec.get("row_beside_stronger"))
     found = profile_background(raw_image, {**plain, "rect": whole}, light_on_dark=light_on_dark)
     if found["rows"] is None or found["net"] is None:
         return profile_background(
@@ -1257,7 +1541,7 @@ def _over_the_group_baseline(
         raw_image,
         {**own, "ends": {
             "rows": tuple(found["rows"]), "kinds": tuple(found["kinds"]),
-            "levels": tuple(found["levels"]),
+            "levels": tuple(found["levels"]), "tail": bool(found.get("tail")), "lows": bool(found.get("lows")),
         }},
         light_on_dark=light_on_dark,
     )
@@ -1394,6 +1678,12 @@ def set_baseline_reach(
         # baseline of the box it was cut from, found as for any other box.
         apart = spec.get("limited") or spec.get("group")
         for one in every:
+            # What the band row is, also for a box that is apart: the box it
+            # was cut from is read as the other boxes of the row are.
+            if sum(marks) >= ROW_STEP_SHARE * len(marks):
+                one["row_beside_stronger"] = True
+            else:
+                one.pop("row_beside_stronger", None)
             if sum(marks) >= ROW_STEP_SHARE * len(marks) and not apart:
                 one["beside_stronger"] = True
             else:
@@ -1427,6 +1717,10 @@ def set_baseline_reach(
 # and at least this share of them, show one that stands clear of the grain.
 ROW_STEP_LANES = 2
 ROW_STEP_SHARE = 0.5
+# A lane runs past the low of its band row where its own low lies more than
+# this many rows further from the top of its band than the lows of the row do
+# (and the lows of the row lie together within as many rows of their median).
+ROW_LOW_ROWS = 2
 
 
 def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: list) -> None:
@@ -1440,6 +1734,19 @@ def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: 
     of the median distance from its top: in a faint lane the step is there
     as well, but does not stand clear of the grain by itself.  One lane
     alone never ends at a step.
+
+    A lane that runs past the low of its row: where no such steps are shown,
+    more than half of the lanes of the row may still end their bands at a
+    low at about the same distance from their tops (a valley, or a step that
+    stands clear of the grain; within ``ROW_LOW_ROWS`` of the median; only
+    lanes that read a band count as showing one).  A
+    lane whose own curve shows no low there (its valley lies more than
+    ``ROW_LOW_ROWS`` further off, or it has none) may then end at its own
+    step within a row of that distance, as the lanes of a row that shows
+    steps do.  Whether the smoothed curve of one lane still dips at the foot
+    of its band, by a count or two, or falls on by as little, goes by which
+    columns its box happens to take; with this the band ends at the same row
+    either way.  The lanes that show the low of the row are read as before.
 
     Writes ``spec["step_near"] = (rows above, rows below)`` (None for a side
     without) into the lane-profile spec of the box and of its moved boxes.
@@ -1458,23 +1765,64 @@ def _set_steps_of_the_rows(raw_image: np.ndarray, band_rois: list[dict], specs: 
         if len(members) < ROW_STEP_LANES:
             continue
         seen: list[tuple] = []
+        # For each lane, how far from its top its band ends in a low, above
+        # and below (None where it shows none); only of the lanes with a band.
+        lows: dict[int, tuple[int | None, int | None] | None] = {}
+        # ... and how far from its top its baseline ends at a valley.
+        valleys: dict[int, tuple[int | None, int | None]] = {}
         for position in members:
             light = bool(band_rois[position].get("light_on_dark", True))
             found = profile_background(raw_image, specs[position], light_on_dark=light)
+            lows[position] = None
+            valleys[position] = (None, None)
+            if found["kinds"] is not None and found["rows"] is not None:
+                valleys[position] = tuple(
+                    abs(int(found["rows"][side]) - int(found["top"]))
+                    if found["kinds"][side] == ANCHOR_VALLEY else None
+                    for side in (0, 1)
+                )
             if found["net"] is not None and found["net"] > 0:
                 seen.append(found["steps"])
+                lows[position] = tuple(
+                    found["steps"][side] if found["steps"][side] is not None
+                    else valleys[position][side]
+                    for side in (0, 1)
+                )
         near: list[int | None] = []
         for side in (0, 1):
             clear = [steps[side] for steps in seen if steps[side] is not None]
             enough = len(clear) >= ROW_STEP_LANES and len(clear) >= ROW_STEP_SHARE * len(seen)
             near.append(int(round(float(np.median(clear)))) if enough else None)
-        if near == [None, None]:
+        # Where the row shows no steps: the low that more than half of its
+        # lanes show together, for the lanes that run past it.
+        usual: list[float | None] = [None, None]
+        for side in (0, 1):
+            if near[side] is not None:
+                continue
+            shown = [low[side] for low in lows.values() if low is not None and low[side] is not None]
+            if 2 * len(shown) <= len(members):
+                continue
+            middle = float(np.median(shown))
+            if 2 * sum(1 for low in shown if abs(low - middle) <= ROW_LOW_ROWS) > len(members):
+                usual[side] = middle
+        if near == [None, None] and usual == [None, None]:
             continue
         for position in members:
-            specs[position]["step_near"] = tuple(near)
+            own = valleys[position]
+            mine = tuple(
+                near[side] if near[side] is not None
+                else int(np.floor(usual[side] + 0.5))
+                if usual[side] is not None
+                and (own[side] is None or own[side] - usual[side] > ROW_LOW_ROWS)
+                else None
+                for side in (0, 1)
+            )
+            if mine == (None, None):
+                continue
+            specs[position]["step_near"] = mine
             for variant in band_rois[position].get("robustness") or ():
                 if isinstance(variant, dict) and "profile" in variant:
-                    variant["profile"]["step_near"] = tuple(near)
+                    variant["profile"]["step_near"] = mine
 
 
 # Robustness range: the box is measured again a little moved and a little
@@ -1573,7 +1921,11 @@ def _sideways_range(
     if measured.get("net") is None or measured.get("rows") is None:
         return None, None
     _x, y, _width, height = (float(value) for value in spec["rect"])
-    ends = {"rows": tuple(measured["rows"]), "kinds": tuple(measured["kinds"])}
+    ends = {
+        "rows": tuple(measured["rows"]), "kinds": tuple(measured["kinds"]),
+        "tail": bool(measured.get("tail")), "lows": bool(measured.get("lows")),
+        "membrane": bool(measured.get("membrane")),
+    }
     values = [round(float(measured["net"]), 3)]
     done: set[tuple[float, float]] = set()
     for variant in variants:
@@ -1616,7 +1968,16 @@ def measure_all_lanes(
 
 
 def measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
-    """Quantify raw-space ROIs from an already loaded native-depth array."""
+    """Quantify raw-space ROIs from an already loaded native-depth array.
+
+    The values are read ``as_measured``: a band of a band row beside a
+    stronger band between the lows of the lane curve itself.
+    """
+    with as_measured():
+        return _measure_all_lanes_in_array(arr, band_rois)
+
+
+def _measure_all_lanes_in_array(arr: np.ndarray, band_rois: list) -> list[dict]:
     raw_image = np.asarray(arr)
     results: list[dict] = []
     for ordinal, geometry in enumerate(band_rois, start=1):

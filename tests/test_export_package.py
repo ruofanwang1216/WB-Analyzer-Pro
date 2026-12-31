@@ -46,7 +46,7 @@ class ReportTextTests(unittest.TestCase):
         self.assertIn("WB Analyzer Pro 0.4.0", text)
         self.assertIn("box of the same size", text)
         self.assertIn("A straight baseline was drawn under the band", text)
-        self.assertIn("net volume of pERK was divided by the net volume of GAPDH", text)
+        self.assertIn("band intensity of pERK was divided by the band intensity of GAPDH", text)
         self.assertIn("relative to the mean ratio of Ctrl", text)
         self.assertIn("mean ± SD of 3 replicates", text)
         self.assertIn("No quantified band contained saturated pixels.", text)
@@ -75,7 +75,7 @@ class ReportTextTests(unittest.TestCase):
 
         self.assertIn("Western blot of pERK, with GAPDH as the loading control.", text)
         self.assertIn("Lanes: 1, Ctrl; 2, Drug.", text)
-        self.assertIn("pERK/GAPDH net volume ratio relative to Ctrl (mean ± SD, n = 3 replicates)", text)
+        self.assertIn("pERK/GAPDH band intensity ratio relative to Ctrl (mean ± SD, n = 3 replicates)", text)
         self.assertIn("Supplementary Fig. S1 (uncropped_blots.pdf)", text)
         self.assertIn("adjusted linearly", text)
 
@@ -294,7 +294,7 @@ class ExportPackageTests(FlowCase):
             )
 
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
-            self.assertIn("net volume of pERK was divided by the net volume of GAPDH", methods)
+            self.assertIn("band intensity of pERK was divided by the band intensity of GAPDH", methods)
             self.assertIn("uncropped_blots.pdf", methods)
             self.assertIn("blot1.tif: display range", methods)
 
@@ -333,13 +333,13 @@ class ExportPackageTests(FlowCase):
         self.assertIn("numpy", method["Libraries"])
         self.assertIn("Background from", method)
         self.assertIn("Box cuts band", sheets["Band measurements"].columns)
-        # How far each net volume depends on where its box was drawn.
+        # How far each band intensity depends on where its box was drawn.
         bands = sheets["Band measurements"]
-        self.assertIn("Net volume low / high", method)
-        self.assertTrue((bands["Net volume low"] <= bands["Net volume (Net IntDen)"]).all())
-        self.assertTrue((bands["Net volume (Net IntDen)"] <= bands["Net volume high"]).all())
-        self.assertIn("Net volume range (±%)", bands.columns)
-        self.assertEqual(box["net_volume_range"], [bands["Net volume low"][0], bands["Net volume high"][0]])
+        self.assertIn("Band intensity low / high", method)
+        self.assertTrue((bands["Band intensity low"] <= bands["Band intensity (net volume)"]).all())
+        self.assertTrue((bands["Band intensity (net volume)"] <= bands["Band intensity high"]).all())
+        self.assertIn("Band intensity range (±%)", bands.columns)
+        self.assertEqual(box["net_volume_range"], [bands["Band intensity low"][0], bands["Band intensity high"][0]])
         self.assertEqual(record["settings"]["net_volume_range_shift_px"], 2)
         self.assertIn("Background from", sheets["Band measurements"].columns)
 

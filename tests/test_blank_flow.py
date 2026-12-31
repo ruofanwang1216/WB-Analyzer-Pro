@@ -74,7 +74,7 @@ class BlankFlowTests(FlowCase):
         from utils.i18n import LANG_EN
 
         found = None
-        for amount in (150.0, 200.0, 250.0, 300.0, 400.0):
+        for amount in (80.0, 100.0, 120.0, 150.0, 200.0):
             image, _truth = blot_with_an_empty_lane(faint=amount)
             window = self._open(image, detect=False)
             measurements = self._detect(window)
@@ -98,7 +98,7 @@ class BlankFlowTests(FlowCase):
             sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         self.assertEqual(sheet["Blank"][3], blank.TIER_CAUTION)
-        self.assertFalse(pd.isna(sheet["Net volume (Net IntDen)"][3]))
+        self.assertFalse(pd.isna(sheet["Band intensity (net volume)"][3]))
         self.assertIn("Detected, quantify with caution: blot1.tif (row 1, lane 4)", methods)
 
     def test_the_export_keeps_every_value_and_says_what_was_done(self) -> None:
@@ -114,19 +114,19 @@ class BlankFlowTests(FlowCase):
         for column in (
             "Blank", "Blank limit (95th percentile)", "Blank median",
             "Blank boxes",
-            "Net volume low (sides only)", "Net volume high (sides only)",
-            "Net volume range, sides only (±%)",
+            "Band intensity low (sides only)", "Band intensity high (sides only)",
+            "Band intensity range, sides only (±%)",
         ):
             self.assertIn(column, sheet.columns)
-        for gone in ("Net volume uncorrected", "Net volume as measured", "Blank correction"):
+        for gone in ("Band intensity uncorrected", "Band intensity as measured", "Blank correction"):
             self.assertNotIn(gone, sheet.columns)
         above, below = blank.TIER_ABOVE, blank.TIER_NOT_ABOVE
         self.assertEqual(list(sheet["Blank"]), [above, above, above, below, above, above])
-        self.assertFalse(sheet["Net volume (Net IntDen)"].isna().any())
+        self.assertFalse(sheet["Band intensity (net volume)"].isna().any())
         self.assertLessEqual(
-            sheet["Net volume (Net IntDen)"][3], sheet["Blank limit (95th percentile)"][3]
+            sheet["Band intensity (net volume)"][3], sheet["Blank limit (95th percentile)"][3]
         )
-        self.assertFalse(pd.isna(sheet["Net volume low"][3]))
+        self.assertFalse(pd.isna(sheet["Band intensity low"][3]))
         self.assertTrue((sheet["Blank boxes"] >= blank.MIN_BLANK_BOXES).all())
         for item in ("Blank", "Blank median", "Blank limit (95th percentile)"):
             self.assertIn(item, set(method["Item"]))

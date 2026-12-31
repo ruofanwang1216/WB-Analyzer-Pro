@@ -10,9 +10,17 @@ import pandas as pd
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QKeySequence, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QToolButton, QWidget
 
-from gui.figure_generation import ColumnTableWindow
+from core.quant_session import (
+    METRIC_NET, REFERENCE_NONE, ROLE_LOADING, ROLE_TARGET,
+)
+from utils.i18n import LANG_EN, LANG_ZH_CN
+from gui.figure_generation import (
+    CHART_NEEDS_A_CONTROL_ABOVE_ZERO, CHART_NEEDS_A_PARTNER,
+    CHART_NEEDS_A_TARGET, CHART_NEEDS_TYPED_PAIR, CHART_RELATIVE,
+    ColumnTableWindow,
+)
 from gui.main_window import MainWindow
 
 
@@ -75,6 +83,412 @@ class DataTableTests(unittest.TestCase):
         self.assertFalse(table.has_generated_figure())
         self.assertEqual([_cell(table, 1, g) for g in range(3)], ["", "", ""])
         self.assertEqual([_cell(table, 2, g) for g in range(3)], ["", "", ""])
+
+    # ── With and without the loading control ──────────────────────────────────
+
+    @staticmethod
+    def _names(
+        *, reference: str | None = None, unnormalized: bool = False,
+        choices: list[tuple[str, str, str]] | None = None,
+    ) -> dict:
+        """What ``QuantSession.describe()`` says of a target without a name."""
+        return {
+            "id": "target:", "name": "", "reference": reference, "reference_name": "",
+            "reference_role": ROLE_LOADING if reference else None,
+            "unnormalized": unnormalized, "divided": reference is not None,
+            "choices": choices or [],
+        }
+
+    @staticmethod
+    def _placeholder(table: ColumnTableWindow) -> str:
+        return table._figure_preview_host.findChild(QLabel, "chartPlaceholder").text()
+
+    @staticmethod
+    def _labels(table: ColumnTableWindow) -> list[str]:
+        return [table._table.item(row, 1).text() for row in range(3)]
+
+    def test_a_target_row_alone_is_charted_as_measured(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        # Relative to the control group (the first group): no loading control in it.
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
+        # Nothing to choose from: the chooser is greyed and the line says why.
+        combo = table._divide_combo
+        self.assertFalse(combo.isHidden())
+        self.assertFalse(combo.isEnabled())
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["Nothing"])
+        self.assertFalse(table._divide_note.isHidden())
+        self.assertEqual(table._divide_note.text(), "No loading control measured")
+
+    def test_divide_by_under_the_table_offers_the_loading_control_and_nothing(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+        combo = table._divide_combo
+
+        self.assertTrue(combo.isEnabled())
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+
+        seen: list[tuple[str, str]] = []
+        table.referenceChanged.connect(lambda *args: seen.append(args))
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        QTest.qWait(20)
+
+        # The session is asked; the table is filled again with what it then says.
+        self.assertEqual(seen, [("target:", REFERENCE_NONE)])
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [None]), self._names(unnormalized=True, choices=loading)
+        )
+        QTest.qWait(20)
+        combo = table._divide_combo
+        self.assertEqual(combo.currentText(), "Nothing")
+        self.assertTrue(combo.isEnabled())
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", "3"])
+        self.assertEqual(seen, [("target:", REFERENCE_NONE)])     # filling asks nothing
+
+    def test_divide_by_lists_proteins_by_their_names(self) -> None:
+        table = self._table()
+        names = self._names(reference="loading:gapdh", choices=[
+            ("loading:gapdh", ROLE_LOADING, "GAPDH"), ("target:erk", ROLE_TARGET, "ERK"),
+        ])
+        names.update(name="pERK", reference_name="GAPDH")
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [[5, 5, 5]]), names)
+        combo = table._divide_combo
+
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["GAPDH", "ERK", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "GAPDH")
+        seen: list[tuple[str, str]] = []
+        table.referenceChanged.connect(lambda *args: seen.append(args))
+        combo.setCurrentIndex(1)
+        QTest.qWait(20)
+        self.assertEqual(seen, [("target:", "target:erk")])
+
+    def test_divide_by_follows_the_display_language(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+
+        table.set_language(LANG_ZH_CN)
+        combo = table._divide_combo
+        self.assertEqual(table._divide_label.text(), "除以")
+        self.assertEqual([combo.itemText(i) for i in range(combo.count())], ["内参条带", "不除"])
+        # Filled again in that language, the choice stays where it was.
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [[5, 5, 5]]),
+            self._names(reference="loading:", choices=loading),
+        )
+        self.assertEqual(table._divide_combo.currentText(), "内参条带")
+
+        table.set_language(LANG_EN)
+        combo = table._divide_combo
+        self.assertEqual(table._divide_label.text(), "Divide by")
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+
+    def test_a_table_typed_by_hand_has_no_divide_by_and_needs_both_rows(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+        self.assertTrue(table.has_generated_figure())
+
+        table._auto_fill_checkbox.setChecked(False)
+
+        self.assertTrue(table._divide_combo.isHidden())
+        self.assertTrue(table._divide_note.isHidden())
+        # As it always was: typed by hand, a target is divided by the row under it.
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_TYPED_PAIR)
+
+    def test_a_restored_hand_typed_table_is_divided_whatever_was_shown_before(self) -> None:
+        table = self._table()
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+
+        # An experiment with a table typed by hand is opened in the same window.
+        table.restore_state({
+            "follow_images": False, "groups": 3, "replicates": 1,
+            "values": [[0, 0, 0, "10"], [0, 0, 1, "40"], [0, 1, 0, "5"], [0, 1, 1, "10"]],
+        })
+
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual([_cell(table, 2, g) for g in range(3)], ["1", "2", ""])
+        self.assertTrue(table._divide_combo.isHidden())
+
+    def test_measured_rows_without_a_description_are_divided_as_before(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]))
+
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table._divide_combo.isHidden())
+
+    def test_the_empty_chart_says_what_it_waits_for(self) -> None:
+        table = self._table()
+        loading = [("loading:", ROLE_LOADING, "")]
+
+        # Nothing measured yet.
+        table.set_measured_rows(_measured([None], [[5, 5, 5]]), self._names())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_TARGET)
+
+        # A target that is divided, and no lane with both values.
+        table.set_measured_rows(
+            _measured([[10, 20, 30]], [None]), self._names(reference="loading:", choices=loading)
+        )
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_PARTNER)
+
+        # Values to draw, and nothing to show them relative to.
+        table.set_measured_rows(_measured([[10, 20, 30]], [None]), self._names())
+        table.set_undivided_chart(CHART_RELATIVE)
+        table.set_measured_rows(_measured([[0, 20, 30]], [None]), self._names())
+        self.assertFalse(table.has_generated_figure())
+        self.assertEqual(self._placeholder(table), CHART_NEEDS_A_CONTROL_ABOVE_ZERO)
+
+    # ── What the bars of a target that is not divided show ───────────────────
+
+    @staticmethod
+    def _alone(means=((101.0, 102.0, 104.0),), *, dark: bool = False, target=((10, 20, 30),)) -> dict:
+        """One target row and no loading control, with the mean of each of its boxes."""
+        measured = _measured([list(line) for line in target], [None] * len(target))
+        if means is not None:
+            measured["box_values"] = {
+                "net": [list(line) for line in target],
+                "raw": [[v and v + 1000 for v in line] for line in target],
+                "mean": [list(line) for line in means],
+            }
+        measured["dark_bands"] = dark
+        return measured
+
+    @staticmethod
+    def _bars(table: ColumnTableWindow) -> list[float]:
+        return [row["mean"] for row in table.chart_record()["summary"]]
+
+    @staticmethod
+    def _y_axis(table: ColumnTableWindow) -> list[str]:
+        combo = table._y_axis_combo
+        return [combo.itemText(i) for i in range(combo.count())]
+
+    def _choose(self, table: ColumnTableWindow, text: str) -> None:
+        combo = table._y_axis_combo
+        combo.setCurrentIndex(combo.findText(text))
+        QTest.qWait(20)
+
+    def test_a_target_alone_is_charted_by_its_band_intensity(self) -> None:
+        table = self._table()
+
+        table.set_measured_rows(self._alone(), self._names())
+
+        self.assertEqual(table.chart_shows(), METRIC_NET)
+        # One measured value, and it relative to the control group: no raw volume, no mean.
+        self.assertEqual(self._y_axis(table), ["Band intensity", "Relative"])
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
+        self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
+        self.assertEqual(table._figure_style_config.y_title, "Band intensity (a.u.)")
+        self.assertEqual(table.chart_record()["chart_shows"], "net")
+
+    def test_the_y_axis_can_show_relative_values_instead(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+
+        self._choose(table, "Relative")
+        self.assertEqual(table.chart_shows(), CHART_RELATIVE)
+        self.assertEqual(self._bars(table), [1.0, 2.0, 3.0])
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+        self.assertEqual(table._y_axis_combo.currentText(), "Relative")
+
+        self._choose(table, "Band intensity")
+        self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
+        # The choice outlives new measurements.
+        self._choose(table, "Relative")
+        table.set_measured_rows(self._alone(target=((10, 30, 50),)), self._names())
+        self.assertEqual(self._bars(table), [1.0, 3.0, 5.0])
+
+    def test_band_intensity_is_what_the_table_and_the_chart_show(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        # Named beside the table, with nothing to choose.
+        self.assertEqual(table._values_label.text(), "Band intensity")
+        self.assertEqual(table._metric_combo.count(), 1)
+        self.assertTrue(table._metric_combo.isHidden())
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
+        self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
+
+        state = table.state()
+        self.assertEqual((state["metric"], state["undivided_chart"]), ("net", "net"))
+
+    def test_a_table_saved_with_raw_volume_or_mean_opens_with_the_band_intensity(self) -> None:
+        state = self._table().state()
+        for metric, chart in (("raw", "raw"), ("mean", "mean"), ("mean", "measured"), ("raw", None)):
+            table = self._table()
+            table.restore_state({
+                **state, "metric": metric, "undivided_chart": chart,
+                "axis_ranges": {"mean": {"y_auto": False, "y_min": 90.0, "y_max": 110.0}},
+            })
+            table.set_measured_rows(self._alone(), self._names())
+
+            self.assertEqual(table.value_metric(), "net")
+            self.assertEqual(table.chart_shows(), METRIC_NET)
+            self.assertEqual(self._bars(table), [10.0, 20.0, 30.0])
+            # The axis range set for the mean does not pass to the band intensity.
+            self.assertTrue(table._figure_style_config.y_auto)
+            self.assertEqual([_cell(table, 0, g) for g in range(3)], ["10", "20", "30"])
+
+    def test_the_question_marks_explain_every_value(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        table.show()
+        table._figure_preview_host.show()
+        buttons = [
+            place.findChild(QToolButton, "value_help_btn")
+            for place in (table._metric_combo.parentWidget(), table._figure_preview_host)
+        ]
+        self.assertEqual(len(set(buttons) - {None}), 2)     # beside the table's value and Y axis
+
+        for button in buttons:
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            popup = button._popup
+            self.assertTrue(popup.isVisible())
+            for name in self._y_axis(table):
+                self.assertIn(f"<b>{name}</b>", popup.text())
+            self.assertIn("above the baseline on the lane curve", popup.text())
+            self.assertIn("Area in the ImageJ Gel Analyzer", popup.text())
+            self.assertNotIn("Raw volume", popup.text())
+            button.close_help()
+
+        table.set_language(LANG_ZH_CN)
+        self.assertIn("<b>条带强度</b>", buttons[0].help_html())
+        self.assertNotIn("Background", buttons[0].help_html())
+        self.assertEqual(table._metric_combo.toolTip(), "")
+
+    def test_the_note_of_a_question_mark_closes_at_once(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        table.show()
+        table._figure_preview_host.show()
+        for place in (table._metric_combo.parentWidget(), table._figure_preview_host):
+            button = place.findChild(QToolButton, "value_help_btn")
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            popup = button._popup
+            # Inside the app's window: a window of its own kept every click on macOS.
+            self.assertFalse(popup.isWindow())
+            self.assertTrue(popup.isVisible())
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)     # the "?" again
+            self.assertFalse(button.help_is_open())
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.keyClick(table, Qt.Key.Key_Escape)
+            self.assertFalse(button.help_is_open())
+
+            # A click elsewhere closes it, and that click still does its work.
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            cells = table._table
+            cells.setCurrentCell(-1, -1)
+            QTest.mouseClick(
+                cells.viewport(), Qt.MouseButton.LeftButton,
+                pos=cells.visualItemRect(cells.item(0, 2)).center(),
+            )
+            self.assertFalse(button.help_is_open())
+            self.assertEqual((cells.currentRow(), cells.currentColumn()), (0, 2))
+
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            QTest.mouseClick(button._popup, Qt.MouseButton.LeftButton)   # on the note itself
+            self.assertFalse(button.help_is_open())
+
+    def test_a_divided_target_has_no_y_axis_choice(self) -> None:
+        table = self._table()
+        measured = _measured([[10, 20, 30]], [[5, 5, 5]])
+        measured["box_values"] = {"mean": [[101.0, 102.0, 104.0]]}
+
+        table.set_measured_rows(
+            measured, self._names(reference="loading:", choices=[("loading:", ROLE_LOADING, "")])
+        )
+
+        self.assertIsNone(table._y_axis_combo)
+        self.assertEqual(table.chart_shows(), CHART_RELATIVE)
+        self.assertEqual(self._bars(table), [1.0, 2.0, 3.0])
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
+    def test_relative_is_refused_when_the_control_group_is_zero(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(target=((0, 20, 30),)), self._names())
+        self.assertTrue(table.has_generated_figure())
+
+        self._choose(table, "Relative")
+
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table.chart_shows(), METRIC_NET)
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
+
+    def test_every_kind_of_value_keeps_its_own_axis_range(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        cfg = table._figure_style_config
+        cfg.y_auto, cfg.y_min, cfg.y_max = False, 0.0, 40.0
+        table._on_style_config_changed()
+
+        self._choose(table, "Relative")
+        cfg = table._figure_style_config
+        self.assertTrue(cfg.y_auto)
+        self.assertIsNone(cfg.y_max)
+
+        self._choose(table, "Band intensity")
+        cfg = table._figure_style_config
+        self.assertEqual((cfg.y_auto, cfg.y_min, cfg.y_max), (False, 0.0, 40.0))
+
+    def test_the_y_axis_choice_is_kept_with_the_table(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+        self._choose(table, "Relative")
+        state = table.state()
+        self.assertEqual(state["undivided_chart"], "relative")
+
+        other = self._table()
+        other.restore_state(state)
+        other.set_measured_rows(self._alone(), self._names())
+        self.assertEqual(other.chart_shows(), CHART_RELATIVE)
+
+        # A table saved before the choice existed showed relative values, and still does.
+        old = {key: value for key, value in state.items()
+               if key not in ("undivided_chart", "axis_scale", "axis_ranges")}
+        older = self._table()
+        older.restore_state(old)
+        older.set_measured_rows(self._alone(), self._names())
+        self.assertEqual(older.chart_shows(), CHART_RELATIVE)
+        self.assertEqual(self._bars(older), [1.0, 2.0, 3.0])
+
+    def test_the_y_axis_chooser_follows_the_display_language(self) -> None:
+        table = self._table()
+        table.set_measured_rows(self._alone(), self._names())
+
+        table.set_language(LANG_ZH_CN)
+        self.assertEqual(self._y_axis(table), ["条带强度", "相对值"])
+        table.set_language(LANG_EN)
+        self.assertEqual(self._y_axis(table), ["Band intensity", "Relative"])
 
     def test_missing_box_leaves_its_cell_empty(self) -> None:
         table = self._table()
@@ -228,17 +642,6 @@ class DataTableTests(unittest.TestCase):
 
         self.assertFalse(plot.is_editing_text())
         self.assertIn("general", opened)
-
-    def test_value_choice_is_net_by_default_and_reports_a_change(self) -> None:
-        table = self._table()
-        seen: list[str] = []
-        table.metricChanged.connect(seen.append)
-
-        self.assertEqual(table.value_metric(), "net")
-        table._metric_combo.setCurrentIndex(1)
-
-        self.assertEqual(seen, ["raw"])
-        self.assertEqual(table.value_metric(), "raw")
 
     def test_the_value_chooser_is_drawn_like_the_two_number_fields_beside_it(self) -> None:
         table = self._table()

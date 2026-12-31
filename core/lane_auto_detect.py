@@ -899,6 +899,55 @@ def _band_end(
     return pos
 
 
+#: Past a low at which the band of a row has ended, the lane goes up again by
+#: this share of the top of the band: something else stands there.
+_RISES_AGAIN = 0.1
+
+
+def _band_of_the_row(column: np.ndarray, row_top: int, row_bottom: int) -> np.ndarray:
+    """The signal of a lane down its rows, without what lies beyond the band of the row.
+
+    A box is put where it holds most of the signal of its lane.  A speck a few
+    lines above or below a band, or the band of another row, adds to that
+    sum, and draws the box towards it and off its own band: the box then ends
+    on the flank of its band on the far side, and part of the band is left
+    outside.
+
+    From the highest point of ``column`` in the lines of the band row
+    (``row_top`` to ``row_bottom``) the band is followed up and down.  Where
+    it has come down to its foot (``_BAND_FOOT`` of its top) and, outside the
+    lines of the band row, the lane goes up again by ``_RISES_AGAIN`` of the
+    top, the band has ended and something else begins: from there on the
+    signal is taken out.  Two bands that both lie in the lines of the row (a
+    doublet) are left together, and so is all that runs into the band without
+    such a low.
+    """
+    first, last = max(0, int(row_top)), min(len(column) - 1, int(row_bottom))
+    if last < first:
+        return column
+    peak = first + int(np.argmax(column[first:last + 1]))
+    top = float(column[peak])
+    if top <= 0:
+        return column
+    foot, rise = _BAND_FOOT * top, _RISES_AGAIN * top
+    own = np.array(column, dtype=float)
+    low = peak
+    for index in range(peak + 1, len(column)):
+        if column[index] < column[low]:
+            low = index
+        elif index > last and column[low] <= foot and column[index] > column[low] + rise:
+            own[index:] = 0.0
+            break
+    low = peak
+    for index in range(peak - 1, -1, -1):
+        if column[index] < column[low]:
+            low = index
+        elif index < first and column[low] <= foot and column[index] > column[low] + rise:
+            own[:index + 1] = 0.0
+            break
+    return own
+
+
 def _offset_with_band_in_the_middle(
     column: np.ndarray, base_top: int, box_h: int, sums: dict[int, float], best_off: int, slack: int,
 ) -> int:
@@ -934,6 +983,68 @@ def _offset_with_band_in_the_middle(
 
 
 # ── Public API ───────────────────────────────────────────────────────────────
+
+
+def read_region(
+    gray: np.ndarray,
+    box: tuple[int, int, int, int],
+    light_on_dark: bool,
+    *,
+    drawn_by_hand: bool = False,
+) -> dict[str, Any]:
+    """What stands out in one region of ``gray``, and its band rows.
+
+    ``box`` is (first column, first row, column after the last, row after the
+    last).  This is how ``detect_lanes_in_roi`` reads a region before it
+    places a box, and ``core.lane_count`` reads it the same way to count the
+    lanes.  Returns ``{"signal", "rows", "one_faint_row", "between_valleys",
+    "rows_not_boxed"}``: ``one_faint_row`` says that nothing stood out pixel by
+    pixel and a faint row was found line by line (``drawn_by_hand`` only), and
+    ``between_valleys`` holds the two lines between which its boxes stay.
+    """
+    x1, y1, x2, y2 = box
+    img_h = gray.shape[0]
+    region = gray[y1:y2, x1:x2]
+    signal = _prepare_signal(region, light_on_dark)
+    one_faint_row = False
+    between_valleys: tuple[int, int] | None = None
+    rows_not_boxed = 0
+    if drawn_by_hand and not signal.any():
+        # Drawn closely round its bands, a region has no membrane of its own
+        # to read the noise from.
+        signal = _signal_and_grain(region, light_on_dark, noise_from_steps=True)[0]
+    if drawn_by_hand and not signal.any():
+        # A faint row.  Where the region holds two of them (each a top of the
+        # line profile between two valleys), the one nearest the middle of
+        # the region is boxed: the highest line of the region may belong to
+        # either, and one box over both would measure them together.
+        before = min(FAINT_ROW_CONTEXT, y1)
+        after = min(FAINT_ROW_CONTEXT, img_h - y2)
+        between, standing_out, valleys = _faint_rows_between_valleys(
+            gray[y1 - before:y2 + after, x1:x2], before, y2 - y1, light_on_dark,
+        )
+        faint = _faint_row_signal(region, light_on_dark) if standing_out < 2 else None
+        if faint is None and between is not None:
+            # Also where the region reaches onto the flank of a strong band:
+            # its highest line is then at its edge, and the row a bump on a slope.
+            faint = between
+            between_valleys = valleys
+            rows_not_boxed = standing_out - 1
+        if faint is not None:
+            signal, one_faint_row = faint, True
+
+    rows = find_band_rows(signal)
+    if one_faint_row and len(rows) > 1:
+        # The faint signal is one row by construction; a dip along it is grain.
+        strongest = max(rows, key=lambda r: r["strength"])
+        rows = [dict(
+            strongest,
+            top=min(r["top"] for r in rows), bottom=max(r["bottom"] for r in rows),
+        )]
+    return {
+        "signal": signal, "rows": rows, "one_faint_row": one_faint_row,
+        "between_valleys": between_valleys, "rows_not_boxed": rows_not_boxed,
+    }
 
 
 def detect_lanes_in_roi(
@@ -998,43 +1109,13 @@ def detect_lanes_in_roi(
     result["light_on_dark"] = bool(light_on_dark)
     if whole_bands is None:
         whole_bands = drawn_by_hand
-    signal = _prepare_signal(region, light_on_dark)
-    one_faint_row = False
+    read = read_region(gray, (x1, y1, x2, y2), light_on_dark, drawn_by_hand=drawn_by_hand)
+    signal, rows = read["signal"], read["rows"]
+    one_faint_row = read["one_faint_row"]
     # The lines between which the boxes of a faint row stay (its two valleys).
-    between_valleys: tuple[int, int] | None = None
-    if drawn_by_hand and not signal.any():
-        # Drawn closely round its bands, a region has no membrane of its own
-        # to read the noise from.
-        signal = _signal_and_grain(region, light_on_dark, noise_from_steps=True)[0]
-    if drawn_by_hand and not signal.any():
-        # A faint row.  Where the region holds two of them (each a top of the
-        # line profile between two valleys), the one nearest the middle of
-        # the region is boxed: the highest line of the region may belong to
-        # either, and one box over both would measure them together.
-        before = min(FAINT_ROW_CONTEXT, y1)
-        after = min(FAINT_ROW_CONTEXT, img_h - y2)
-        between, standing_out, valleys = _faint_rows_between_valleys(
-            gray[y1 - before:y2 + after, x1:x2], before, y2 - y1, light_on_dark,
-        )
-        faint = _faint_row_signal(region, light_on_dark) if standing_out < 2 else None
-        if faint is None and between is not None:
-            # Also where the region reaches onto the flank of a strong band:
-            # its highest line is then at its edge, and the row a bump on a slope.
-            faint = between
-            between_valleys = valleys
-            result["rows_not_boxed"] = standing_out - 1
-        if faint is not None:
-            signal, one_faint_row = faint, True
+    between_valleys: tuple[int, int] | None = read["between_valleys"]
+    result["rows_not_boxed"] = read["rows_not_boxed"]
     h, w = signal.shape
-
-    rows = find_band_rows(signal)
-    if one_faint_row and len(rows) > 1:
-        # The faint signal is one row by construction; a dip along it is grain.
-        strongest = max(rows, key=lambda r: r["strength"])
-        rows = [dict(
-            strongest,
-            top=min(r["top"] for r in rows), bottom=max(r["bottom"] for r in rows),
-        )]
     if not rows:
         result["message"] = "No band rows found in the ROI."
         rows_for_lanes = [{"center": h // 2, "top": 0, "bottom": h - 1}]
@@ -1271,6 +1352,9 @@ def detect_lanes_in_roi(
             cx1 = int(max(0, round(box_left)))
             cx2 = int(min(w, round(box_left + row_box_w)))
             column = signal[:, cx1:cx2].mean(axis=1) if cx2 > cx1 else np.zeros(h)
+            # The box is put on the band of this row: a speck or another band
+            # beyond the end of the band does not draw the box towards it.
+            own = _band_of_the_row(column, row["top"], row["bottom"])
             best_off, best_val = 0, -1.0
             sums: dict[int, float] = {}
             for off in range(-max_shift, max_shift + 1):
@@ -1278,14 +1362,14 @@ def detect_lanes_in_roi(
                 tt, bb = max(0, t), min(h, t + box_h)
                 if bb <= tt:
                     continue
-                val = float(column[tt:bb].sum())
+                val = float(own[tt:bb].sum())
                 sums[off] = val
                 if val > best_val + 1e-9 or (abs(val - best_val) <= 1e-9 and abs(off) < abs(best_off)):
                     best_off, best_val = off, val
             if drawn_by_hand and len(rows) == 1 and best_val > 0.02 * box_h:
                 # (With a second row in the region the largest sum is what
                 # keeps a box off the other row's bands.)
-                best_off = _offset_with_band_in_the_middle(column, base_top, box_h, sums, best_off, pad)
+                best_off = _offset_with_band_in_the_middle(own, base_top, box_h, sums, best_off, pad)
             lane_shifts = row.get("lane_shifts")
             if lane_shifts is not None and best_val > 0.02 * box_h:
                 # Rows with an adjacent band: the largest sum would slide the

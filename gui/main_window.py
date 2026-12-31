@@ -1274,6 +1274,8 @@ class MainWindow(
         # come back to the measurements kept here.
         table_window.metricChanged.connect(self._on_quant_metric_changed)
         table_window.proteinChanged.connect(lambda _protein: self._refresh_quant_results())
+        # "Divide by" under the data table is the choice of the Band rows list.
+        table_window.referenceChanged.connect(self._on_quant_reference_changed)
         table_window.set_export_sheets_provider(self._quant_export_sheets)
         self._embedded_column_table = table_window
         table_window.set_language(self._language)

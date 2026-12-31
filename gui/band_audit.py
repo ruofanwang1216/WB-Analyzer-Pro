@@ -72,10 +72,10 @@ def box_from_record(label: str, record: dict, curve: dict | None) -> AuditBox:
     where = " · ".join(part for part in (
         f"Row {record.get('Row')}", protein, f"lane {record.get('Lane')}",
     ) if part)
-    spread = record.get("Net volume range (±%)")
-    net = number(record.get("Net volume (Net IntDen)"))
+    spread = record.get("Band intensity range (±%)")
+    net = number(record.get("Band intensity (net volume)"))
     facts = [
-        f"Net volume {net}" + (f" (±{spread:g}% when the box is redrawn)" if spread is not None else ""),
+        f"Band intensity {net}" + (f" (±{spread:g}% when the box is redrawn)" if spread is not None else ""),
         f"Raw volume {number(record.get('Raw volume (IntDen)'))} · "
         f"background {number(record.get('Background (per px)'), 1)} per pixel · "
         f"{number(record.get('Area (px)'))} px",
@@ -351,7 +351,7 @@ def write_band_audit(
                     "Every measured box as it was measured. Left: the blot around the box (orange: "
                     "the box; dashed: the two ends of its baseline). Right: the mean of each row "
                     "across the box, along the lane, with the straight baseline under the band. "
-                    "The net volume is what stands above the baseline inside the box.",
+                    "The band intensity is what stands above the baseline inside the box.",
                 )
                 for index, box in enumerate(image.boxes[start:start + per_page]):
                     _paint_panel(

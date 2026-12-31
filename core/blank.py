@@ -40,7 +40,7 @@ from typing import Any, Callable, Sequence
 
 import numpy as np
 
-from core.measure import ANCHOR_SHOULDER, profile_background, profile_reach
+from core.measure import ANCHOR_SHOULDER, as_measured, profile_background, profile_reach
 
 Box = tuple[float, float, float, float]
 
@@ -267,6 +267,7 @@ def blank_of_row(
     reach: int | None = None,
     reach_of: Callable[[Box], int] | None = None,
     group: tuple[float, float] | None = None,
+    between_the_lows: bool = False,
 ) -> dict[str, Any]:
     """The blank for one row of boxes: ``{"places", KIND_OPEN: {...}, KIND_EDGE: {...}}``.
 
@@ -285,6 +286,13 @@ def blank_of_row(
     between two bands or shortened by hand: the rows above and below a box
     that the box its baseline is found on is taller by
     (``measure.group_box``); the blank boxes get the same.
+    The blank boxes are read as the values of the row are
+    (``measure.as_measured``): an end at a valley takes the level of the
+    membrane beside it, and with ``between_the_lows`` (the row stands beside
+    a stronger band and its bands are read between the lows of the lane
+    curve itself) so are its blank boxes.  An empty box read another way than
+    the bands would say nothing of what a band of the row measures on empty
+    membrane.
     They are kept apart by ``box_kind``, and each kind has its ``"count"``,
     ``"median"`` and ``"limit"`` (the ``LIMIT_PERCENTILE``); the last two are
     None with fewer than ``MIN_BLANK_BOXES`` of that kind.
@@ -311,14 +319,16 @@ def blank_of_row(
         if measure is not None:
             net, source = measure(place)
         else:
-            measured = profile_background(
-                raw_image,
-                {"rect": place, "to_canvas": to_canvas, "limited": limited,
-                 **({"reach": int(reach)} if wide and not limited else {}),
-                 **({"group": (place[1] - above, place[1] + place[3] + below)}
-                    if above or below else {})},
-                light_on_dark=light_on_dark,
-            )
+            with as_measured():
+                measured = profile_background(
+                    raw_image,
+                    {"rect": place, "to_canvas": to_canvas, "limited": limited,
+                     **({"reach": int(reach)} if wide and not limited else {}),
+                     **({"between_the_lows": True} if between_the_lows and not limited else {}),
+                     **({"group": (place[1] - above, place[1] + place[3] + below)}
+                        if above or below else {})},
+                    light_on_dark=light_on_dark,
+                )
             net, source = measured["net"], measured["source"]
         if net is not None:
             values[box_kind(source)].append(round(float(net), 3))

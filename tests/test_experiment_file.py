@@ -179,6 +179,69 @@ class ExperimentFlowTests(FlowCase):
         self.addCleanup(folder.cleanup)
         return Path(folder.name)
 
+    def test_a_loading_control_left_out_under_the_table_stays_left_out(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        window.save_experiment(self._folder() / "first")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        before = [self._cell(window, 2, group) for group in range(6)]
+        target = window.save_experiment(self._folder() / "target_alone")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened._divide_combo.currentText(), "Nothing")
+        self.assertTrue(reopened._divide_combo.isEnabled())
+        self.assertEqual(
+            [reopened._table.item(row, 1).text() for row in range(3)], ["Target", "—", "Relative"]
+        )
+        self.assertEqual([self._cell(other, 2, group) for group in range(6)], before)
+        self.assertTrue(reopened.has_generated_figure())
+        self.assertIsNone(self._rows(other)[0].divided_by)
+
+    def test_a_target_row_alone_comes_back_with_its_chart(self) -> None:
+        window = self._open(self._one_row_blot())
+        before = [self._cell(window, 2, group) for group in range(6)]
+        self.assertTrue(window._embedded_column_table.has_generated_figure())
+        target = window.save_experiment(self._folder() / "one_row")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertTrue(reopened.has_generated_figure())
+        self.assertEqual([self._cell(other, 2, group) for group in range(6)], before)
+        self.assertFalse(reopened._divide_combo.isEnabled())
+        self.assertFalse(reopened._divide_note.isHidden())
+        # The chart of the volume as measured, as before the file was saved.
+        self.assertEqual(reopened.chart_shows(), "net")
+
+    def test_the_y_axis_chosen_for_a_target_alone_comes_back(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        self.assertEqual(table.chart_shows(), "relative")
+        target = window.save_experiment(self._folder() / "relative")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened.chart_shows(), "relative")
+        self.assertEqual(reopened._y_axis_combo.currentText(), "Relative")
+        self.assertEqual(reopened._figure_style_config.y_title, "Relative Protein Level")
+
     def test_everything_comes_back_in_another_window(self) -> None:
         window = self._named_window()
         table = window._embedded_column_table

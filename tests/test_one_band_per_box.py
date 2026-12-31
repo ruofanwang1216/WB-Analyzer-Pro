@@ -193,6 +193,10 @@ def test_a_cut_box_beside_a_stronger_band_does_not_take_its_baseline_from_the_se
     group = measure_all_lanes_in_array(image, kept)
     for w, a, g in zip(whole, low, group):
         assert g["Baseline rows"] == w["Baseline rows"] and g["Baseline box"] == [55.0, 71.0]
+        # The cut box is read as the other boxes of its band row are: between
+        # the lows of the lane curve itself.
+        assert g["Background from"] == w["Background from"]
+        assert g["Background from"].endswith("between the lows of the lane curve")
         assert a["Baseline box"] is None
         # Found on the cut box alone, the baseline ends on the second band and the value falls.
         assert a["Baseline rows"][1] < g["Baseline rows"][1]

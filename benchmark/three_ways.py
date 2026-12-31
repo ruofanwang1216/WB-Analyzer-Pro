@@ -55,7 +55,7 @@ METHODS = {
     "box_minus_bg": "ImageJ, box minus an equal box on empty membrane",
     "rawintden": "ImageJ, the box with no background taken off",
 }
-NET = "Net volume (Net IntDen)"
+NET = "Band intensity (net volume)"
 
 
 # ── The app ──────────────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ def app_batch(inputs: Path, out: Path) -> pd.DataFrame:
 
 
 def app_measure(image: np.ndarray, rows: list[list[tuple]], groups: dict | None = None) -> list[list[float]]:
-    """Net volumes of boxes on one image, as the app measures boxes that stand on it.
+    """Band intensities of boxes on one image, as the app measures boxes that stand on it.
 
     ``rows``: the band rows, each a list of boxes (x, y, width, height).  All boxes
     of the image are given together, as in the app: how far a baseline may reach
