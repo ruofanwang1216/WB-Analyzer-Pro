@@ -585,6 +585,26 @@ def display_settings_lines(info: dict[str, Any]) -> list[str]:
     return lines
 
 
+def uncropped_page_lines(info: dict[str, Any]) -> list[str]:
+    """Per page of the uncropped blots: its file, its proteins and its display settings.
+
+    The pages themselves do not say it: a reader of the paper has no use for
+    a file name, and the settings belong in the methods.
+    """
+    pages = info.get("uncropped_pages") or []
+    if not pages:
+        return []
+    lines = [
+        f"Pages of {UNCROPPED_FILE} and {UNCROPPED_PLAIN_FILE} (the same order in both). "
+        "Each page is the whole image; only the settings given here were applied."
+    ]
+    for number, page in enumerate(pages, start=1):
+        settings = display_settings_lines({"images": [page["image"]]})[0]
+        proteins = ", ".join(page.get("labels") or [])
+        lines.append(f"Page {number}{f' ({proteins})' if proteins else ''}: {settings}")
+    return lines
+
+
 def before_you_submit(info: dict[str, Any]) -> list[str]:
     """What the package does not contain yet and the journal will ask for."""
     notes = [
@@ -665,7 +685,7 @@ def methods_document(info: dict[str, Any], files: list[tuple[str, str]]) -> str:
         "",
         "DISPLAY SETTINGS",
     ]
-    out.extend(display_settings_lines(info) or ["No image."])
+    out.extend(uncropped_page_lines(info) or display_settings_lines(info) or ["No image."])
     out += ["", "NOTICES (everything noted at export; the list under Band rows shows only "
                 "what is left to decide)"]
     notices = list(info.get("notices", []))

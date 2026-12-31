@@ -407,14 +407,17 @@ class ExportPackageTests(FlowCase):
             folder, _written, _skipped = window.export_package(Path(parent))
             labeled = self._pdf_pages(folder / "uncropped_blots_labeled.pdf")
             plain = self._pdf_pages(folder / "uncropped_blots_unlabeled.pdf")
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
 
         self.assertEqual((len(labeled), len(plain)), (1, 1))
         self.assertIn("GAPDH", labeled[0][0])
         self.assertGreater(labeled[0][1], 100)
-        self.assertNotIn("GAPDH", plain[0][0])
-        self.assertNotIn("outlines", plain[0][0])
-        self.assertEqual(plain[0][1], 0)
-        self.assertIn("blot1.tif", plain[0][0])
+        # Below the blot: the proteins and what the outlines are, nothing else.
+        self.assertIn("pERK,GAPDH.Redoutlines:themeasuredbandrows.", labeled[0][0])
+        for private in ("blot1", "display", "gamma"):
+            self.assertNotIn(private, labeled[0][0])
+        self.assertEqual(plain[0], ("", 0))
+        self.assertIn("Page 1 (pERK, GAPDH): blot1.tif: display range", methods)
 
     def test_the_imported_files_go_into_the_package_unchanged(self) -> None:
         window = self._named_window()
@@ -455,12 +458,13 @@ class ExportPackageTests(FlowCase):
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         self.assertEqual(skipped, [])
         self.assertEqual(len(pages), 2)
-        self.assertIn("blot2.tif", pages[1][0])
+        self.assertIn("Redoutlines:theregionsshowninthefigure.", pages[1][0])
         self.assertGreater(pages[1][1], 100)
         self.assertEqual(names, ["blot1.tif", "blot2.tif"])
         self.assertEqual([image["file"] for image in record["images"]], ["blot1.tif"])
         self.assertEqual([image["path"] for image in record["figure_images"]], [closed])
-        self.assertIn("blot2.tif: display range", methods)
+        self.assertRegex(methods, r"Page 1 .*blot1\.tif: display range")
+        self.assertRegex(methods, r"Page 2 .*blot2\.tif: display range.*flipped horizontally")
 
         Path(closed).unlink()
         with tempfile.TemporaryDirectory() as parent:

@@ -547,8 +547,25 @@ class ExportMixin:
                 blot["regions"].extend(measured.get(path, []))
         return list(blots.values()), missing
 
+    @staticmethod
+    def _blot_labels(blot: dict) -> list[str]:
+        """The names of the outlined regions of a blot, each once (four strips of one row)."""
+        return list(dict.fromkeys(
+            label.strip() for label, _region in blot["regions"] if label.strip()
+        ))
+
     def _write_uncropped_blots(self, path: Path, blots: list[dict], *, labeled: bool) -> None:
-        """One page per blot: the whole blot, with the shown regions outlined or as it is."""
+        """One page per blot: the whole blot, with the shown regions outlined or as it is.
+
+        These pages go into a paper's supplementary file as they are.  The
+        labeled ones name the proteins and say what the outlines are; the
+        others carry no text.  Which file is on which page, and the display
+        settings, are for the author: methods.txt lists them by page.
+        """
+        outlined = (
+            "the regions shown in the figure" if self._export_figure_window() is not None
+            else "the measured band rows"
+        )
         writer = QPdfWriter(str(path))
         writer.setResolution(_PAGE_DPI)
         writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
@@ -565,9 +582,14 @@ class ExportMixin:
             for number, blot in enumerate(blots):
                 if number:
                     writer.newPage()
+                regions = blot["regions"] if labeled else []
+                caption = ""
+                if regions:
+                    proteins = ", ".join(self._blot_labels(blot))
+                    caption = f"{proteins}. " if proteins else ""
+                    caption += f"Red outlines: {outlined}."
                 self._paint_uncropped_page(
-                    painter, page, point, blot["info"], blot["image"], blot["scene"],
-                    blot["regions"] if labeled else [],
+                    painter, page, point, blot["image"], blot["scene"], regions, caption,
                 )
         finally:
             painter.end()
@@ -650,31 +672,17 @@ class ExportMixin:
         )
 
     @staticmethod
-    def _paint_uncropped_page(painter, page, point, image_info, image, scene, regions) -> None:
-        from core.report_text import display_settings_lines
-
-        title_font = QFont("Arial")
-        title_font.setPixelSize(round(11 * point))
-        title_font.setBold(True)
+    def _paint_uncropped_page(painter, page, point, image, scene, regions, caption) -> None:
+        """The whole blot at the top of the page; the image sits the same in both files."""
         text_font = QFont("Arial")
         text_font.setPixelSize(round(8 * point))
         label_font = QFont("Arial")
         label_font.setPixelSize(round(8 * point))
         label_font.setBold(True)
 
-        painter.setPen(QColor("#000000"))
-        painter.setFont(title_font)
-        title_height = 18 * point
-        painter.drawText(
-            QRectF(page.left(), page.top(), page.width(), title_height),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            f"Uncropped blot: {image_info['name']}",
-        )
-
         caption_height = 34 * point
         area = QRectF(
-            page.left(), page.top() + title_height + 6 * point,
-            page.width(), page.height() - title_height - caption_height - 12 * point,
+            page.left(), page.top(), page.width(), page.height() - caption_height - 6 * point,
         )
         scale = min(area.width() / image.width(), area.height() / image.height())
         target = QRectF(area.left(), area.top(), image.width() * scale, image.height() * scale)
@@ -708,17 +716,14 @@ class ExportMixin:
             painter.setPen(_OUTLINE)
             painter.drawText(tag, Qt.AlignmentFlag.AlignCenter, label)
 
+        if not caption:
+            return
         painter.setPen(QColor("#000000"))
         painter.setFont(text_font)
-        caption = [
-            *display_settings_lines({"images": [image_info]}),
-            "Whole image as acquired; only the display settings above were applied. "
-            + ("Red outlines: the regions shown in the figure." if regions else ""),
-        ]
         painter.drawText(
             QRectF(page.left(), target.bottom() + 6 * point, page.width(), caption_height),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop | Qt.TextFlag.TextWordWrap,
-            "\n".join(caption),
+            caption,
         )
 
     # ── The package ───────────────────────────────────────────────────────────
@@ -816,6 +821,9 @@ class ExportMixin:
             found, missing = self._export_blots(info)
             blots.extend(found)
             info["figure_images"] = [blot["info"] for blot in blots if not blot["open"]]
+            info["uncropped_pages"] = [
+                {"image": blot["info"], "labels": self._blot_labels(blot)} for blot in blots
+            ]
             for name in missing:
                 skipped.append(tr(
                     "{name}: the image file is no longer there, so the whole blot and its "
@@ -827,7 +835,7 @@ class ExportMixin:
 
         for name, labeled, what in (
             (UNCROPPED_FILE, True, "whole blots with the shown regions outlined and named"),
-            (UNCROPPED_PLAIN_FILE, False, "the same whole blots with nothing drawn on them"),
+            (UNCROPPED_PLAIN_FILE, False, "the same pages with no outlines and no text"),
         ):
             def write_uncropped(name=name, labeled=labeled, what=what) -> None:
                 self._write_uncropped_blots(folder / name, blots, labeled=labeled)
