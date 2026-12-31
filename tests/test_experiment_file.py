@@ -542,6 +542,42 @@ class UnsavedWorkTests(FlowCase):
         asked.assert_not_called()
 
 
+    def test_save_to_the_known_file_says_so_where_the_eye_is(self) -> None:
+        """Save Experiment writes without a dialog once the file is known: a card says it did."""
+        window = self._open(self._two_row_blot())
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = window.save_experiment(Path(folder.name) / "run")
+        before = target.stat().st_mtime_ns
+        time.sleep(0.02)
+
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName") as asked:
+            window._act_save_experiment.trigger()
+            self._pump(0.1)
+
+        asked.assert_not_called()
+        self.assertGreater(target.stat().st_mtime_ns, before)
+        notice = window._experiment_notice
+        self.assertTrue(notice.isVisible())
+        self.assertIn("run.wbexp", notice.text())
+        self.assertIn("run.wbexp", window._status_bar.currentMessage())
+        below = window._experiment_btn.mapTo(window, window._experiment_btn.rect().bottomLeft())
+        self.assertGreater(notice.y(), below.y())
+
+    def test_save_with_nothing_open_says_so_on_the_card(self) -> None:
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self._pump(0.1)
+
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName") as asked:
+            window._act_save_experiment.trigger()
+            self._pump(0.1)
+
+        asked.assert_not_called()
+        self.assertIn("Import a blot first", window._experiment_notice.text())
+
+
 class RecentExperimentsTests(FlowCase):
     def _window_with_config(self):
         """A window whose settings live in a folder of this test."""

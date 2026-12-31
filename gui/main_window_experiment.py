@@ -35,6 +35,7 @@ from core.image_transform import (
     image_transform_from_dict,
     image_transform_to_dict,
 )
+from gui.canvas_notice import CanvasNotice
 from gui.localization import MessageBox
 from utils.i18n import tr
 from utils.logger import get_logger
@@ -194,6 +195,7 @@ class ExperimentMixin:
             source = Path(entry["source"])
             if _resolved(source) not in open_sources and entry.get("display_tiff"):
                 images.append({"name": source.name, "source": str(source), "open": False})
+        figure = self._experiment_figure_state(images)
         table = self._embedded_column_table
         return {
             "app": {"name": APP_NAME, "version": VERSION},
@@ -204,23 +206,37 @@ class ExperimentMixin:
                 "references": session_state["references"],
             },
             "table": table.state() if table is not None else None,
-            "figure": self._experiment_figure_state(),
+            "figure": figure,
         }
 
-    def _experiment_figure_state(self) -> dict | None:
-        """The Figure Layout figure; each strip names its image by its place in the list."""
+    def _experiment_figure_state(self, images: list[dict]) -> dict | None:
+        """The Figure Layout figure; each strip names its image by its place in ``images``.
+
+        A figure is often filled from more blots than the windows hold: four
+        are open, their strips are placed, they are closed and the next four
+        are opened.  The strips of the closed blots stay in the figure, so
+        their blots stay in the file: one that is still in Uploaded Files is
+        there already (listed, not open); one that was taken off that list is
+        added to ``images`` here, as listed.  Until Dec 31 2026 a strip of a
+        blot that was not open kept its frame only and came back empty.
+        """
         figure = self._figure_mode_window
         state = figure.saved_state() if figure is not None else None
         if state is None:
             return None
-        place_of = {
-            self._slot_states[slot_index]["path"]: place
-            for place, slot_index in enumerate(self._loaded_slot_indices())
-        }
+        place_of = {_resolved(image["source"]): place for place, image in enumerate(images)}
         for panel in state["project"].get("panels", []):
             for slot in panel.get("blot_slots", []):
-                place = place_of.get(slot.get("source_image_path") or "")
-                # A strip cut from an image that is no longer open keeps its frame only.
+                path = slot.get("source_image_path") or ""
+                if not path:
+                    continue
+                source = self._source_file_for(path)
+                place = place_of.get(_resolved(source))
+                if place is None and Path(source).is_file():
+                    place = len(images)
+                    place_of[_resolved(source)] = place
+                    images.append({"name": source.name, "source": str(source), "open": False})
+                # A strip whose image file is gone keeps its frame only.
                 slot["source_image_path"] = "" if place is None else f"{_IMAGE_PLACE}{place}"
         return state
 
@@ -301,7 +317,7 @@ class ExperimentMixin:
 
     def _on_save_experiment_as(self) -> bool:
         if not self._loaded_slot_indices():
-            self._status_bar.showMessage(
+            self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
             return False
@@ -317,7 +333,7 @@ class ExperimentMixin:
 
     def _save_experiment_to(self, path: Path) -> bool:
         if not self._loaded_slot_indices():
-            self._status_bar.showMessage(
+            self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
             return False
@@ -332,11 +348,36 @@ class ExperimentMixin:
             log.exception("Saving the experiment failed")
             MessageBox.warning(self, "Save Experiment", str(exc))
             return False
-        self._status_bar.showMessage(tr(
+        self._experiment_say(tr(
             "Experiment saved: {name} (the blots, their boxes, the names and the chart).",
             self._language, name=saved.name,
         ), 8000)
         return True
+
+    def _experiment_say(self, text: str, shown_ms: int) -> None:
+        """Say how Save went in the status line and on a card under the Experiment button.
+
+        Save Experiment writes to the file the experiment came from without a
+        dialog, so the status line at the bottom of the window was the only
+        sign that anything happened, and it was easily missed (Skye, Dec 31:
+        "Save Experiment does nothing").  The card sits where the eye is, just
+        under the menu that was clicked, and goes away by itself.
+        """
+        self._status_bar.showMessage(text, shown_ms)
+        notice = getattr(self, "_experiment_notice", None)
+        if notice is None:
+            notice = CanvasNotice(self)
+            self._experiment_notice = notice
+        notice.SHOWN_MS = min(int(shown_ms), 5000)
+        notice.say(text)
+        button = getattr(self, "_experiment_btn", None)
+        if button is not None and button.isVisible():
+            below = button.mapTo(self, button.rect().bottomLeft())
+            right = max(notice.MARGIN, self.width() - notice.width() - notice.MARGIN)
+            x = min(max(notice.MARGIN, below.x()), right)
+            notice.move(x, below.y() + 6)
+        else:
+            notice.place_in(self.width(), self.height())
 
     # ── Opening ───────────────────────────────────────────────────────────────
 
@@ -393,6 +434,7 @@ class ExperimentMixin:
             "path": path,
             "manifest": manifest,
             "opened": [(image, _resolved(extracted[image["file"]])) for image in opened],
+            "listed": [(image, _resolved(extracted[image["file"]])) for image in listed],
             "patience": 25,
         }
         self._import_listed_only = {_resolved(extracted[image["file"]]) for image in listed}
@@ -524,6 +566,15 @@ class ExperimentMixin:
         if table is not None and isinstance(manifest.get("table"), dict):
             table.restore_state(manifest["table"])
         self._refresh_quant_results()
+        # Blots that are in the file but not open: a strip of the figure may be cut from one.
+        opened_count = len(key_of)
+        shown_as = {
+            _resolved(entry["source"]): _resolved(entry["display_tiff"])
+            for entry in self._converted_documents.values() if entry.get("display_tiff")
+        }
+        for image, source in pending.get("listed") or []:
+            if source in shown_as:
+                key_of.setdefault(image["file"], shown_as[source])
         self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:
@@ -538,9 +589,9 @@ class ExperimentMixin:
         self._persistence.remember_experiment(pending["path"])
         self._status_bar.showMessage(tr(
             "Opened {name}: {count} blot(s) with their boxes, names and chart.",
-            self._language, name=pending["path"].name, count=len(key_of),
+            self._language, name=pending["path"].name, count=opened_count,
         ), 8000)
-        log.info("Experiment opened: %s (%d image(s))", pending["path"], len(key_of))
+        log.info("Experiment opened: %s (%d image(s))", pending["path"], opened_count)
 
     def _experiment_restore_figure(self, manifest: dict, key_of: dict[str, str]) -> None:
         """Put the saved Figure Layout figure back, its strips cut from the opened images."""
@@ -550,7 +601,10 @@ class ExperimentMixin:
                 self._figure_mode_window.restore_saved_state(None)
                 self._figure_mode_window.forget_measured_figure_offer()
             return
-        images = [image for image in manifest.get("images") or [] if image.get("open", True)]
+        # A strip names its image by its place among all images of the file.
+        # The open ones come first, so the places of a file saved while only
+        # open images could be named are the same.
+        images = [image for image in manifest.get("images") or [] if isinstance(image, dict)]
         for panel in state["project"].get("panels", []):
             for slot in panel.get("blot_slots", []):
                 named = str(slot.get("source_image_path") or "")
@@ -560,7 +614,7 @@ class ExperimentMixin:
                         image = images[int(named[len(_IMAGE_PLACE):])]
                     except (ValueError, IndexError):
                         image = None
-                    path = key_of.get(image["file"], "") if image else ""
+                    path = key_of.get(image.get("file"), "") if image else ""
                 slot["source_image_path"] = path
         try:
             self._ensure_figure_window().restore_saved_state(state)
