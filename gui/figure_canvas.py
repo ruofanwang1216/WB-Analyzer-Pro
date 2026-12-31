@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import (
-    QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, QSignalBlocker, QTimer,
+    QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt, QSignalBlocker, QTimer,
 )
 from PySide6.QtGui import (
     QBrush, QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPixmap, QUndoStack,
@@ -59,6 +59,7 @@ from core.layout_engine import (
     DEFAULT_LANE_WIDTH_PT, LayoutItem, LayoutResult,
     pt_to_scene, scene_to_pt,
 )
+from gui.view_navigation import handle_native_gesture, handle_wheel
 from gui.layout_editor_items import (
     BlotPlaceholderItem as _OverlayBlotItem,
     EditableTextItem as _OverlayTextItem,
@@ -450,6 +451,10 @@ class FigureCanvas(QGraphicsView):
     on_text_edited is set by FigureModeWindow; its signature is:
         (SourceRef, str) → None
     """
+
+    _ZOOM_LOWEST = 0.15
+    _ZOOM_HIGHEST = 6.0
+    _pinch_zoom_enabled = True
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -2502,30 +2507,20 @@ class FigureCanvas(QGraphicsView):
         if self.on_view_interacted is not None:
             self.on_view_interacted()
 
-        # Trackpads emit many small pixel deltas while mouse wheels generally
-        # emit 120-unit angle steps.  Convert both to a gentle exponential
-        # scale and cap each event so neither device can produce a zoom jump.
-        pixel_y = event.pixelDelta().y()
-        if pixel_y:
-            delta = float(pixel_y)
-            sensitivity = 0.0015
+        if handle_wheel(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
+            event.accept()
         else:
-            delta = float(event.angleDelta().y())
-            sensitivity = 0.00035
-        if abs(delta) < 0.01:
             event.ignore()
-            return
 
-        factor = math.exp(delta * sensitivity)
-        factor = max(0.94, min(1.06, factor))
-        current_scale = abs(self.transform().m11())
-        next_scale = current_scale * factor
-        if next_scale < 0.15:
-            factor = 0.15 / max(current_scale, 1e-9)
-        elif next_scale > 6.0:
-            factor = 6.0 / max(current_scale, 1e-9)
-        self.scale(factor, factor)
-        event.accept()
+    def viewportEvent(self, event) -> bool:  # noqa: N802 - Qt override
+        if event.type() == QEvent.Type.NativeGesture:
+            if not self._pinch_zoom_enabled:
+                return True
+            if handle_native_gesture(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
+                if self.on_view_interacted is not None:
+                    self.on_view_interacted()
+                return True
+        return super().viewportEvent(event)
 
     def enter_place_mode(self, kind: str) -> None:
         """Switch to placement mode: next left-click places a 'text' or 'line' item."""

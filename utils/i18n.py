@@ -253,7 +253,7 @@ _ZH_CN: dict[str, str] = {
     "Background (per px)": "背景（每像素）",
     "Band intensity (net volume)": "条带强度（净体积）",
     "Saturated pixels": "饱和像素",
-    "Select an image and click Detect Band: a box appears on every band and is measured.\nThe numbers update as you change the boxes.\nWrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\nDrag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\nHold Space + drag to pan. Scroll to zoom.": "选中一张图像后点击“识别条带”：每条条带上会出现一个框并被测量。\n修改框后数值会立即更新。\n框的数量不对：修改“泳道数”。位置不对：自己在条带上拖一个框。\n拖动框可移动，拖动边缘可调整整行的大小，方向键微调，Delete 删除。\n按住空格拖动可平移，滚轮缩放。",
+    "Select an image and click Detect Band: a box appears on every band and is measured.\nThe numbers update as you change the boxes.\nWrong number of boxes: change Lanes. Wrong place: drag a box round the bands yourself.\nDrag a box to move it, drag an edge to resize the whole row, arrow keys nudge, Delete removes.\nScroll, or hold Space + drag, to move the picture. Pinch, or hold Ctrl (Cmd on a Mac) and scroll, to zoom.": "选中一张图像后点击“识别条带”：每条条带上会出现一个框并被测量。\n修改框后数值会立即更新。\n框的数量不对：修改“泳道数”。位置不对：自己在条带上拖一个框。\n拖动框可移动，拖动边缘可调整整行的大小，方向键微调，Delete 删除。\n滚动或按住空格拖动可移动图像；双指捏合，或按住 Ctrl（Mac 上为 Cmd）滚动可缩放。",
     "Data table": "数据表",
     "Raw volume": "原始体积",
     "Choose control group": "选择对照组",
