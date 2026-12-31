@@ -351,10 +351,21 @@ class ExperimentMixin:
     def _experiment_has_unsaved_changes(self) -> bool:
         if self._pending_experiment is not None:
             return False
-        if self._experiment_path is None and not self._quant_session.has_rows():
-            # Nothing was measured: there is nothing to lose.
+        if self._experiment_path is None and not self._quant_session.has_rows() and not any(
+            (kept.get("quant") or {}).get("detections") for kept in self._kept_blots.values()
+        ):
+            # Nothing was measured, also not on a blot whose window is closed:
+            # there is nothing to lose.
+            return False
+        if not self._experiment_has_blots():
+            # Every blot was taken out: there is nothing a file could hold, and
+            # the file saved before stays as it is.
             return False
         return self._experiment_signature() != self._experiment_saved_signature
+
+    def _experiment_has_blots(self) -> bool:
+        """An experiment file could be written: a blot is open, listed or in the figure."""
+        return bool(self._loaded_slot_indices()) or bool(self._experiment_state()["images"])
 
     def _experiment_mark_saved(self, path: Path | None) -> None:
         self._experiment_path = path
@@ -395,6 +406,10 @@ class ExperimentMixin:
         stem = "experiment"
         if loaded:
             stem = self._source_file_for(self._slot_states[loaded[0]]["path"]).stem
+        else:   # every window is closed; the blots are still in Uploaded Files
+            images = self._experiment_state()["images"]
+            if images:
+                stem = Path(images[0]["name"]).stem
         stamp = datetime.date.today().isoformat()
         return self._persistence.default_open_dir() / f"{stem}_{stamp}{experiment_file.EXTENSION}"
 
@@ -405,7 +420,7 @@ class ExperimentMixin:
         return self._save_experiment_to(self._experiment_path)
 
     def _on_save_experiment_as(self) -> bool:
-        if not self._loaded_slot_indices():
+        if not self._experiment_has_blots():
             self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
@@ -421,7 +436,7 @@ class ExperimentMixin:
         return self._save_experiment_to(Path(chosen))
 
     def _save_experiment_to(self, path: Path) -> bool:
-        if not self._loaded_slot_indices():
+        if not self._experiment_has_blots():
             self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
@@ -508,6 +523,9 @@ class ExperimentMixin:
             image for image in manifest.get("images") or []
             if isinstance(image, dict) and image.get("file") in extracted
         ]
+        if images and not any(image.get("open", True) for image in images):
+            # Saved after every window was closed: show the first blot.
+            images[0]["open"] = True
         opened = [image for image in images if image.get("open", True)][: len(self._image_panels)]
         listed = [image for image in images if not image.get("open", True)]
         if not opened:
@@ -544,6 +562,7 @@ class ExperimentMixin:
             shutil.rmtree(folder, ignore_errors=True)
             self._experiment_dirs.remove(folder)
         self._converted_documents.clear()
+        self._unlisted_documents.clear()
         self._kept_blots.clear()
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
@@ -707,17 +726,25 @@ class ExperimentMixin:
 
     # ── Unsaved work ──────────────────────────────────────────────────────────
 
-    def _ask_unsaved_choice(self) -> str:
+    def _ask_unsaved_choice(self, *, resetting: bool = False) -> str:
         """"save", "discard" or "cancel" for the work that is not saved yet."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle(tr("Unsaved experiment", self._language))
-        box.setText(tr("Save this experiment before it is closed?", self._language))
-        box.setInformativeText(tr(
-            "The boxes, protein names and chart of the open blots are not saved yet. "
-            "Files you already exported are not affected.",
-            self._language,
-        ))
+        if resetting:
+            box.setText(tr("Save this experiment before everything is cleared?", self._language))
+            box.setInformativeText(tr(
+                "The blots, their boxes and names, the chart and the figure are not saved yet. "
+                "Files you already exported are not affected.",
+                self._language,
+            ))
+        else:
+            box.setText(tr("Save this experiment before it is closed?", self._language))
+            box.setInformativeText(tr(
+                "The boxes, protein names and chart of the open blots are not saved yet. "
+                "Files you already exported are not affected.",
+                self._language,
+            ))
         save = box.addButton(tr("Save", self._language), QMessageBox.ButtonRole.AcceptRole)
         discard = box.addButton(
             tr("Don't Save", self._language), QMessageBox.ButtonRole.DestructiveRole
@@ -740,6 +767,68 @@ class ExperimentMixin:
         if choice == "save":
             return self._on_save_experiment()
         return choice == "discard"
+
+    # ── Reset All ─────────────────────────────────────────────────────────────
+
+    def _confirm_reset(self) -> bool:
+        """True when everything may be cleared: it is saved, or the user says so.
+
+        Stricter than closing the window: a figure made without a measured
+        band, or blots only just imported, are asked about too.
+        """
+        if not self.ask_before_discarding:
+            return True
+        if self._experiment_has_blots():
+            if self._experiment_signature() == self._experiment_saved_signature:
+                return True
+            choice = self._ask_unsaved_choice(resetting=True)
+            if choice == "save":
+                return self._on_save_experiment()
+            return choice == "discard"
+        table, figure = self._embedded_column_table, self._figure_mode_window
+        if (table is not None and table.has_data()) or (
+            figure is not None and figure.saved_state() is not None
+        ):
+            # Typed by hand, without a blot: an experiment file cannot hold it.
+            return MessageBox.question(
+                self, "Reset All",
+                "Clear the data table and the figure? Without a blot they cannot be saved "
+                "as an experiment.",
+            ) == QMessageBox.StandardButton.Yes
+        return True
+
+    def _on_reset_all(self) -> bool:
+        """End this experiment and start the next one as if the app was just opened.
+
+        Asks to save first when something is not saved.  Afterwards nothing is
+        tied to the earlier experiment file: the next Save asks for a new one.
+        """
+        if self._pending_experiment is not None or (
+            self._upload_thread is not None and self._upload_thread.isRunning()
+        ):
+            self._experiment_say(
+                tr("An upload is already in progress — please wait.", self._language), 5000
+            )
+            return False
+        # A name still being typed counts: a button does not take the focus on macOS.
+        focused = self.focusWidget()
+        if focused is not None:
+            focused.clearFocus()
+        if self._quant_dirty_slots:
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        if not self._confirm_reset():
+            return False
+        if self._image_transform_dialog is not None:
+            self._image_transform_dialog.close()
+        self._close_experiment()
+        if self._figure_mode_window is not None:
+            self._figure_mode_window.reset_auto_fit_margins()
+        self._open_quantify_workspace()
+        self._experiment_say(
+            tr("Everything is cleared. Import blots for a new experiment.", self._language), 5000
+        )
+        return True
 
     # ── Recent experiments ────────────────────────────────────────────────────
 

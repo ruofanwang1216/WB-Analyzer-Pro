@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
 from PySide6.QtCore import QRectF
 
 from core import experiment_file
@@ -681,6 +682,189 @@ class UnsavedWorkTests(FlowCase):
 
         asked.assert_not_called()
         self.assertIn("Import a blot first", window._experiment_notice.text())
+
+
+class ResetAllTests(FlowCase):
+    """One click ends the experiment: the app is as if it was just opened."""
+
+    def _window(self, *blots, **kwargs) -> MainWindow:
+        window = self._open(*(blots or (self._two_row_blot(),)), **kwargs)
+        window.ask_before_discarding = True
+        self.addCleanup(setattr, window, "ask_before_discarding", False)
+        return window
+
+    def _folder(self) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return Path(folder.name)
+
+    @staticmethod
+    def _content(window: MainWindow) -> dict:
+        """Everything of the experiment that a new window has too."""
+        return {
+            "state": window._experiment_state(),
+            "size": (window._embedded_column_table._samples, window._embedded_column_table._replicates),
+            "files": window._files_list.count(),
+            "listed": (dict(window._converted_documents), dict(window._unlisted_documents)),
+            "kept": dict(window._kept_blots),
+            "origins": dict(window._experiment_origins),
+            "undo": list(window._quant_undo_stack),
+            "path": window._experiment_path,
+            "signature": window._experiment_saved_signature,
+            "title": window.windowTitle(),
+            "empty": (window._empty_state.isVisible(), window._viewer_container.isVisible()),
+            "data": window._embedded_column_table.has_data(),
+        }
+
+    def _assert_as_new(self, window: MainWindow) -> None:
+        new = self._open()
+        self.assertEqual(self._content(window), self._content(new))
+
+    def test_the_button_stands_beside_export(self) -> None:
+        window = self._open()
+
+        self.assertEqual(window._reset_all_btn.text(), "Reset All")
+        self.assertTrue(window._reset_all_btn.isVisible())
+        self.assertGreater(window._reset_all_btn.x(), window._export_btn.x())
+        self.assertLess(window._reset_all_btn.x(), window._tutorial_btn.x())
+
+    def test_saved_work_is_cleared_at_once_and_its_file_is_left_alone(self) -> None:
+        window = self._window()
+        window._open_layout_workspace()
+        self._pump(0.2)
+        self.assertIsNotNone(window._figure_mode_window.saved_state())
+        window._figure_mode_window._auto_fit_h_margin.setValue(9)
+        target = window.save_experiment(self._folder() / "first")
+        before = target.read_bytes()
+
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            window._reset_all_btn.click()
+            self._pump(0.3)
+
+        asked.assert_not_called()
+        self.assertIsNone(window._figure_mode_window.saved_state())
+        self.assertEqual(window._figure_mode_window._auto_fit_h_margin.value(), 2)
+        self._assert_as_new(window)
+        self.assertEqual(target.read_bytes(), before)
+
+        # The next experiment goes to a file of its own.
+        second = self._folder() / "second.wbexp"
+        blot = self._folder() / "next.tif"
+        Image.fromarray(self._two_row_blot()).save(blot)
+        window._import_paths([str(blot)])
+        self._wait_loaded(window)
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                   return_value=(str(second), "")) as where:
+            window._act_save_experiment.trigger()
+        where.assert_called_once()
+        self.assertTrue(second.is_file())
+        self.assertEqual(target.read_bytes(), before)
+
+    def _wait_loaded(self, window: MainWindow) -> None:
+        end = time.time() + 20
+        while time.time() < end:
+            self._pump(0.05)
+            slots = window._loaded_slot_indices()
+            if slots and not window._image_panels[slots[0]].canvas.is_loading():
+                break
+        self._pump(0.2)
+        self.assertEqual(len(window._loaded_slot_indices()), 1)
+
+    def test_unsaved_work_is_asked_about_and_cancel_keeps_it(self) -> None:
+        window = self._window()
+        before = window._experiment_signature()
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="cancel") as asked:
+            window._reset_all_btn.click()
+        asked.assert_called_once()
+        self.assertEqual(window._experiment_signature(), before)
+
+        # A save that was called off keeps everything too.
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName", return_value=("", "")),
+        ):
+            window._reset_all_btn.click()
+        self.assertEqual(window._experiment_signature(), before)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="discard"):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+    def test_save_on_reset_writes_the_file_first(self) -> None:
+        window = self._window()
+        target = self._folder() / "kept.wbexp"
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                  return_value=(str(target), "")),
+        ):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+
+        self.assertEqual(len(experiment_file.read_manifest(target)["images"]), 1)
+        self._assert_as_new(window)
+
+    def test_a_blot_without_a_box_is_asked_about_too(self) -> None:
+        window = self._window(detect=False)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="cancel") as asked:
+            window._reset_all_btn.click()
+
+        asked.assert_called_once()
+
+    def test_an_empty_app_is_reset_without_a_question(self) -> None:
+        window = self._open()
+        window.ask_before_discarding = True
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice") as asked,
+            patch("gui.main_window_experiment.MessageBox.question") as question,
+        ):
+            window._reset_all_btn.click()
+
+        asked.assert_not_called()
+        question.assert_not_called()
+        self._assert_as_new(window)
+
+    def test_work_whose_windows_are_all_closed_is_asked_about_saved_and_opened(self) -> None:
+        window = self._window()
+        window._on_panel_remove_requested(window._loaded_slot_indices()[0])
+        self._pump(0.1)
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        target = self._folder() / "closed.wbexp"
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                  return_value=(str(target), "")),
+        ):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+        self.assertTrue(window.open_experiment(target))
+        self._wait_loaded(window)
+        self._pump(0.5)
+        self.assertTrue(window._quant_session.has_rows())
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+    def test_blots_deleted_one_by_one_leave_nothing_to_ask_about(self) -> None:
+        """Skye, Dec 31 2026: everything was deleted, and the app still asked to save."""
+        window = self._window()
+        target = window.save_experiment(self._folder() / "run")
+        before = target.read_bytes()
+        window._on_panel_remove_requested(window._loaded_slot_indices()[0])
+        for key in list(window._converted_documents):
+            window._remove_uploaded_file_entry(key)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            self.assertTrue(window.close())
+
+        asked.assert_not_called()
+        self.assertEqual(target.read_bytes(), before)
 
 
 class RecentExperimentsTests(FlowCase):

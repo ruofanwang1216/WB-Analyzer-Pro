@@ -1333,6 +1333,13 @@ opened lately; moving one to the Trash there removes the file itself. The app
 asks before closing work that is not saved. The Figure Layout figure is saved
 in the same file, with its labels, size marks, texts and lines.
 
+**Reset All**, beside **Export**, ends the experiment and empties the app: the
+blots, Uploaded Files, boxes, names, data table, chart and figure, as if the
+app was just opened. If something is not saved it asks first (Save, Don't Save,
+Cancel); if everything is saved it clears at once. The saved file is not
+touched, and the next **Save Experiment** asks for a new file. The **Reset** in
+Figure Layout empties the figure only.
+
 ### Export
 
 **Export** in the top bar writes one folder with everything a submission needs:

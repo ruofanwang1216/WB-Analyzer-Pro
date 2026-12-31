@@ -242,7 +242,7 @@ class MainWindow(
                 background-color: {COLOR_ACCENT_DARK};
                 border-color: {COLOR_ACCENT_DARK};
             }}
-            QPushButton#tutorial_btn {{
+            QPushButton#tutorial_btn, QPushButton#reset_all_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 15px; /* exact */
@@ -250,7 +250,7 @@ class MainWindow(
                 padding: 0px 14px;
                 font-size: 13px;
             }}
-            QPushButton#tutorial_btn:hover {{
+            QPushButton#tutorial_btn:hover, QPushButton#reset_all_btn:hover {{
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
@@ -385,6 +385,15 @@ class MainWindow(
         )
         self._export_btn.clicked.connect(self._on_export_requested)
         self._export_toolbar_action = tb.addWidget(self._export_btn)
+
+        # Ends this experiment and starts the next with an empty app.  "All"
+        # tells it from the Reset of the figure in Figure Layout.
+        self._reset_all_btn = QPushButton("Reset All")
+        self._reset_all_btn.setObjectName("reset_all_btn")
+        self._reset_all_btn.setFixedHeight(30)
+        self._reset_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._reset_all_btn.clicked.connect(lambda _checked=False: self._on_reset_all())
+        self._reset_all_toolbar_action = tb.addWidget(self._reset_all_btn)
 
         # Sun while dark (click for light), moon while light (click for dark).
         self._theme_toggle_btn = QToolButton()
@@ -977,6 +986,12 @@ class MainWindow(
             "Save everything for the paper into one folder: results workbook, chart, "
             "blot figure, uncropped blots, original image files, methods text and the "
             "analysis record.",
+            language,
+        ))
+        self._reset_all_btn.setText(tr("Reset All", language))
+        self._reset_all_btn.setToolTip(tr(
+            "Clear everything and start a new experiment, as if the app was just opened. "
+            "Asks to save first if something is not saved.",
             language,
         ))
         if self._video_tutorial_window is not None:

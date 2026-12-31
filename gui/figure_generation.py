@@ -2265,6 +2265,7 @@ class ColumnTableWindow(QMainWindow):
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
         super().__init__(parent)
         self._language = LANG_EN
+        self._first_size = (samples, replicates)    # the size a new experiment starts with
         self._samples = samples
         self._replicates = replicates
         self._table: QTableWidget | None = None
@@ -3833,6 +3834,7 @@ class ColumnTableWindow(QMainWindow):
         so that what one blot or experiment left behind cannot change the
         numbers or the labels of the next.
         """
+        self._samples, self._replicates = self._first_size
         self.restore_state({"follow_images": True, "metric": METRIC_NET})
 
     def has_data(self) -> bool:

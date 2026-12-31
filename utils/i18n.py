@@ -648,6 +648,15 @@ _ZH_CN: dict[str, str] = {
     "The boxes, protein names and chart of the open blots are not saved yet. Files you already exported are not affected.":
         "打开的印迹图的条带框、蛋白名称和图表还没有保存。已经导出的文件不受影响。",
     "Don't Save": "不保存",
+    "Reset All": "全部重置",
+    "Clear everything and start a new experiment, as if the app was just opened. Asks to save first if something is not saved.":
+        "清空所有内容，开始新的实验，和刚打开软件时一样。如有未保存的内容，会先提醒保存。",
+    "Save this experiment before everything is cleared?": "清空前要保存这个实验吗？",
+    "The blots, their boxes and names, the chart and the figure are not saved yet. Files you already exported are not affected.":
+        "印迹图、条带框、名称、图表和排版图还没有保存。已经导出的文件不受影响。",
+    "Clear the data table and the figure? Without a blot they cannot be saved as an experiment.":
+        "要清空数据表和排版图吗？没有印迹图时，它们无法保存为实验。",
+    "Everything is cleared. Import blots for a new experiment.": "已全部清空。请导入新实验的印迹图。",
     "Move to Trash": "移到废纸篓",
     "Move {name} to the Trash?\n\nThe file holds the blots and everything measured on them. You can put it back from the Trash.":
         "把 {name} 移到废纸篓吗？\n\n这个文件包含印迹图以及在上面测量的全部内容。之后可以从废纸篓放回。",
