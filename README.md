@@ -117,7 +117,11 @@ The app has two workspaces and one Export button.
      protein names the rows had, up to 30 steps back;
    - type each row's **protein** (pERK, ERK, Vinculin): the table, the chart
      and the export use these names, and rows with the same name count as
-     replicates of that protein. With more than one target, each target has
+     replicates of that protein. Rows without a name are replicates of one
+     protein only when they have the same number of lanes (one lane more or
+     less still counts): blots of three lanes and blots of nine open together
+     are two densitometries, each divided by its own loading blot. With more
+     than one target, each target has
      a **Divide by** chooser (the loading control, another target such as the
      total protein, or nothing), and the data table and the chart switch
      between the proteins. The protein the data table shows has the same

@@ -302,6 +302,32 @@ class DensitometryFlowTests(FlowCase):
         # Chart + one picture per blot.
         self.assertEqual(len(sheet._images), 3)
 
+    def test_pairs_of_blots_with_different_lanes_open_together_get_a_sheet_each(self) -> None:
+        """Skye, Dec 31 2026: three lanes and nine lanes were made two replicates of one table."""
+        def blot(lanes: int, seed: int) -> np.ndarray:
+            return _synthetic_blot(CENTRES[:lanes], AMPLITUDES[:lanes], rows=(30,), seed=seed)
+
+        window = self._open(blot(3, 1), blot(3, 2), blot(6, 3), blot(6, 4),
+                            tiff_compression="tiff_lzw")
+        rows = self._rows(window)
+        self.assertEqual([row.lane_count for row in rows], [3, 3, 6, 6])
+        for row, role in zip(rows, ("target", "loading", "target", "loading")):
+            window._on_quant_role_changed(row.image_key, row.row_number, role)
+        self._pump(0.2)
+        book = self._export(window)
+
+        self.assertEqual(book.sheetnames[:3], ["Contents", "Target 1", "Target 2"])
+        for name, files, lanes in (("Target 1", ("blot1.tif", "blot2.tif"), 3),
+                                   ("Target 2", ("blot3.tif", "blot4.tif"), 6)):
+            sheet = book[name]
+            sources = [row for row in _block(sheet, "Which blot") if row[1]]
+            self.assertEqual(len(sources), 2)                    # header + one replicate
+            self.assertEqual(sources[1][:3],
+                             ["Replicate 1", f"{files[0]}, row 1", f"{files[1]}, row 1"])
+            header = [cell for cell in _block(sheet, "Data table")[0] if cell]
+            self.assertEqual(len(header), 2 + lanes)
+            self.assertEqual(len(sheet._images), 3)
+
     def test_blots_closed_one_after_the_other_give_one_complete_sheet(self) -> None:
         window = self._open(self._blot(7), self._blot(11), tiff_compression="tiff_lzw")
         self._name_rows(window)

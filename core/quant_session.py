@@ -182,6 +182,7 @@ class BandRow:
     replicate: int | None = None         # None for ignored rows
     name: str = ""                       # the protein, as typed ("" until named)
     divided_by: tuple[str, int] | None = None   # key of the row this target is divided by
+    variant: str = ""                    # tells unnamed proteins of one role apart (see _numbered_rows)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -190,7 +191,7 @@ class BandRow:
     @property
     def protein(self) -> str:
         """The protein this row belongs to (see ``protein_id``); "" when ignored."""
-        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name)
+        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name) + self.variant
 
     @property
     def lane_count(self) -> int:
@@ -402,10 +403,11 @@ class Protein:
     role: str
     name: str                            # as typed on its first row, "" when unnamed
     rows: list[BandRow] = field(default_factory=list)
+    variant: str = ""
 
     @property
     def id(self) -> str:
-        return protein_id(self.role, self.name)
+        return protein_id(self.role, self.name) + self.variant
 
 
 @dataclass
@@ -641,7 +643,8 @@ class QuantSession:
             self._names.pop(key, None)
         if before is None or before.role == ROLE_IGNORE:
             return
-        old_id, new_id = before.protein, protein_id(before.role, name)
+        old_id = before.protein
+        new_id = protein_id(before.role, name) + ("" if name else before.variant)
         if old_id == new_id or any(row.protein == old_id for row in self._numbered_rows()):
             return
         # The protein was renamed as a whole: what was said about it stays true.
@@ -735,6 +738,26 @@ class QuantSession:
                     role=role,
                     name=self._names.get(key, ""),
                 ))
+        # Rows without a name are one protein only while they have the same
+        # number of lanes: a blot of three lanes is no replicate of a blot of
+        # nine (Skye, Dec 31 2026: two pairs of blots open at once were made
+        # one table of two replicates).  One lane more or less is still the
+        # same experiment (a lane without a box).  The first number of lanes
+        # met keeps the plain id; the others are proteins of their own.  A
+        # name typed by the user says which rows belong together, whatever
+        # their lanes.
+        lane_groups: dict[str, list[int]] = {}
+        for row in out:
+            if row.role == ROLE_IGNORE or row.name or not row.lane_count:
+                continue
+            groups = lane_groups.setdefault(row.role, [])
+            lanes = next((n for n in groups if abs(n - row.lane_count) <= 1), None)
+            if lanes is None:
+                lanes = row.lane_count
+                groups.append(lanes)
+            if lanes != groups[0]:
+                # Two spaces: no typed name holds them (see ``name_key``).
+                row.variant = f"  {lanes} lanes"
         counted: dict[str, int] = {}
         for row in out:
             if row.role != ROLE_IGNORE:
@@ -752,7 +775,7 @@ class QuantSession:
                 continue
             protein = proteins.get(row.protein)
             if protein is None:
-                protein = proteins[row.protein] = Protein(row.role, row.name)
+                protein = proteins[row.protein] = Protein(row.role, row.name, variant=row.variant)
             protein.rows.append(row)
         return proteins
 
@@ -773,6 +796,11 @@ class QuantSession:
         images = {row.image_key for row in target.rows}
         for loading in loadings:
             if any(row.image_key in images for row in loading.rows):
+                return loading.id
+        # Else one with as many lanes: the loading blot of a target blot of nine lanes has nine.
+        lanes = {row.lane_count for row in target.rows}
+        for loading in loadings:
+            if any(abs(row.lane_count - count) <= 1 for row in loading.rows for count in lanes):
                 return loading.id
         return loadings[0].id if loadings else None
 
