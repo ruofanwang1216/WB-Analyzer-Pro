@@ -1,0 +1,12 @@
+ImageJ 1.54p  ramp true values: px0=1000 px10=11000 px20=21000 px39=40000
+opened: bits=16 px0=1000 px10=11000 px20=21000 px39=40000 display=1000..40000
+B&C window 5000-20000, no Apply: bits=16 px0=1000 px10=11000 px20=21000 px39=40000 display=5000..20000
+B&C window then Apply (16-bit): bits=16 px0=0 px10=26214 px20=65535 px39=65535 display=0..65535
+B&C window then Image>Type>8-bit: bits=8 px0=0 px10=102 px20=255 px39=255 display=0..255
+Enhance Contrast 0.35%, Normalize off: bits=16 px0=1000 px10=11000 px20=21000 px39=40000 display=1000..40000
+Enhance Contrast 0.35%, Normalize on: bits=16 px0=0 px10=16803 px20=33607 px39=65535 display=0..65535
+saved as TIFF with window set, reopened: bits=16 px0=1000 px10=11000 px20=21000 px39=40000 display=5000..20000
+B&C window then RGB Color: bits=24 px0=0 px10=102 px20=255 px39=255 display=0..255
+saved as JPEG with window set, reopened: bits=8 px0=0 px10=102 px20=255 px39=255 display=0..255
+saved as PNG with window set, reopened: bits=16 px0=1000 px10=11000 px20=21000 px39=40000 display=1000..40000
+Process>Math>Gamma 0.5: bits=16 px0=1000 px10=20748 px20=28928 px39=40000 display=1000..40000

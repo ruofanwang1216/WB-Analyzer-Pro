@@ -84,7 +84,7 @@ def app_measure(image: np.ndarray, rows: list[list[tuple]], groups: dict | None 
     is set from the bands of its row and stops at the next box.
     """
     from core.band_clarity import pixel_noise
-    from core.measure import profile_background, set_baseline_reach
+    from core.measure import as_measured, profile_background, set_baseline_reach
 
     rois = []
     for number, boxes in enumerate(rows, start=1):
@@ -98,7 +98,12 @@ def app_measure(image: np.ndarray, rows: list[list[tuple]], groups: dict | None 
                 "lane": lane, "band": number, "profile": spec, "light_on_dark": True,
             })
     set_baseline_reach(image, rois, noise=pixel_noise(image))
-    values = iter(profile_background(image, roi["profile"])["net"] for roi in rois)
+    # The value as the app's table shows it: a band row beside a stronger band is read
+    # between the lows of the lane curve itself, and a valley end takes the level of the
+    # membrane beside it.  Outside this block both are left out.
+    with as_measured():
+        nets = [profile_background(image, roi["profile"])["net"] for roi in rois]
+    values = iter(nets)
     return [[next(values) for _box in boxes] for boxes in rows]
 
 
