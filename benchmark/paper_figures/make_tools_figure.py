@@ -95,6 +95,11 @@ TOP, BOTTOM = 0.62, 2.14
 ERROR_RANGE = (1.0, 300.0)  # colour scale of panels b and c, percent
 
 
+# The stamp and the note under the figure; main() may change them (--stamp, --note-run).
+STAMP = "DRAFT 草图 — pre-run 数字（app commit {commit}；其他工具的版本见每行），tag 之后要重跑"
+NOTE_RUN = "all pre-run"
+
+
 # ── Scores ───────────────────────────────────────────────────────────────────
 
 def wide_table(truth: pd.DataFrame, values: pd.DataFrame, tools: list[Tool]) -> pd.DataFrame:
@@ -159,7 +164,7 @@ def numbers_table(result: dict[str, dict], tools: list[Tool], noise: dict[int, f
     """The numbers the figure draws, as markdown."""
     text = []
     lines = []
-    label = {tool.way: f"{tool.tool}, {tool.setting.format(commit=commit)}" for tool in tools}
+    label = {tool.way: f"{tool.tool}, {tool.setting.format(commit=commit).replace("commit v", "version ")}" for tool in tools}
     for tool in tools:
         one = result[tool.way]
         norm = one["norm"]
@@ -290,7 +295,7 @@ def figure(result: dict[str, dict], tools: list[Tool], noise: dict[int, float], 
         ax_a.annotate(tool.tool, xy=(0, centre), xycoords=("axes fraction", "data"), xytext=(-7, 4.6),
                       textcoords="offset points", ha="right", va="center", fontsize=8,
                       fontweight="bold" if focal else "regular", annotation_clip=False)
-        ax_a.annotate(tool.setting.format(commit=commit), xy=(0, centre), xycoords=("axes fraction", "data"),
+        ax_a.annotate(tool.setting.format(commit=commit).replace("commit v", "version "), xy=(0, centre), xycoords=("axes fraction", "data"),
                       xytext=(-7, -5.0), textcoords="offset points", ha="right", va="center", fontsize=7,
                       color=META_GREY, annotation_clip=False)
         count = result[tool.way]["missing"]
@@ -363,9 +368,9 @@ def figure(result: dict[str, dict], tools: list[Tool], noise: dict[int, float], 
     letter(ax_b, "b", dx=-0.12, dy=0.36)
     letter(ax_c, "c", dx=-0.12, dy=0.36)
 
-    fig.text(0.0, 0.58 / height, f"DRAFT 草图 — pre-run 数字（app commit {commit}；其他工具的版本见每行），tag 之后要重跑",
+    fig.text(0.0, 0.58 / height, STAMP.format(commit=commit),
              ha="left", va="top", fontsize=9, color="#000000", fontweight="bold")
-    note = (f"32 images of known amount (424 bands), all pre-run. Values: {sources}. Script at {script_commit()}. "
+    note = (f"32 images of known amount (424 bands), {NOTE_RUN}. Values: {sources}. Script at {script_commit()}. "
             "\u2020 GelAnalyzer reports in its own 8-bit unit: its amounts in c are scaled by the loading bands of the image.")
     fig.text(0.0, 0.36 / height, textwrap.fill(note, 138), ha="left", va="top", fontsize=7, color=META_GREY,
              linespacing=1.25)
@@ -390,8 +395,13 @@ def main() -> None:
     parser.add_argument("--truth", type=Path, default=TRUTH)
     parser.add_argument("--app", default="app", help="the way that holds the app's values")
     parser.add_argument("--app-commit", default="unknown", help="commit of the app that measured them")
+    parser.add_argument("--stamp", default=None, help="stamp above the figure; {commit} = --app-commit")
+    parser.add_argument("--note-run", default=None, help="words on the run in the note under the figure")
     parser.add_argument("--only", choices=("all", "main"), default="all", help="main: the tools of the main text only")
     arguments = parser.parse_args()
+    global STAMP, NOTE_RUN
+    STAMP = arguments.stamp or STAMP
+    NOTE_RUN = arguments.note_run or NOTE_RUN
 
     files: list[Path] = []
     for path in arguments.values:
@@ -411,7 +421,7 @@ def main() -> None:
     table = numbers_table(result, tools, noise, arguments.app_commit)
     path = figure(result, tools, noise, arguments.app_commit, sources, arguments.out / f"{name}.png")
     head = (f"# Other tools on the images of known amount: the numbers of the draft figure\n\n"
-            f"PRE-RUN, not results. App at commit {arguments.app_commit}; values: {sources}.\n\n")
+            f"{NOTE_RUN}. App at commit {arguments.app_commit}; values: {sources}.\n\n")
     (arguments.out / f"{name}.md").write_text(head + table + "\n", encoding="utf-8")
     print(table)
     print(path)
