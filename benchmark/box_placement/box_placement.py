@@ -170,10 +170,20 @@ def route_a(work: Path, part: int, parts: int) -> None:
                     win.drag(x0, y0, x1, y1)
                 return win.boxes()
 
-            ref = run(regions)
-            for draw in range(-1, DRAWS_REGION):
+            # the draws done so far are kept too (the cloud machine stops a run after some minutes)
+            partial, mark = kept.with_suffix(".partial.csv"), kept.with_suffix(".done")
+            kept.parent.mkdir(exist_ok=True)
+            done = int(mark.read_text()) if mark.exists() and partial.exists() else -2
+            if done >= -1:
+                old = pd.read_csv(partial, dtype={"row": str})
+                lines.extend(old[old["draw"] <= done].to_dict("records"))
+            elif partial.exists():
+                partial.unlink()
+            ref = []
+            for draw in range(done + 1, DRAWS_REGION):
+                before = len(lines)
                 if draw < 0:
-                    got = ref
+                    got = ref = run(regions)
                 else:
                     moved = []
                     for (x0, y0, x1, y1), (a, b, c, d) in zip(regions, moves[draw]):
@@ -181,9 +191,15 @@ def route_a(work: Path, part: int, parts: int) -> None:
                     got = run(moved)
                 for box in got:
                     lines.append({"image": entry["image"], "draw": draw, **box})
-            kept.parent.mkdir(exist_ok=True)
+                if draw == done + 1 and done >= -1:      # rows of a draw that was cut off: written again below
+                    pd.DataFrame(lines[first:before]).to_csv(partial, index=False)
+                if len(lines) > before:
+                    pd.DataFrame(lines[before:]).to_csv(partial, mode="a", index=False, header=not partial.exists())
+                mark.write_text(str(draw))
             pd.DataFrame(lines[first:]).to_csv(kept.with_suffix(".tmp.gz"), index=False)
             kept.with_suffix(".tmp.gz").rename(kept)
+            partial.unlink()
+            mark.unlink()
             print(subset, entry["image"], len(ref), "boxes", flush=True)
         pd.DataFrame(lines).to_csv(target, index=False)
 
