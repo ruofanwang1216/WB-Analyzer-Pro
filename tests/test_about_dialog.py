@@ -175,7 +175,10 @@ class CitationInOnePieceTests(unittest.TestCase):
 
     # The DOI of each published version alone.  Add a version when Zenodo has
     # issued its DOI (steps at the end of CHANGELOG.md).
-    ARCHIVED = {"1.0.0": "10.5281/zenodo.24988538"}
+    ARCHIVED = {
+        "1.0.0": "10.5281/zenodo.24988538",
+        "1.1.0": "10.5281/zenodo.25857443",
+    }
 
     def test_citation_names_the_version_and_one_doi(self) -> None:
         self.assertEqual(
