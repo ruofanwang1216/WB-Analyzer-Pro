@@ -763,9 +763,9 @@ Background method ▸ Strips (version 1.0)** so that earlier results can be
 repeated, and an experiment file saved with version 1.0 opens with it. On
 ordinary bands the two ways give similar ratios: on the 24 sample blots the
 ratio of a lane to the first lane of its row differs by a median of 4%
-between them (a fifth or more in one ratio in ten), and the lane profile reads
-about 8% higher, because its baseline lies lower than the strips beside the
-box do.
+between them (a fifth or more in one ratio in eight), and the lane profile
+reads about 7% higher, because its baseline lies lower than the strips beside
+the box do.
 
 Numbers from version 1.1 on are therefore not the same as those of version
 1.0 unless the strips are chosen. Every export says which was used: the
@@ -1562,7 +1562,7 @@ measured with, because numbers can differ between versions (see
 [CHANGELOG.md](CHANGELOG.md)). The About window and every export name the
 version.
 
-> Wang, R. (2026). WB Analyzer Pro (v1.1.0). Zenodo.
+> Wang, R. (2027). WB Analyzer Pro (v1.1.0). Zenodo.
 > https://doi.org/10.5281/zenodo.24988537
 
 This DOI stands for all versions of the app and opens the newest one. Every

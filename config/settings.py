@@ -20,7 +20,7 @@ APP_LICENSE = "MIT License"
 # cannot hold its own (CHANGELOG.md lists them), and the DOI of one version is
 # never given for another, because their numbers can differ.
 CITED_VERSION = "1.1.0"
-CITED_YEAR = "2026"
+CITED_YEAR = "2027"
 CITED_DOI = "10.5281/zenodo.24988537"
 CITATION = (
     f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo. "
