@@ -724,6 +724,10 @@ class ExperimentMixin:
             image["file"]: _resolved(source)
             for image, source in [*pending["opened"], *(pending.get("listed") or [])]
         })
+        # Kept by a build for which all unnamed rows were one protein.
+        self._kept_densitometries = [
+            part for section in self._kept_densitometries for part in self._split_by_lanes(section)
+        ]
         self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:

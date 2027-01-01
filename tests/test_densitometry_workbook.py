@@ -328,6 +328,70 @@ class DensitometryFlowTests(FlowCase):
             self.assertEqual(len(header), 2 + lanes)
             self.assertEqual(len(sheet._images), 3)
 
+    def test_a_record_kept_as_one_is_split_by_its_lanes(self) -> None:
+        """Skye, Dec 31 2026: the record kept before the lane rule still showed the two pairs as one."""
+        def blot(lanes: int, seed: int) -> np.ndarray:
+            return _synthetic_blot(CENTRES[:lanes], AMPLITUDES[:lanes], rows=(30,), seed=seed)
+
+        window = self._open(blot(3, 1), blot(3, 2), blot(6, 3), blot(6, 4),
+                            tiff_compression="tiff_lzw")
+        for row, role in zip(self._rows(window), ("target", "loading", "target", "loading")):
+            window._on_quant_role_changed(row.image_key, row.row_number, role)
+        self._pump(0.2)
+        for slot in list(window._loaded_slot_indices())[:3]:     # an experiment needs an open blot
+            self._close(window, slot)
+        three, six = window._kept_densitometries
+        self.assertEqual([len(three["groups"]), len(six["groups"])], [3, 6])
+
+        def padded(line):
+            return [*line, None, None, None]
+
+        # As the build before kept it: one table, the pairs as replicate 1 and 2.
+        old = {
+            **six,
+            "protein_id": three["protein_id"],
+            "target": [padded(three["target"][0]), six["target"][0]],
+            "divided_by_values": [padded(three["divided_by_values"][0]), six["divided_by_values"][0]],
+            "ratio": [padded(three["ratio"][0]), six["ratio"][0]],
+            "result": [padded(three["result"][0]), six["result"][0]],
+            "replicates": [*three["replicates"], *six["replicates"]],
+            "blots": [*three["blots"], *six["blots"]],
+            "measured_rows": [*three["measured_rows"], *six["measured_rows"]],
+            "boxes": [*three["boxes"], *six["boxes"]],
+        }
+        parts = window._split_by_lanes(old)
+        self.assertEqual(len(parts), 2)
+        for part, kept in zip(parts, (three, six)):
+            self.assertEqual(part["groups"], kept["groups"])
+            self.assertEqual(part["replicates"], kept["replicates"])
+            self.assertEqual(section_files(part), section_files(kept))
+            for key in ("target", "divided_by_values", "ratio", "result"):
+                np.testing.assert_allclose(part[key], kept[key], rtol=1e-9, err_msg=key)
+            self.assertEqual([line["n"] for line in part["summary"]],
+                             [line["n"] for line in kept["summary"]])
+            self.assertTrue(part["chart_png"] and part["chart_pdf"] and part["chart_print"])
+        self.assertNotEqual(parts[0]["protein_id"], parts[1]["protein_id"])
+        # A record that is already right stays as it is.
+        self.assertEqual(window._split_by_lanes(three), [three])
+
+        # Opening the experiment file that holds such a record splits it.
+        window._kept_densitometries = [old]
+        with tempfile.TemporaryDirectory() as folder:
+            path = window.save_experiment(Path(folder) / "old.wbexp")
+            window._close_experiment()
+            window.open_experiment(path)
+            deadline = time.time() + 20
+            while window._pending_experiment is not None and time.time() < deadline:
+                self._app.processEvents()
+                time.sleep(0.01)
+            self._pump()
+        self.assertEqual([len(kept["groups"]) for kept in window._kept_densitometries], [3, 6])
+        book = self._export(window)
+        self.assertEqual(book.sheetnames[:3], ["Contents", "Target 1", "Target 2"])
+        self.assertEqual(len([cell for cell in _block(book["Target 1"], "Data table")[0] if cell]), 5)
+        self.assertEqual(len([cell for cell in _block(book["Target 2"], "Data table")[0] if cell]), 8)
+        self.assertEqual(len(book["Target 1"]._images), 3)
+
     def test_blots_closed_one_after_the_other_give_one_complete_sheet(self) -> None:
         window = self._open(self._blot(7), self._blot(11), tiff_compression="tiff_lzw")
         self._name_rows(window)

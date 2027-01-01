@@ -37,6 +37,12 @@ log = get_logger(__name__)
 
 _PICTURE_WIDTH = 1000          # px of a blot picture kept for the workbook
 _OUTLINE = QColor("#D0021B")
+# "value_name" of a densitometry (gui.figure_generation._densitometry) → the value of its table.
+_VALUE_NAMES = {
+    "net": "Band intensity (net volume)",
+    "raw": "Raw volume (IntDen)",
+    "mean": "Mean pixel value of the box (raw volume ÷ box area)",
+}
 
 
 def _plain(value):
@@ -368,6 +374,147 @@ class DensitometryMixin:
                     seen.add(text)
                     out.append(record)
         return out
+
+    # ── Kept before lane counts told proteins apart ───────────────────────────
+
+    @staticmethod
+    def _lanes_of(section: dict, replicate: int) -> list[int]:
+        """The groups (columns) in which a replicate of a kept densitometry has a value."""
+        lines = [
+            (section.get(key) or [])[replicate]
+            for key in ("target", "divided_by_values")
+            if replicate < len(section.get(key) or [])
+        ]
+        width = max((len(line) for line in lines if line), default=0)
+        return [
+            group for group in range(width)
+            if any(line and group < len(line) and line[group] is not None for line in lines)
+        ]
+
+    def _split_by_lanes(self, section: dict) -> list[dict]:
+        """A kept densitometry whose replicates have different numbers of lanes, as one for each.
+
+        Until Dec 31 2026 all unnamed rows of a role were one protein, so two
+        pairs of blots measured together (three lanes and nine lanes) were
+        kept as replicate 1 and 2 of one densitometry (Skye: "这张很明显它是应该
+        是分为两个 figure 的").  The rule of core.quant_session is applied to
+        what was kept: replicates whose lane counts differ by more than one
+        are densitometries of their own.  A record with named rows is left as
+        it is (the name said what belongs together).
+        """
+        sources = section.get("replicates") or []
+        count = len(section.get("target") or [])
+        if count < 2 or len(sources) != count or not section.get("protein_id"):
+            return [section]
+        if any(((source or {}).get("target") or {}).get("name") for source in sources):
+            return [section]
+        parts: list[tuple[int, list[int]]] = []      # lane count, its replicates
+        for replicate in range(count):
+            lanes = len(self._lanes_of(section, replicate))
+            if not lanes:
+                return [section]
+            for known, members in parts:
+                if abs(known - lanes) <= 1:
+                    members.append(replicate)
+                    break
+            else:
+                parts.append((lanes, [replicate]))
+        if len(parts) < 2:
+            return [section]
+        try:
+            return [
+                self._part_of_densitometry(section, lanes, members, first=index == 0)
+                for index, (lanes, members) in enumerate(parts)
+            ]
+        except Exception:      # the record stays as it was kept
+            log.exception("A kept densitometry could not be split by its lanes")
+            return [section]
+
+    def _part_of_densitometry(
+        self, section: dict, lanes: int, members: list[int], *, first: bool,
+    ) -> dict:
+        """Some replicates of a kept densitometry as a densitometry: same values, its own chart."""
+        from PySide6.QtWidgets import QWidget
+
+        from gui.figure_generation import CONTROL_CHOSEN, METRIC_NET, ColumnTableWindow
+
+        groups = sorted({group for member in members for group in self._lanes_of(section, member)})
+        names = [section["groups"][group] for group in groups]
+        divided = bool(section.get("divided", True))
+        values = []
+        for place, member in enumerate(members):
+            for kind, key in ((0, "target"), (1, "divided_by_values")):
+                line = (section.get(key) or [])
+                line = line[member] if member < len(line) else None
+                for column, group in enumerate(groups):
+                    if line and group < len(line) and line[group] is not None:
+                        values.append([place, kind, column, repr(float(line[group]))])
+        shown = self._embedded_column_table
+        state = dict(shown.state()) if shown is not None else {}
+        state.update({
+            "groups": len(groups), "replicates": len(members), "group_names": names,
+            "follow_images": False, "values": values, "protein": None,
+            "titles_by_protein": {}, "baseline": None, "baseline_chosen": False,
+        })
+        if section.get("control_group_is") == CONTROL_CHOSEN and section.get("control_group") in names:
+            state.update(baseline=names.index(section["control_group"]), baseline_chosen=True)
+        metric = next(
+            (key for key, text in _VALUE_NAMES.items() if text == section.get("value_name")),
+            METRIC_NET,
+        )
+        state["metric"] = metric
+        host = QWidget()
+        table = ColumnTableWindow(samples=len(groups), replicates=len(members))
+        try:
+            table.set_language(self._language)
+            table.set_figure_preview_host(host)
+            table.restore_state(state)
+            if not divided:
+                table._unnormalized = True
+                table._divided = False
+                table.auto_generate_figure()
+            made = table.export_densitometries()[0]
+        finally:
+            table.deleteLater()
+            host.deleteLater()
+        sources = [section["replicates"][member] for member in members]
+        keys = {
+            (source["key"], source["row"])
+            for replicate in sources for source in (replicate or {}).values() if source
+        }
+        files = {key for key, _row in keys}
+        part = {
+            **section, **made,
+            "protein": section.get("protein"),
+            "protein_id": section["protein_id"] + ("" if first else f"  {lanes} lanes"),
+            "divided": divided,
+            "divided_by": section.get("divided_by") or "",
+            "divided_by_values": made.get("divided_by_values") if divided else None,
+            "ratio": made.get("ratio") if divided else None,
+            "values_from": section.get("values_from"),
+            "value_name": section.get("value_name"),
+            "typed_over": [],
+            "replicates": sources,
+            "blots": [blot for blot in section.get("blots") or [] if blot.get("key") in files],
+            "measured_rows": [
+                row for row in section.get("measured_rows") or []
+                if (row.get("key"), row.get("row")) in keys
+            ],
+            "changed": {
+                key: name for key, name in (section.get("changed") or {}).items() if key in files
+            },
+            "split_by_lanes": True,
+        }
+        part["boxes"] = self._boxes_of_files(section, part)
+        return json.loads(json.dumps(part, default=_plain))
+
+    @staticmethod
+    def _boxes_of_files(section: dict, part: dict) -> list[dict]:
+        """The box records of a kept densitometry that belong to the blots of one part."""
+        names = {blot.get("file") for blot in part.get("blots") or []}
+        boxes = section.get("boxes") or []
+        kept = [box for box in boxes if any(value in names for value in box.values() if isinstance(value, str))]
+        return kept or boxes
 
     # ── In the experiment file ────────────────────────────────────────────────
 
