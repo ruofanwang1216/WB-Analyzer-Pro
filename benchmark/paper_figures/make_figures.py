@@ -46,7 +46,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "benchmark"))
 
-from three_ways import ratio_errors  # noqa: E402  (the same scores as tables.md)
+from three_ways import ratio_errors, with_known_amount  # noqa: E402  (the same scores as tables.md)
 
 # The newest pre-run tables; after the v1.1.0 tag, the folder of the run on the tag.
 DATA = ROOT / "benchmark" / "results" / "imagej_three_ways_v1.1.0"
@@ -178,7 +178,10 @@ def legend_below(fig, ways: list[str], y: float = 0.0, ncol: int = 3) -> None:
 # ── Data ─────────────────────────────────────────────────────────────────────
 
 def load() -> dict[str, pd.DataFrame]:
-    return {name: pd.read_csv(DATA / f"{name}.csv") for name in ("syn", "under", "real", "added")}
+    tables = {name: pd.read_csv(DATA / f"{name}.csv") for name in ("syn", "under", "real", "added")}
+    # Bands of true amount 0 (scan 03: no measurable pixel noise, nothing added) are no bands.
+    tables["added"] = with_known_amount(tables["added"])
+    return tables
 
 
 def lane_ratios(group: pd.DataFrame, way: str) -> pd.Series:

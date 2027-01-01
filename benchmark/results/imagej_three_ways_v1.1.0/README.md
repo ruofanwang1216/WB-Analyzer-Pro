@@ -30,3 +30,21 @@ and file names stay out of the repository, `../../sets/set_e_ids.csv`), `tables.
   0.0 / +0.4 / +1.3 / +1.2 / +0.1 / +14.1 %, was +0.3 / +1.6 / +5.1 / +10.2 / +22.5 / +58.0 %.
   Absolute error now 0.4 / 1.6 / 4.9 / 10.6 / 20.0 / 43.7 % (ImageJ dip to dip
   0.5 / 2.2 / 6.9 / 13.6 / 28.9 / 45.1 %).
+
+## Correction of Jan 1 2027: 408 added bands, not 432
+
+Scan 03 (`03_vinculin_hires_two_groups`) shows no pixel noise on its bare membrane
+(`noise_and_free` gives 0: neighbouring pixels of this high-resolution scan are equal),
+so its three rows got a strongest peak of 64 x 0: nothing was added, `true` is 0 and
+`peak / noise` is not a number for its 24 bands. They were scored all the same (as
+errors against an amount of 0). `three_ways.with_known_amount` now leaves them out of
+every score (`tables.md`, Fig. 2b and 4c); `added.csv` keeps them, because leaving
+them out when the blots are made would move the random places on every later scan.
+`tables.md` is written again from the CSV files by `benchmark/tables_from_csv.py`
+(nothing measured again); the old one is `tables_432_bands_with_24_of_true_0.md`.
+Only the two tables of signed and absolute error of the added bands changed; the
+table "each band against the strongest of its row" was not affected (0 / 0 gives no
+number there and was already left out). The same 24 bands are in the pre-run tables
+of `../imagej_three_ways/` and `../imagej_three_ways_dec30/`, which are left as they
+were. No other set has a band of true amount 0 (made-up blots, weak bands under a
+strong one, set E, hand subset, band width series, exposure test checked).

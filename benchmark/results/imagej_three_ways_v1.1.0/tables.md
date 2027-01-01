@@ -98,35 +98,35 @@ No true amounts here: how far each way in ImageJ is from the app on the app's ow
 | ImageJ, box minus an equal box on empty membrane | 174 | 4.0 | 27.0 |
 | ImageJ, the box with no background taken off | 174 | 11.1 | 79.5 |
 
-## Bands of known amount added on real membrane (21 scans, 54 rows of eight, 432 bands)
+## Bands of known amount added on real membrane (20 scans, 51 rows of eight, 408 bands)
 
-Boxes on the added bands, the same for every way. Each step is half the amount of the one before; `peak / noise` is the height of the band over the pixel noise of the bare membrane (median over the scans).
+Boxes on the added bands, the same for every way. Each step is half the amount of the one before; `peak / noise` is the height of the band over the pixel noise of the bare membrane (median over the scans). 24 bands of true amount 0 (a scan with no measurable pixel noise, where nothing was added) are left out.
 
 ### Signed error %, median
 
 | step | peak / noise | app | gel_dips | rb50 | box_minus_bg |
 |---|---|---|---|---|---|
-| 0 | 40.2 | 0.1 | 0.3 | 6.0 | 0.6 |
-| 1 | 20.1 | 0.3 | 0.2 | 11.0 | 1.7 |
-| 2 | 10.0 | 0.0 | -1.1 | 22.0 | 2.5 |
-| 3 | 5.0 | -0.1 | -1.9 | 45.6 | 6.9 |
-| 4 | 2.5 | 0.5 | -2.3 | 91.7 | 12.5 |
-| 5 | 1.3 | -1.4 | -4.7 | 199.1 | 32.3 |
-| 6 | 0.6 | -2.0 | -8.4 | 430.0 | 63.1 |
-| 7 | 0.3 | 13.2 | -25.5 | 810.0 | 111.5 |
+| 0 | 40.2 | 0.0 | 0.2 | 5.8 | 0.6 |
+| 1 | 20.1 | 0.3 | 0.1 | 10.5 | 1.5 |
+| 2 | 10.0 | -0.0 | -1.2 | 21.6 | 2.4 |
+| 3 | 5.0 | -0.5 | -2.3 | 43.8 | 6.3 |
+| 4 | 2.5 | -0.0 | -2.7 | 88.6 | 12.7 |
+| 5 | 1.3 | -2.9 | -6.4 | 186.2 | 27.6 |
+| 6 | 0.6 | -4.0 | -14.8 | 424.4 | 60.4 |
+| 7 | 0.3 | 6.9 | -32.9 | 788.0 | 94.5 |
 
 ### Absolute error %, median
 
 | step | peak / noise | app | gel_dips | rb50 | box_minus_bg |
 |---|---|---|---|---|---|
-| 0 | 40.2 | 0.4 | 0.5 | 6.0 | 1.0 |
-| 1 | 20.1 | 1.1 | 1.2 | 11.0 | 2.1 |
-| 2 | 10.0 | 2.3 | 2.6 | 22.0 | 4.6 |
-| 3 | 5.0 | 2.8 | 4.9 | 45.6 | 10.0 |
-| 4 | 2.5 | 6.7 | 8.8 | 91.7 | 18.1 |
-| 5 | 1.3 | 11.5 | 14.0 | 199.1 | 38.1 |
-| 6 | 0.6 | 24.2 | 32.1 | 430.0 | 75.1 |
-| 7 | 0.3 | 48.3 | 62.1 | 810.0 | 135.4 |
+| 0 | 40.2 | 0.4 | 0.5 | 5.8 | 0.9 |
+| 1 | 20.1 | 1.0 | 1.2 | 10.5 | 2.1 |
+| 2 | 10.0 | 2.2 | 2.5 | 21.6 | 4.0 |
+| 3 | 5.0 | 2.7 | 4.7 | 43.8 | 8.5 |
+| 4 | 2.5 | 6.5 | 8.2 | 88.6 | 16.4 |
+| 5 | 1.3 | 11.1 | 13.9 | 186.2 | 35.0 |
+| 6 | 0.6 | 23.4 | 27.5 | 424.4 | 65.7 |
+| 7 | 0.3 | 43.4 | 54.6 | 788.0 | 121.6 |
 
 ### Each band against the strongest of its row: absolute error %, median
 
@@ -181,4 +181,3 @@ Boxes on the added bands, the same for every way. Each step is half the amount o
 | 5 | 1/32 | 10.3 | 13.6 | 143.0 | 125.7 | 29.1 |
 | 6 | 1/64 | 19.5 | 29.4 | 293.0 | 259.9 | 64.1 |
 | 7 | 1/128 | 43.9 | 44.9 | 576.4 | 548.3 | 113.8 |
-

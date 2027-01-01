@@ -413,13 +413,31 @@ def set_e(work: Path, ij_jar: Path, listing: Path, raw_root: Path) -> pd.DataFra
 
 # ── Tables ───────────────────────────────────────────────────────────────────
 
+def with_known_amount(added: pd.DataFrame) -> pd.DataFrame:
+    """The added bands that were really added.
+
+    On a scan whose bare membrane shows no pixel noise (``noise_and_free`` gives 0, as on
+    scan 03, a high-resolution scan whose neighbouring pixels are equal), the strongest
+    band gets a peak of 64 x 0: nothing is added, ``true`` is 0 and ``peak / noise`` is
+    not a number.  Such rows are kept in ``added.csv`` (leaving them out when the blots
+    are made would move the random places of every later scan) and left out of every
+    score here.
+    """
+    known = (added["true"] > 0) & np.isfinite(added["peak / noise"])
+    return added[known]
+
+
 def known_band_tables(added: pd.DataFrame, ways: list[str], title_of_set: str) -> list[str]:
+    left_out = len(added) - len(with_known_amount(added))
+    added = with_known_amount(added)
     text: list[str] = []
     text.append(f"## {title_of_set} ({added['scan'].nunique()} scans, "
                 f"{added['image'].nunique()} rows of eight, {len(added)} bands)\n")
     text.append("Boxes on the added bands, the same for every way. Each step is half the amount of the "
                 "one before; `peak / noise` is the height of the band over the pixel noise of the bare "
-                "membrane (median over the scans).\n")
+                "membrane (median over the scans)."
+                + (f" {left_out} bands of true amount 0 (a scan with no measurable pixel noise, where "
+                   "nothing was added) are left out." if left_out else "") + "\n")
     four = [way for way in ways if way not in ("rb50_8bit", "rawintden")]
     for title, how in (("Signed error %, median", "median"), ("Absolute error %, median", "abs")):
         lines = []
