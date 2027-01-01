@@ -67,6 +67,95 @@ class BandAutoFitTests(unittest.TestCase):
         self.assertLessEqual(result.crop_box.y + result.crop_box.h, 30)
         self.assertTrue(result.margin_clipped)
 
+    def test_the_strip_stays_inside_the_region_as_drawn(self) -> None:
+        # Boxes of a drawn region fill it and the last one reaches past it:
+        # the strip used to run 2 px margin + the overhang past the region
+        # and showed a piece of the band of the next lane.
+        lanes = [_lane(1, 40, 42), _lane(2, 60, 42), _lane(3, 80, 42)]
+        lanes[2]["bands"][0]["band_rect"] = QRectF(80, 42, 24, 10)
+        result = calculate_band_auto_fit(
+            lanes,
+            search_roi=QRectF(40, 30, 60, 34),
+            image_width=300,
+            image_height=120,
+            horizontal_margin_px=2,
+            vertical_margin_px=2,
+            expected_lane_count=3,
+        )
+        crop = result.crop_box
+        self.assertAlmostEqual(crop.x, 40)
+        self.assertAlmostEqual(crop.x + crop.w, 100)
+        self.assertAlmostEqual(crop.y, 40)
+        self.assertAlmostEqual(crop.y + crop.h, 54)
+        # Stopping at the region is not the image boundary: no message.
+        self.assertFalse(result.margin_clipped)
+
+    def test_the_strip_follows_a_region_pulled_in(self) -> None:
+        lanes = [_lane(1, 40, 42), _lane(2, 60, 42), _lane(3, 80, 42)]
+
+        def crop_for(region: QRectF):
+            return calculate_band_auto_fit(
+                lanes,
+                search_roi=region,
+                image_width=300,
+                image_height=120,
+                expected_lane_count=3,
+            ).crop_box
+
+        wide = crop_for(QRectF(30, 30, 80, 34))
+        self.assertAlmostEqual(wide.x, 38)
+        self.assertAlmostEqual(wide.x + wide.w, 102)
+        pulled_in = crop_for(QRectF(30, 30, 66, 34))
+        self.assertAlmostEqual(pulled_in.x, 38)
+        self.assertAlmostEqual(pulled_in.x + pulled_in.w, 96)
+        lower = crop_for(QRectF(30, 45, 80, 34))
+        self.assertAlmostEqual(lower.y, 45)
+
+    def test_three_lanes_of_a_nine_lane_row_show_no_band_beside_them(self) -> None:
+        from scipy.ndimage import gaussian_filter
+        from core.blot_auto_detect import image_light_on_dark
+        from core.lane_auto_detect import detect_lanes_in_roi
+
+        rng = np.random.default_rng(0)
+        image = np.full((300, 530), 60000.0)
+        signal = np.zeros_like(image)
+        for lane in range(9):
+            left = 40 + lane * 50 + 5
+            signal[146:154, left:left + 40] = 30000 * (0.6 + 0.4 * rng.random())
+        image = image - gaussian_filter(signal, (1.5, 2.5)) + rng.normal(0, 150, image.shape)
+        pixels = np.clip(image, 0, 65535).astype(np.uint16)
+        for group in range(3):
+            for narrower in (0, 3, 6):
+                region = (42.0 + group * 150, 130.0, 146.0 - narrower, 40.0)
+                found = detect_lanes_in_roi(
+                    pixels, region, 3,
+                    light_on_dark=image_light_on_dark(pixels), drawn_by_hand=True,
+                )
+                detections = [
+                    {
+                        "lane_index": lane["lane_index"],
+                        "bands": [
+                            {
+                                "band_rect": QRectF(*band["band_rect"]),
+                                "signal_rect": QRectF(*band["signal_rect"]),
+                                "row_index": band["row_index"],
+                            }
+                            for band in lane["bands"]
+                        ],
+                    }
+                    for lane in found["lanes"]
+                ]
+                crop = calculate_band_auto_fit(
+                    detections,
+                    search_roi=QRectF(*region),
+                    image_width=530,
+                    image_height=300,
+                    alignment="auto",
+                    expected_lane_count=3,
+                ).crop_box
+                self.assertGreaterEqual(crop.x, region[0] - 1e-6)
+                self.assertLessEqual(crop.x + crop.w, region[0] + region[2] + 1e-6)
+
     def test_missing_expected_lanes_is_low_confidence(self) -> None:
         result = calculate_band_auto_fit(
             [_lane(1, 20, 42)],

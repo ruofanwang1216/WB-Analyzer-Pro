@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from gui import theming
 from gui.canvas_notice import CanvasNotice
+from gui.view_navigation import handle_native_gesture, handle_wheel
 from gui.lane_curve_inset import LaneCurveInset
 from config.settings import (
     COLOR_ACCENT,
@@ -684,8 +685,12 @@ class ImageCanvas(QGraphicsView):
     Left-click + drag  → draw a region; the main window finds the bands in it.
     Drag a band box    → move it; drag an edge to resize it.
     Space + drag       → pan the view.
-    Scroll wheel       → zoom (anchored at cursor).
+    Two-finger scroll  → move the picture; mouse wheel moves it up and down.
+    Pinch, or Ctrl/Cmd + wheel → zoom (anchored at cursor).
     """
+
+    _ZOOM_LOWEST = 0.1
+    _ZOOM_HIGHEST = 8.0
 
     roi_changed = Signal(QRectF)         # a region was drawn
     auto_rois_changed = Signal(list)     # edited auto detections
@@ -1649,10 +1654,6 @@ class ImageCanvas(QGraphicsView):
         self._auto_band_curves = curves
         self._refresh_lane_curve_inset()
 
-    def auto_band_curves(self) -> dict[tuple, dict]:
-        """The lane curve of every measured box, by its box as (x, y, width, height), rounded."""
-        return dict(self._auto_band_curves)
-
     def lane_curve_inset(self) -> LaneCurveInset:
         """The card that shows the lane curve of the selected box."""
         return self._lane_curve_inset
@@ -2510,28 +2511,19 @@ class ImageCanvas(QGraphicsView):
             return
 
         self.panel_interacted.emit()
-
-        # Trackpad two-finger scroll usually provides pixelDelta -> pan.
-        pixel_delta = event.pixelDelta()
-        if not pixel_delta.isNull():
-            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - pixel_delta.x())
-            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - pixel_delta.y())
+        if handle_wheel(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
             event.accept()
-            return
-
-        angle_y = event.angleDelta().y()
-        if angle_y == 0:
+        else:
             super().wheelEvent(event)
-            return
 
-        current_scale = self.transform().m11()
-        zoom_factor = 1.15 if angle_y > 0 else 1.0 / 1.15
-        next_scale = current_scale * zoom_factor
-        if not (0.1 <= next_scale <= 8.0):
-            event.accept()
-            return
-        self.scale(zoom_factor, zoom_factor)
-        event.accept()
+    def viewportEvent(self, event) -> bool:  # noqa: N802 - Qt override
+        if event.type() == QEvent.Type.NativeGesture:
+            if self._image_loading or self._pixmap_item is None:
+                return True
+            if handle_native_gesture(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
+                self.panel_interacted.emit()
+                return True
+        return super().viewportEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if self._auto_edit_enabled and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):

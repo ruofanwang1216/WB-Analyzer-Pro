@@ -166,7 +166,7 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(table.table_dimensions(), (6, 1))
         self.assertTrue(table.has_generated_figure())
         self.assertEqual(window.results_panel.row_count(), 2)
-        # Brighter lanes measure more; the default value is the net volume.
+        # Brighter lanes measure more; the default value is the band intensity.
         values = list(rows[0].values().values())
         self.assertEqual(values, sorted(values))
         self.assertEqual(self._cell(window, 0, 0), f"{values[0]:.2f}".rstrip("0").rstrip("."))
@@ -572,10 +572,16 @@ class QuantifyFlowTests(FlowCase):
 
         self.assertEqual([r.role for r in self._rows(window)], [ROLE_TARGET, ROLE_IGNORE])
         self.assertEqual(self._cell(window, 1, 0), "")
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The target alone is charted as measured: nothing is left to divide it by.
+        table = window._embedded_column_table
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertEqual(self._cell(window, 2, 0), "1")
 
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
-        self.assertTrue(window._embedded_column_table.has_generated_figure())
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Ratio")
+        self.assertNotEqual(self._cell(window, 1, 0), "")
 
     @staticmethod
     def _band_numbers(window) -> list[str]:
@@ -762,15 +768,15 @@ class QuantifyFlowTests(FlowCase):
         self.assertFalse(window._image_panels[1].canvas._auto_band_items)
         self.assertEqual(len(window._image_panels[0].canvas._auto_band_items), 12)
 
-    def test_raw_volume_can_be_chosen_instead_of_net(self) -> None:
+    def test_the_table_holds_the_band_intensity_and_offers_no_other_value(self) -> None:
         window = self._open(self._two_row_blot())
         table = window._embedded_column_table
         first = self._rows(window)[0].measurements[0]
+
         self.assertEqual(float(self._cell(window, 0, 0)), round(first["Net IntDen"], 2))
-
-        table._metric_combo.setCurrentIndex(1)
-
-        self.assertEqual(float(self._cell(window, 0, 0)), round(first["IntDen"], 2))
+        self.assertEqual(table._metric_combo.count(), 1)
+        self.assertFalse(table._metric_combo.isVisible())
+        self.assertEqual(table._values_label.text(), "Band intensity")
 
     def test_unticking_fill_from_the_images_leaves_the_table_alone(self) -> None:
         window = self._open(self._two_row_blot())
@@ -837,7 +843,12 @@ class QuantifyFlowTests(FlowCase):
 
         rows = self._rows(window)
         self.assertEqual([(r.image_name, r.role) for r in rows], [("blot1.tif", ROLE_TARGET)])
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The loading control went with its image: the target is charted as measured.
+        table = window._embedded_column_table
+        self.assertEqual(self._cell(window, 1, 0), "")
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertFalse(table._divide_combo.isEnabled())
 
     # ── Export ─────────────────────────────────────────────────────────────────
 
@@ -856,13 +867,13 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(len(boxes), 12)
         for column in ("Image", "Row", "Role", "Replicate", "Lane", "Box x", "Box y", "Box width",
                        "Box height", "Area (px)", "Raw volume (IntDen)", "Background (per px)",
-                       "Net volume (Net IntDen)", "Saturated pixels"):
+                       "Band intensity (net volume)", "Saturated pixels"):
             self.assertIn(column, boxes.columns)
         self.assertEqual(set(boxes["Image"]), {"blot1.tif"})
         self.assertEqual(sorted(set(boxes["Role"])), ["Loading control", "Target"])
         items = dict(zip(method["Item"], method["Value"]))
         self.assertIn("WB Analyzer Pro", items["Software"])
-        self.assertEqual(items["Value in the table and chart"], "Net volume (Net IntDen)")
+        self.assertEqual(items["Value in the table and chart"], "Band intensity (net volume)")
         self.assertIn("Lane profile", items["Background (per px)"])
 
     # ── Figure Layout Auto-Fit keeps using the same detector ───────────────────

@@ -147,8 +147,8 @@ class FigureOnEntryTests(_FigureCase):
             ["44 kDa", "kDa"],
         )
         # The uncropped blots name the regions; the size stays on the figure.
-        outlines = window._export_outlines()
-        labels = [label for regions in outlines.values() for label, _box in regions]
+        blots, _missing = window._export_blots(window._export_info())
+        labels = [label for blot in blots for label, _box in blot["regions"]]
         self.assertFalse([label for label in labels if "kDa" in label])
 
     def test_reset_leaves_the_page_empty_when_the_workspace_is_opened_again(self) -> None:
@@ -197,8 +197,8 @@ class FigureOnEntryTests(_FigureCase):
         self.assertNotIn("sizes", info)
         self.assertNotIn("sizes_missing", info)
         self.assertFalse([row for row in record["images"][0]["band_rows"] if "size_kda" in row])
-        outlines = window._export_outlines()
-        labels = [label for regions in outlines.values() for label, _box in regions]
+        blots, _missing = window._export_blots(window._export_info())
+        labels = [label for blot in blots for label, _box in blot["regions"]]
         self.assertEqual(labels, ["pERK", "Vinculin"])
 
     def test_the_size_mark_is_translated_in_the_workspace(self) -> None:
@@ -269,6 +269,41 @@ class FigureInExperimentTests(_FigureCase):
         self.assertEqual(self._slots(other)[1].label, "Vinculin (LC)")
         self.assertFalse(other._experiment_has_unsaved_changes())
         self.assertTrue(restored._size_marks_btn.isChecked())
+
+    def test_strips_of_a_blot_that_was_closed_before_saving_come_back(self) -> None:
+        """A figure is built over more blots than fit in the windows: every strip is kept.
+
+        Skye, Dec 31 2026: a figure of five time points was filled four blots
+        at a time; after Save Experiment and reopening only the strips of the
+        four blots still open were there, the rest said "[ no image ]".
+        """
+        window = self._open(self._two_row_blot(), self._two_row_blot())
+        window._open_layout_workspace()
+        self._pump(0.2)
+        figure = window._figure_mode_window
+        crops = figure.figure_crops()
+        sources = [crop["image_path"] for crop in crops]
+        self.assertEqual(len(set(sources)), 2)
+        # The second blot is closed; it stays in Uploaded Files and its strips stay in the figure.
+        closed = [i for i in window._loaded_slot_indices()
+                  if window._slot_states[i]["path"] == sources[-1]]
+        window._on_panel_remove_requested(closed[0])
+        self._pump(0.2)
+        self.assertEqual([crop["image_path"] for crop in figure.figure_crops()], sources)
+
+        target = window.save_experiment(self._folder() / "closed_blot")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+        restored = other._figure_mode_window.figure_crops()
+        self.assertEqual([crop["box"] for crop in restored], [crop["box"] for crop in crops])
+        paths = [crop["image_path"] for crop in restored]
+        self.assertTrue(all(paths), paths)
+        self.assertTrue(all(Path(path).is_file() for path in paths))
+        # Strips of one blot before are strips of one blot now, and the closed blot is not opened.
+        self.assertEqual([paths.index(p) for p in paths], [sources.index(s) for s in sources])
+        self.assertEqual(len(other._loaded_slot_indices()), 1)
 
     def test_a_change_to_the_figure_is_unsaved_work(self) -> None:
         from core.figure_project import SourceRef

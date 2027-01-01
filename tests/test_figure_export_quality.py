@@ -122,6 +122,44 @@ class FigureExportQualityTests(FlowCase):
         self.assertLess(float(np.abs(a - b).mean()), 2.0)
         self.assertLess(float(np.percentile(np.abs(a - b), 99.5)), 60.0)
 
+    def test_a_row_name_that_starts_left_of_the_page_is_whole_in_the_pdf(self) -> None:
+        """Skye, Dec 31 2026: "mRNA:" lost its first letters in figure.pdf, not in figure.tiff."""
+        _window, figure = self._figure()
+        canvas = figure._canvas
+        note = canvas.add_overlay_text_box()
+        note.setPlainText("mRNA:")
+        page = canvas._background_item.sceneBoundingRect()
+        note.setPos(page.left() - 40.0, page.center().y())
+        self._pump(0.1)
+        scale = 6.0
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf_path, _tiff = self._export(figure, Path(tmp))
+            document = QPdfDocument()
+            document.load(str(pdf_path))
+            size = document.pagePointSize(0)
+            drawn = document.render(
+                0, QSize(int(round(size.width() * scale)), int(round(size.height() * scale)))
+            )
+            document.close()
+        width_pt, height_pt = canvas.page_size_pt(include_overflow=True)
+        self.assertGreater(width_pt, canvas.page_size_pt()[0] + 20.0)
+        self.assertAlmostEqual(size.width(), width_pt, delta=1.0)
+        self.assertAlmostEqual(size.height(), height_pt, delta=1.0)
+
+        on_white = QImage(drawn.size(), QImage.Format.Format_RGB32)
+        on_white.fill(QColor("#FFFFFF"))
+        painter = QPainter(on_white)
+        painter.drawImage(0, 0, drawn)
+        painter.end()
+        from_pdf = _grey(on_white)
+        # The same picture as the TIFF is made from, which was whole.
+        from_screen = _grey(canvas.render_page_image(scale=scale / 1.5, include_overflow=True))
+        height = min(from_pdf.shape[0], from_screen.shape[0]) - int(scale)
+        width = min(from_pdf.shape[1], from_screen.shape[1]) - int(scale)
+        a, b = _blurred(from_pdf[:height, :width]), _blurred(from_screen[:height, :width])
+        self.assertLess(float(np.abs(a - b).mean()), 2.0)
+        self.assertLess(float(np.percentile(np.abs(a - b), 99.5)), 60.0)
+
     def test_a_turned_text_a_line_and_an_empty_frame_go_on_the_pdf_page_too(self) -> None:
         _window, figure = self._figure()
         canvas = figure._canvas
@@ -151,7 +189,7 @@ class FigureExportQualityTests(FlowCase):
         painter.drawImage(0, 0, drawn)
         painter.end()
         from_pdf = _grey(on_white)
-        from_screen = _grey(canvas.render_page_image(scale=scale / 1.5))
+        from_screen = _grey(canvas.render_page_image(scale=scale / 1.5, include_overflow=True))
         height = min(from_pdf.shape[0], from_screen.shape[0]) - int(scale)
         width = min(from_pdf.shape[1], from_screen.shape[1]) - int(scale)
         a, b = _blurred(from_pdf[:height, :width]), _blurred(from_screen[:height, :width])

@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from PIL import Image
 from PySide6.QtCore import QRectF
 
 from core import experiment_file
@@ -178,6 +179,69 @@ class ExperimentFlowTests(FlowCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         return Path(folder.name)
+
+    def test_a_loading_control_left_out_under_the_table_stays_left_out(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        window.save_experiment(self._folder() / "first")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        before = [self._cell(window, 2, group) for group in range(6)]
+        target = window.save_experiment(self._folder() / "target_alone")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened._divide_combo.currentText(), "Nothing")
+        self.assertTrue(reopened._divide_combo.isEnabled())
+        self.assertEqual(
+            [reopened._table.item(row, 1).text() for row in range(3)], ["Target", "—", "Relative"]
+        )
+        self.assertEqual([self._cell(other, 2, group) for group in range(6)], before)
+        self.assertTrue(reopened.has_generated_figure())
+        self.assertIsNone(self._rows(other)[0].divided_by)
+
+    def test_a_target_row_alone_comes_back_with_its_chart(self) -> None:
+        window = self._open(self._one_row_blot())
+        before = [self._cell(window, 2, group) for group in range(6)]
+        self.assertTrue(window._embedded_column_table.has_generated_figure())
+        target = window.save_experiment(self._folder() / "one_row")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertTrue(reopened.has_generated_figure())
+        self.assertEqual([self._cell(other, 2, group) for group in range(6)], before)
+        self.assertFalse(reopened._divide_combo.isEnabled())
+        self.assertFalse(reopened._divide_note.isHidden())
+        # The chart of the volume as measured, as before the file was saved.
+        self.assertEqual(reopened.chart_shows(), "net")
+
+    def test_the_y_axis_chosen_for_a_target_alone_comes_back(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        self.assertEqual(table.chart_shows(), "relative")
+        target = window.save_experiment(self._folder() / "relative")
+
+        other = self._open()
+        self.assertTrue(other.open_experiment(target))
+        self._wait_opened(other)
+
+        reopened = other._embedded_column_table
+        self.assertEqual(reopened.chart_shows(), "relative")
+        self.assertEqual(reopened._y_axis_combo.currentText(), "Relative")
+        self.assertEqual(reopened._figure_style_config.y_title, "Relative Protein Level")
 
     def test_everything_comes_back_in_another_window(self) -> None:
         window = self._named_window()
@@ -411,6 +475,111 @@ class ExperimentFlowTests(FlowCase):
         self.assertFalse(target.exists())
 
 
+class ClosedBlotTests(FlowCase):
+    """A blot whose window was closed keeps its boxes, roles and names (Skye, Dec 31 2026).
+
+    The windows hold four blots, so an experiment of more is worked through a
+    few at a time.  What was measured on a blot must still be there when the
+    blot is opened again, on the same day or from the experiment file.
+    """
+
+    _wait_opened = ExperimentFlowTests._wait_opened
+    _named_window = ExperimentFlowTests._named_window
+    _folder = ExperimentFlowTests._folder
+
+    @staticmethod
+    def _facts(window: MainWindow) -> list[tuple]:
+        return [
+            (row.name, row.role, [round(v, 3) for v in row.values().values()])
+            for row in window._quant_session.rows()
+        ]
+
+    def _slot_of(self, window: MainWindow, image_key: str) -> int:
+        return next(
+            i for i in window._loaded_slot_indices() if window._slot_states[i]["path"] == image_key
+        )
+
+    def _open_from_list(self, window: MainWindow, source: Path) -> None:
+        key = next(
+            key for key, entry in window._converted_documents.items()
+            if Path(entry["source"]).name == Path(source).name
+        )
+        window._open_uploaded_file_entry(key)
+        deadline = time.time() + 30
+        while time.time() < deadline and not window._quant_session.rows():
+            self._app.processEvents()
+            time.sleep(0.01)
+        self._pump(0.2)
+
+    def test_boxes_roles_and_names_come_back_when_the_blot_is_opened_again(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        slot = self._slot_of(window, image)
+        boxes = window._quant_boxes_signature(window._quant_state(slot))
+        facts = self._facts(window)
+        cells = [self._cell(window, 2, group) for group in range(6)]
+        self.assertTrue(boxes and facts)
+
+        window._on_panel_remove_requested(slot)
+        self._pump(0.1)
+        self.assertEqual(window._quant_session.rows(), [])
+
+        self._open_from_list(window, source)
+
+        slot = self._slot_of(window, image)
+        self.assertEqual(window._quant_boxes_signature(window._quant_state(slot)), boxes)
+        self.assertEqual(self._facts(window), facts)
+        self.assertEqual([self._cell(window, 2, group) for group in range(6)], cells)
+
+    def test_a_blot_taken_off_uploaded_files_starts_afresh(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        window._on_panel_remove_requested(self._slot_of(window, image))
+        key = next(iter(window._converted_documents))
+        window._remove_uploaded_file_entry(key)
+
+        self.assertEqual(window._kept_blots, {})
+
+    def test_the_file_holds_the_boxes_of_a_closed_blot(self) -> None:
+        window = self._named_window()
+        image = self._rows(window)[0].image_key
+        source = window._source_file_for(image)
+        slot = self._slot_of(window, image)
+        boxes = window._quant_boxes_signature(window._quant_state(slot))
+        facts = self._facts(window)
+        # A second blot stays open: an experiment is saved with a blot in a window.
+        other_blot = self._folder() / "other.tif"
+        from PIL import Image
+        Image.fromarray(self._two_row_blot()).save(other_blot)
+        window._import_paths([str(other_blot)])
+        deadline = time.time() + 30
+        while time.time() < deadline and len(window._loaded_slot_indices()) < 2:
+            self._app.processEvents()
+            time.sleep(0.01)
+        self._pump(0.3)
+        window._on_panel_remove_requested(slot)
+        self._pump(0.1)
+
+        target = window.save_experiment(self._folder() / "closed")
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+        reopened = self._open()
+        self.assertTrue(reopened.open_experiment(target))
+        self._wait_opened(reopened)
+        self.assertFalse(reopened._experiment_has_unsaved_changes())
+        self.assertEqual(len(reopened._loaded_slot_indices()), 1)
+        self.assertEqual(reopened._quant_session.rows(), [])
+
+        self._open_from_list(reopened, source)
+
+        key = self._rows(reopened)[0].image_key
+        slot = self._slot_of(reopened, key)
+        self.assertEqual(reopened._quant_boxes_signature(reopened._quant_state(slot)), boxes)
+        self.assertEqual(self._facts(reopened), facts)
+
+
 class UnsavedWorkTests(FlowCase):
     def test_nothing_measured_is_nothing_to_lose(self) -> None:
         window = self._open(self._two_row_blot(), detect=False)
@@ -477,6 +646,281 @@ class UnsavedWorkTests(FlowCase):
         with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
             self.assertTrue(window.close())
         asked.assert_not_called()
+
+
+    def test_save_to_the_known_file_says_so_where_the_eye_is(self) -> None:
+        """Save Experiment writes without a dialog once the file is known: a card says it did."""
+        window = self._open(self._two_row_blot())
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        target = window.save_experiment(Path(folder.name) / "run")
+        before = target.stat().st_mtime_ns
+        time.sleep(0.02)
+
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName") as asked:
+            window._act_save_experiment.trigger()
+            self._pump(0.1)
+
+        asked.assert_not_called()
+        self.assertGreater(target.stat().st_mtime_ns, before)
+        notice = window._experiment_notice
+        self.assertTrue(notice.isVisible())
+        self.assertIn("run.wbexp", notice.text())
+        self.assertIn("run.wbexp", window._status_bar.currentMessage())
+        below = window._experiment_btn.mapTo(window, window._experiment_btn.rect().bottomLeft())
+        self.assertGreater(notice.y(), below.y())
+
+    def test_save_with_nothing_open_says_so_on_the_card(self) -> None:
+        window = MainWindow()
+        self.addCleanup(window.close)
+        window.show()
+        self._pump(0.1)
+
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName") as asked:
+            window._act_save_experiment.trigger()
+            self._pump(0.1)
+
+        asked.assert_not_called()
+        self.assertIn("Import a blot first", window._experiment_notice.text())
+
+
+class NewExperimentCase(FlowCase):
+    """Helpers for work that is cleared or opened again in the same window."""
+
+    def _window(self, *blots, **kwargs) -> MainWindow:
+        window = self._open(*(blots or (self._two_row_blot(),)), **kwargs)
+        window.ask_before_discarding = True
+        self.addCleanup(setattr, window, "ask_before_discarding", False)
+        return window
+
+    def _folder(self) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return Path(folder.name)
+
+    @staticmethod
+    def _content(window: MainWindow) -> dict:
+        """Everything of the experiment that a new window has too."""
+        return {
+            "state": window._experiment_state(),
+            "size": (window._embedded_column_table._samples, window._embedded_column_table._replicates),
+            "files": window._files_list.count(),
+            "listed": (dict(window._converted_documents), dict(window._unlisted_documents)),
+            "kept": dict(window._kept_blots),
+            "origins": dict(window._experiment_origins),
+            "undo": list(window._quant_undo_stack),
+            "path": window._experiment_path,
+            "signature": window._experiment_saved_signature,
+            "title": window.windowTitle(),
+            "empty": (window._empty_state.isVisible(), window._viewer_container.isVisible()),
+            "data": window._embedded_column_table.has_data(),
+        }
+
+    def _assert_as_new(self, window: MainWindow) -> None:
+        new = self._open()
+        self.assertEqual(self._content(window), self._content(new))
+
+    def _wait_loaded(self, window: MainWindow) -> None:
+        end = time.time() + 20
+        while time.time() < end:
+            self._pump(0.05)
+            slots = window._loaded_slot_indices()
+            if slots and not window._image_panels[slots[0]].canvas.is_loading():
+                break
+        self._pump(0.2)
+        self.assertEqual(len(window._loaded_slot_indices()), 1)
+
+
+class ResetAllTests(NewExperimentCase):
+    """One click ends the experiment: the app is as if it was just opened."""
+
+    def test_the_button_stands_beside_export(self) -> None:
+        window = self._open()
+
+        self.assertEqual(window._reset_all_btn.text(), "Reset All")
+        self.assertTrue(window._reset_all_btn.isVisible())
+        self.assertGreater(window._reset_all_btn.x(), window._export_btn.x())
+        self.assertLess(window._reset_all_btn.x(), window._tutorial_btn.x())
+
+    def test_saved_work_is_cleared_at_once_and_its_file_is_left_alone(self) -> None:
+        window = self._window()
+        window._open_layout_workspace()
+        self._pump(0.2)
+        self.assertIsNotNone(window._figure_mode_window.saved_state())
+        window._figure_mode_window._auto_fit_h_margin.setValue(9)
+        target = window.save_experiment(self._folder() / "first")
+        before = target.read_bytes()
+
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            window._reset_all_btn.click()
+            self._pump(0.3)
+
+        asked.assert_not_called()
+        self.assertIsNone(window._figure_mode_window.saved_state())
+        self.assertEqual(window._figure_mode_window._auto_fit_h_margin.value(), 2)
+        self._assert_as_new(window)
+        self.assertEqual(target.read_bytes(), before)
+
+        # The next experiment goes to a file of its own.
+        second = self._folder() / "second.wbexp"
+        blot = self._folder() / "next.tif"
+        Image.fromarray(self._two_row_blot()).save(blot)
+        window._import_paths([str(blot)])
+        self._wait_loaded(window)
+        with patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                   return_value=(str(second), "")) as where:
+            window._act_save_experiment.trigger()
+        where.assert_called_once()
+        self.assertTrue(second.is_file())
+        self.assertEqual(target.read_bytes(), before)
+
+    def test_unsaved_work_is_asked_about_and_cancel_keeps_it(self) -> None:
+        window = self._window()
+        before = window._experiment_signature()
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="cancel") as asked:
+            window._reset_all_btn.click()
+        asked.assert_called_once()
+        self.assertEqual(window._experiment_signature(), before)
+
+        # A save that was called off keeps everything too.
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName", return_value=("", "")),
+        ):
+            window._reset_all_btn.click()
+        self.assertEqual(window._experiment_signature(), before)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="discard"):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+    def test_save_on_reset_writes_the_file_first(self) -> None:
+        window = self._window()
+        target = self._folder() / "kept.wbexp"
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                  return_value=(str(target), "")),
+        ):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+
+        self.assertEqual(len(experiment_file.read_manifest(target)["images"]), 1)
+        self._assert_as_new(window)
+
+    def test_a_blot_without_a_box_is_asked_about_too(self) -> None:
+        window = self._window(detect=False)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice", return_value="cancel") as asked:
+            window._reset_all_btn.click()
+
+        asked.assert_called_once()
+
+    def test_an_empty_app_is_reset_without_a_question(self) -> None:
+        window = self._open()
+        window.ask_before_discarding = True
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice") as asked,
+            patch("gui.main_window_experiment.MessageBox.question") as question,
+        ):
+            window._reset_all_btn.click()
+
+        asked.assert_not_called()
+        question.assert_not_called()
+        self._assert_as_new(window)
+
+    def test_work_whose_windows_are_all_closed_is_asked_about_saved_and_opened(self) -> None:
+        window = self._window()
+        window._on_panel_remove_requested(window._loaded_slot_indices()[0])
+        self._pump(0.1)
+        self.assertTrue(window._experiment_has_unsaved_changes())
+        target = self._folder() / "closed.wbexp"
+
+        with (
+            patch.object(MainWindow, "_ask_unsaved_choice", return_value="save"),
+            patch("gui.main_window_experiment.QFileDialog.getSaveFileName",
+                  return_value=(str(target), "")),
+        ):
+            window._reset_all_btn.click()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+        self.assertTrue(window.open_experiment(target))
+        self._wait_loaded(window)
+        self._pump(0.5)
+        self.assertTrue(window._quant_session.has_rows())
+        self.assertFalse(window._experiment_has_unsaved_changes())
+
+    def test_blots_deleted_one_by_one_leave_nothing_to_ask_about(self) -> None:
+        """Skye, Dec 31 2026: everything was deleted, and the app still asked to save."""
+        window = self._window()
+        target = window.save_experiment(self._folder() / "run")
+        before = target.read_bytes()
+        window._on_panel_remove_requested(window._loaded_slot_indices()[0])
+        for key in list(window._converted_documents):
+            window._remove_uploaded_file_entry(key)
+
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            self.assertTrue(window.close())
+
+        asked.assert_not_called()
+        self.assertEqual(target.read_bytes(), before)
+
+
+class ExportedExperimentTests(NewExperimentCase):
+    """The export folder holds the experiment, to be opened and edited later."""
+
+    def test_the_exported_file_brings_everything_back(self) -> None:
+        window = self._window()
+        edit = window.results_panel.name_edit(0)
+        edit.setText("MEK")
+        edit.editingFinished.emit()
+        window._open_layout_workspace()
+        self._pump(0.3)
+        folder, written, _skipped = window.export_package(self._folder())
+        exported = f"{folder.name}.wbexp"
+        self.assertIn(exported, [name for name, _what in written])
+        self.assertIn(exported, (folder / "methods.txt").read_text(encoding="utf-8"))
+        rows = [(row.name, row.role) for row in window._quant_session.rows()]
+        table = window._quant_session.table()
+
+        # The export keeps the work: nothing to ask about, and Save asks for a file.
+        with patch.object(MainWindow, "_ask_unsaved_choice") as asked:
+            window._reset_all_btn.click()
+        asked.assert_not_called()
+        self._pump(0.2)
+        self._assert_as_new(window)
+
+        self.assertTrue(window.open_experiment(folder / exported))
+        self._wait_loaded(window)
+        self._pump(0.5)
+        self.assertEqual([(row.name, row.role) for row in window._quant_session.rows()], rows)
+        self.assertEqual(window._quant_session.table(), table)
+        self.assertIsNotNone(window._figure_mode_window.saved_state())
+
+    def test_an_experiment_with_its_own_file_keeps_that_file(self) -> None:
+        window = self._window()
+        own = window.save_experiment(self._folder() / "own")
+        before = own.read_bytes()
+        edit = window.results_panel.name_edit(0)
+        edit.setText("MEK")
+        edit.editingFinished.emit()
+
+        window.export_package(self._folder())
+
+        self.assertEqual(window._experiment_path, own)
+        self.assertEqual(own.read_bytes(), before)
+        # The change is in the export, but the file of the experiment lacks it.
+        self.assertTrue(window._experiment_has_unsaved_changes())
+
+    def test_a_batch_run_writes_no_experiment(self) -> None:
+        window = self._window()
+        folder, _written, _skipped = window.export_package(self._folder(), raw_files=False)
+        self.assertEqual(list(folder.glob("*.wbexp")), [])
 
 
 class RecentExperimentsTests(FlowCase):

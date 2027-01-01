@@ -35,7 +35,9 @@ from core.image_transform import (
     image_transform_from_dict,
     image_transform_to_dict,
 )
+from gui.canvas_notice import CanvasNotice
 from gui.localization import MessageBox
+from gui.main_window_densitometry import without_pictures
 from utils.i18n import tr
 from utils.logger import get_logger
 
@@ -74,6 +76,14 @@ class ExperimentMixin:
         self._experiment_dirs: list[Path] = []
         # Files of an experiment that were listed but not open in a window.
         self._import_listed_only: set[str] = set()
+        # What was done to a blot whose window was closed (boxes, roles, names,
+        # display, rotation), by its imported file: put back when the blot is
+        # opened again, and saved with the experiment.
+        self._kept_blots: dict[str, dict] = {}
+        # The densitometries of blots whose windows were closed (see
+        # gui.main_window_densitometry), in the order they were kept.
+        self._kept_densitometries: list[dict] = []
+        self._closing_experiment = False
         self._experiment_timer = QTimer(self)
         self._experiment_timer.setInterval(80)
         self._experiment_timer.timeout.connect(self._experiment_continue_opening)
@@ -115,6 +125,7 @@ class ExperimentMixin:
             "adjacent": bool(state.get("adjacent", False)),
             "detected": bool(state.get("detected", False)),
             "lanes_chosen": bool(state.get("lanes_chosen", False)),
+            "lanes_typed": bool(state.get("lanes_typed", False)),
             "lanes_from": state.get("lanes_from"),
             "regions": [_rect_list(region) for region in state.get("regions") or []],
             "detections": frames,
@@ -131,6 +142,11 @@ class ExperimentMixin:
             state["lane_count"] = int(saved["lane_count"])
         if saved.get("lanes_from") in ("estimated", "set"):
             state["lanes_from"] = saved["lanes_from"]
+        # A file saved before the lanes of a dragged region were counted from
+        # the picture: a count that was given then stays the user's.
+        state["lanes_typed"] = bool(
+            saved.get("lanes_typed", saved.get("lanes_from") == "set")
+        )
         try:
             state["regions"] = [QRectF(*region) for region in saved.get("regions") or []]
             frames = []
@@ -171,16 +187,7 @@ class ExperimentMixin:
                 "source": str(source),
                 "open": True,
                 "selected": slot_index == self._active_slot_index,
-                "display": image_transform_to_dict(canvas.get_image_transform_params()),
-                "geometry": geometry_transform_to_dict(canvas.get_geometry_transform()),
-                "operation_history": [
-                    dict(step) for step in slot.get("image_operation_history") or []
-                    if isinstance(step, dict)
-                ],
-                "quant": self._saved_quant_state(self._quant_state(slot_index)),
-                "rows": session_state["images"].get(
-                    slot["path"], {"roles": {}, "names": {}}
-                ),
+                **self._experiment_image_work(slot_index, session_state),
             })
         for entry in sorted(
             self._converted_documents.values(), key=lambda item: item["source"].name.lower()
@@ -188,6 +195,12 @@ class ExperimentMixin:
             source = Path(entry["source"])
             if _resolved(source) not in open_sources and entry.get("display_tiff"):
                 images.append({"name": source.name, "source": str(source), "open": False})
+        figure = self._experiment_figure_state(images)
+        # A blot that is not open keeps what was done to it before its window was closed.
+        for image in images:
+            kept = self._kept_blots.get(_resolved(image["source"]))
+            if kept is not None and not image.get("open", True):
+                image.update(json.loads(json.dumps(kept)))
         table = self._embedded_column_table
         return {
             "app": {"name": APP_NAME, "version": VERSION},
@@ -198,23 +211,132 @@ class ExperimentMixin:
                 "references": session_state["references"],
             },
             "table": table.state() if table is not None else None,
-            "figure": self._experiment_figure_state(),
+            "figure": figure,
+            # Measured on blots that were closed: the export's sheets for them.
+            "densitometries": json.loads(json.dumps(self._kept_densitometries)),
         }
 
-    def _experiment_figure_state(self) -> dict | None:
-        """The Figure Layout figure; each strip names its image by its place in the list."""
+    def _experiment_image_work(self, slot_index: int, session_state: dict | None = None) -> dict:
+        """What was done to one open image: display, rotation, boxes, roles and names."""
+        slot = self._slot_states[slot_index]
+        canvas = self._image_panels[slot_index].canvas
+        if session_state is None:
+            session_state = self._quant_session.export_state()
+        return {
+            "display": image_transform_to_dict(canvas.get_image_transform_params()),
+            "geometry": geometry_transform_to_dict(canvas.get_geometry_transform()),
+            "operation_history": [
+                dict(step) for step in slot.get("image_operation_history") or []
+                if isinstance(step, dict)
+            ],
+            "quant": self._saved_quant_state(self._quant_state(slot_index)),
+            "rows": session_state["images"].get(slot["path"], {"roles": {}, "names": {}}),
+        }
+
+    def _keep_closed_blot(self, slot_index: int) -> None:
+        """The window of a blot is being closed: keep what was done to it.
+
+        The windows hold four blots; an experiment of more is worked through
+        four at a time.  Until Dec 31 2026 closing a window forgot the boxes,
+        so the measurements of every batch but the last were gone, from the
+        screen and from the experiment file (Skye: "what I measured is gone").
+        """
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+            return      # not shown yet: nothing was done to it
+        if self._quant_dirty_slots:
+            # A box is still on its way: settle it first.
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        # While it still counts as open and its rows are in the Data table: its
+        # densitometry goes into the export.
+        self._keep_densitometries_of(path)
+        self._kept_blots[_resolved(self._source_file_for(path))] = json.loads(
+            json.dumps(self._experiment_image_work(slot_index))
+        )
+
+    def _forget_closed_blot(self, source: str | Path) -> None:
+        """The blot was taken off Uploaded Files: what was done to it goes with it."""
+        self._kept_blots.pop(_resolved(source), None)
+        self._forget_densitometries_of(source)
+
+    def _restore_reopened_blot(self, slot_index: int, patience: int = 25) -> None:
+        """A blot whose window was closed is open again: its boxes, roles and names come back."""
+        path = self._slot_states[slot_index].get("path")
+        if not path:
+            return
+        source = _resolved(self._source_file_for(path))
+        if source not in self._kept_blots:
+            return
+        canvas = self._image_panels[slot_index].canvas
+        if canvas.is_loading() or canvas.raw_pixels_for_estimation() is None:
+            if patience > 0:
+                QTimer.singleShot(
+                    80, lambda: self._restore_reopened_blot(slot_index, patience - 1)
+                )
+            return
+        image = self._kept_blots.pop(source)
+        try:
+            self._experiment_apply_image(slot_index, image)
+            self._quant_session.restore_choices(path, {
+                **(image.get("rows") or {}), "references": {},
+            })
+        except Exception:   # the blot stays open, as a blot that is opened for the first time
+            log.exception("What was done to a reopened blot could not be put back")
+            return
+        self._refresh_quant_results()
+        self._sync_quant_controls()
+        self._quant_forget_undo(slot_index)
+
+    def _experiment_apply_image(self, slot_index: int, image: dict) -> None:
+        """Put back what was done to one image, and measure its boxes again."""
+        slot = self._slot_states[slot_index]
+        canvas = self._image_panels[slot_index].canvas
+        canvas.set_image_transform_params(image_transform_from_dict(
+            image.get("display"),
+            default_inverted=canvas.get_image_transform_params().inverted,
+        ))
+        canvas.set_geometry_transform(geometry_transform_from_dict(image.get("geometry")))
+        canvas.reset_zoom()
+        slot["image_operation_history"] = [
+            dict(step) for step in image.get("operation_history") or []
+            if isinstance(step, dict)
+        ]
+        slot["quant"] = self._restored_quant_state(image.get("quant"))
+        self._quant_show_slot(slot_index)
+        self._quant_measure_slot(slot_index, refresh=False)
+
+    def _experiment_figure_state(self, images: list[dict]) -> dict | None:
+        """The Figure Layout figure; each strip names its image by its place in ``images``.
+
+        A figure is often filled from more blots than the windows hold: four
+        are open, their strips are placed, they are closed and the next four
+        are opened.  The strips of the closed blots stay in the figure, so
+        their blots stay in the file: one that is still in Uploaded Files is
+        there already (listed, not open); one that was taken off that list is
+        added to ``images`` here, as listed.  Until Dec 31 2026 a strip of a
+        blot that was not open kept its frame only and came back empty.
+        """
         figure = self._figure_mode_window
         state = figure.saved_state() if figure is not None else None
         if state is None:
             return None
-        place_of = {
-            self._slot_states[slot_index]["path"]: place
-            for place, slot_index in enumerate(self._loaded_slot_indices())
-        }
+        place_of = {_resolved(image["source"]): place for place, image in enumerate(images)}
         for panel in state["project"].get("panels", []):
             for slot in panel.get("blot_slots", []):
-                place = place_of.get(slot.get("source_image_path") or "")
-                # A strip cut from an image that is no longer open keeps its frame only.
+                path = slot.get("source_image_path") or ""
+                if not path:
+                    continue
+                source = self._source_file_for(path)
+                place = place_of.get(_resolved(source))
+                if place is None and Path(source).is_file():
+                    place = len(images)
+                    place_of[_resolved(source)] = place
+                    images.append({"name": source.name, "source": str(source), "open": False})
+                # A strip whose image file is gone keeps its frame only.
                 slot["source_image_path"] = "" if place is None else f"{_IMAGE_PLACE}{place}"
         return state
 
@@ -231,6 +353,9 @@ class ExperimentMixin:
             for frame in (image.get("quant") or {}).get("detections") or []:
                 for band in frame.get("bands") or []:
                     band.pop("held", None)
+        state["densitometries"] = [
+            without_pictures(section) for section in state["densitometries"]
+        ]
         style = (state.get("table") or {}).get("style") or {}
         if style.get("plot_width_auto"):
             # The chart sets this width itself each time it is drawn.
@@ -240,10 +365,21 @@ class ExperimentMixin:
     def _experiment_has_unsaved_changes(self) -> bool:
         if self._pending_experiment is not None:
             return False
-        if self._experiment_path is None and not self._quant_session.has_rows():
-            # Nothing was measured: there is nothing to lose.
+        if self._experiment_path is None and not self._quant_session.has_rows() and not any(
+            (kept.get("quant") or {}).get("detections") for kept in self._kept_blots.values()
+        ):
+            # Nothing was measured, also not on a blot whose window is closed:
+            # there is nothing to lose.
+            return False
+        if not self._experiment_has_blots():
+            # Every blot was taken out: there is nothing a file could hold, and
+            # the file saved before stays as it is.
             return False
         return self._experiment_signature() != self._experiment_saved_signature
+
+    def _experiment_has_blots(self) -> bool:
+        """An experiment file could be written: a blot is open, listed or in the figure."""
+        return bool(self._loaded_slot_indices()) or bool(self._experiment_state()["images"])
 
     def _experiment_mark_saved(self, path: Path | None) -> None:
         self._experiment_path = path
@@ -254,9 +390,28 @@ class ExperimentMixin:
 
     def save_experiment(self, path: str | Path) -> Path:
         """Write the open blots and everything done to them into one file."""
+        target = self._write_experiment_file(path)
+        self._experiment_mark_saved(target)
+        self._persistence.remember_experiment(target)
+        return target
+
+    def write_experiment_copy(self, path: str | Path) -> Path:
+        """The experiment as a file of its own inside an export folder.
+
+        The app goes on working on the file it had: the next Save writes there,
+        or asks where when there is none.  Work that had no file yet is kept by
+        the copy, so closing or Reset All right after the export does not ask.
+        """
+        target = self._write_experiment_file(path)
+        if self._experiment_path is None:
+            self._experiment_saved_signature = self._experiment_signature()
+        return target
+
+    def _write_experiment_file(self, path: str | Path) -> Path:
         target = experiment_file.with_extension(path)
         state = self._experiment_state()
         files: list[tuple[str, str]] = []
+        names: dict[str, str] = {}
         for position, image in enumerate(state["images"], start=1):
             source = image.pop("source")
             if not Path(source).is_file():
@@ -270,10 +425,11 @@ class ExperimentMixin:
             image["original_path"] = self._experiment_origin_of(source)
             image["sha256"] = experiment_file.file_sha256(source)
             files.append((name, source))
+            names[_resolved(source)] = name
+        # In the file a blot goes by its name in the archive.
+        state["densitometries"] = self._densitometries_with_keys(names)
         state["saved"] = datetime.datetime.now().isoformat(timespec="seconds")
         experiment_file.write_experiment(target, state, files)
-        self._experiment_mark_saved(target)
-        self._persistence.remember_experiment(target)
         log.info("Experiment saved: %s (%d image(s))", target, len(files))
         return target
 
@@ -284,6 +440,10 @@ class ExperimentMixin:
         stem = "experiment"
         if loaded:
             stem = self._source_file_for(self._slot_states[loaded[0]]["path"]).stem
+        else:   # every window is closed; the blots are still in Uploaded Files
+            images = self._experiment_state()["images"]
+            if images:
+                stem = Path(images[0]["name"]).stem
         stamp = datetime.date.today().isoformat()
         return self._persistence.default_open_dir() / f"{stem}_{stamp}{experiment_file.EXTENSION}"
 
@@ -294,8 +454,8 @@ class ExperimentMixin:
         return self._save_experiment_to(self._experiment_path)
 
     def _on_save_experiment_as(self) -> bool:
-        if not self._loaded_slot_indices():
-            self._status_bar.showMessage(
+        if not self._experiment_has_blots():
+            self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
             return False
@@ -310,8 +470,8 @@ class ExperimentMixin:
         return self._save_experiment_to(Path(chosen))
 
     def _save_experiment_to(self, path: Path) -> bool:
-        if not self._loaded_slot_indices():
-            self._status_bar.showMessage(
+        if not self._experiment_has_blots():
+            self._experiment_say(
                 tr("Import a blot first: there is nothing to save yet.", self._language), 5000
             )
             return False
@@ -326,11 +486,36 @@ class ExperimentMixin:
             log.exception("Saving the experiment failed")
             MessageBox.warning(self, "Save Experiment", str(exc))
             return False
-        self._status_bar.showMessage(tr(
+        self._experiment_say(tr(
             "Experiment saved: {name} (the blots, their boxes, the names and the chart).",
             self._language, name=saved.name,
         ), 8000)
         return True
+
+    def _experiment_say(self, text: str, shown_ms: int) -> None:
+        """Say how Save went in the status line and on a card under the Experiment button.
+
+        Save Experiment writes to the file the experiment came from without a
+        dialog, so the status line at the bottom of the window was the only
+        sign that anything happened, and it was easily missed (Skye, Dec 31:
+        "Save Experiment does nothing").  The card sits where the eye is, just
+        under the menu that was clicked, and goes away by itself.
+        """
+        self._status_bar.showMessage(text, shown_ms)
+        notice = getattr(self, "_experiment_notice", None)
+        if notice is None:
+            notice = CanvasNotice(self)
+            self._experiment_notice = notice
+        notice.SHOWN_MS = min(int(shown_ms), 5000)
+        notice.say(text)
+        button = getattr(self, "_experiment_btn", None)
+        if button is not None and button.isVisible():
+            below = button.mapTo(self, button.rect().bottomLeft())
+            right = max(notice.MARGIN, self.width() - notice.width() - notice.MARGIN)
+            x = min(max(notice.MARGIN, below.x()), right)
+            notice.move(x, below.y() + 6)
+        else:
+            notice.place_in(self.width(), self.height())
 
     # ── Opening ───────────────────────────────────────────────────────────────
 
@@ -372,6 +557,9 @@ class ExperimentMixin:
             image for image in manifest.get("images") or []
             if isinstance(image, dict) and image.get("file") in extracted
         ]
+        if images and not any(image.get("open", True) for image in images):
+            # Saved after every window was closed: show the first blot.
+            images[0]["open"] = True
         opened = [image for image in images if image.get("open", True)][: len(self._image_panels)]
         listed = [image for image in images if not image.get("open", True)]
         if not opened:
@@ -387,6 +575,7 @@ class ExperimentMixin:
             "path": path,
             "manifest": manifest,
             "opened": [(image, _resolved(extracted[image["file"]])) for image in opened],
+            "listed": [(image, _resolved(extracted[image["file"]])) for image in listed],
             "patience": 25,
         }
         self._import_listed_only = {_resolved(extracted[image["file"]]) for image in listed}
@@ -400,13 +589,20 @@ class ExperimentMixin:
 
     def _close_experiment(self, *, keep: Path | None = None) -> None:
         """Take every image out of the windows and the list, and forget what was measured."""
-        for slot_index in list(self._loaded_slot_indices()):
-            self._on_panel_remove_requested(slot_index)
+        self._closing_experiment = True     # nothing of these blots is kept
+        try:
+            for slot_index in list(self._loaded_slot_indices()):
+                self._on_panel_remove_requested(slot_index)
+        finally:
+            self._closing_experiment = False
         # The blots of an experiment opened earlier are no longer shown.
         for folder in [folder for folder in self._experiment_dirs if folder != keep]:
             shutil.rmtree(folder, ignore_errors=True)
             self._experiment_dirs.remove(folder)
         self._converted_documents.clear()
+        self._unlisted_documents.clear()
+        self._kept_blots.clear()
+        self._kept_densitometries = []
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
         # New work is measured the default way, whatever the closed experiment used.
@@ -487,20 +683,7 @@ class ExperimentMixin:
             if slot_index is None:
                 continue
             slot = self._slot_states[slot_index]
-            canvas = self._image_panels[slot_index].canvas
-            canvas.set_image_transform_params(image_transform_from_dict(
-                image.get("display"),
-                default_inverted=canvas.get_image_transform_params().inverted,
-            ))
-            canvas.set_geometry_transform(geometry_transform_from_dict(image.get("geometry")))
-            canvas.reset_zoom()
-            slot["image_operation_history"] = [
-                dict(step) for step in image.get("operation_history") or []
-                if isinstance(step, dict)
-            ]
-            slot["quant"] = self._restored_quant_state(image.get("quant"))
-            self._quant_show_slot(slot_index)
-            self._quant_measure_slot(slot_index, refresh=False)
+            self._experiment_apply_image(slot_index, image)
             key_of[image["file"]] = slot["path"]
             rows_of[image["file"]] = image.get("rows") or {}
             if image.get("selected"):
@@ -518,6 +701,33 @@ class ExperimentMixin:
         if table is not None and isinstance(manifest.get("table"), dict):
             table.restore_state(manifest["table"])
         self._refresh_quant_results()
+        # Blots that are in the file but not open: a strip of the figure may be cut from one.
+        opened_count = len(key_of)
+        shown_as = {
+            _resolved(entry["source"]): _resolved(entry["display_tiff"])
+            for entry in self._converted_documents.values() if entry.get("display_tiff")
+        }
+        for image, source in pending.get("listed") or []:
+            if source in shown_as:
+                key_of.setdefault(image["file"], shown_as[source])
+            # What was done to it before its window was closed: back when it is opened.
+            if isinstance(image.get("quant"), dict):
+                self._kept_blots[source] = {
+                    key: image.get(key)
+                    for key in ("display", "geometry", "operation_history", "quant", "rows")
+                }
+        self._kept_densitometries = [
+            dict(section) for section in manifest.get("densitometries") or []
+            if isinstance(section, dict)
+        ]
+        self._kept_densitometries = self._densitometries_with_keys({
+            image["file"]: _resolved(source)
+            for image, source in [*pending["opened"], *(pending.get("listed") or [])]
+        })
+        # Kept by a build for which all unnamed rows were one protein.
+        self._kept_densitometries = [
+            part for section in self._kept_densitometries for part in self._split_by_lanes(section)
+        ]
         self._experiment_restore_figure(manifest, key_of)
         loaded = self._loaded_slot_indices()
         if selected is None and loaded:
@@ -532,9 +742,9 @@ class ExperimentMixin:
         self._persistence.remember_experiment(pending["path"])
         self._status_bar.showMessage(tr(
             "Opened {name}: {count} blot(s) with their boxes, names and chart.",
-            self._language, name=pending["path"].name, count=len(key_of),
+            self._language, name=pending["path"].name, count=opened_count,
         ), 8000)
-        log.info("Experiment opened: %s (%d image(s))", pending["path"], len(key_of))
+        log.info("Experiment opened: %s (%d image(s))", pending["path"], opened_count)
 
     def _experiment_restore_figure(self, manifest: dict, key_of: dict[str, str]) -> None:
         """Put the saved Figure Layout figure back, its strips cut from the opened images."""
@@ -544,7 +754,10 @@ class ExperimentMixin:
                 self._figure_mode_window.restore_saved_state(None)
                 self._figure_mode_window.forget_measured_figure_offer()
             return
-        images = [image for image in manifest.get("images") or [] if image.get("open", True)]
+        # A strip names its image by its place among all images of the file.
+        # The open ones come first, so the places of a file saved while only
+        # open images could be named are the same.
+        images = [image for image in manifest.get("images") or [] if isinstance(image, dict)]
         for panel in state["project"].get("panels", []):
             for slot in panel.get("blot_slots", []):
                 named = str(slot.get("source_image_path") or "")
@@ -554,7 +767,7 @@ class ExperimentMixin:
                         image = images[int(named[len(_IMAGE_PLACE):])]
                     except (ValueError, IndexError):
                         image = None
-                    path = key_of.get(image["file"], "") if image else ""
+                    path = key_of.get(image.get("file"), "") if image else ""
                 slot["source_image_path"] = path
         try:
             self._ensure_figure_window().restore_saved_state(state)
@@ -564,17 +777,25 @@ class ExperimentMixin:
 
     # ── Unsaved work ──────────────────────────────────────────────────────────
 
-    def _ask_unsaved_choice(self) -> str:
+    def _ask_unsaved_choice(self, *, resetting: bool = False) -> str:
         """"save", "discard" or "cancel" for the work that is not saved yet."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle(tr("Unsaved experiment", self._language))
-        box.setText(tr("Save this experiment before it is closed?", self._language))
-        box.setInformativeText(tr(
-            "The boxes, protein names and chart of the open blots are not saved yet. "
-            "Files you already exported are not affected.",
-            self._language,
-        ))
+        if resetting:
+            box.setText(tr("Save this experiment before everything is cleared?", self._language))
+            box.setInformativeText(tr(
+                "The blots, their boxes and names, the chart and the figure are not saved yet. "
+                "Files you already exported are not affected.",
+                self._language,
+            ))
+        else:
+            box.setText(tr("Save this experiment before it is closed?", self._language))
+            box.setInformativeText(tr(
+                "The boxes, protein names and chart of the open blots are not saved yet. "
+                "Files you already exported are not affected.",
+                self._language,
+            ))
         save = box.addButton(tr("Save", self._language), QMessageBox.ButtonRole.AcceptRole)
         discard = box.addButton(
             tr("Don't Save", self._language), QMessageBox.ButtonRole.DestructiveRole
@@ -597,6 +818,68 @@ class ExperimentMixin:
         if choice == "save":
             return self._on_save_experiment()
         return choice == "discard"
+
+    # ── Reset All ─────────────────────────────────────────────────────────────
+
+    def _confirm_reset(self) -> bool:
+        """True when everything may be cleared: it is saved, or the user says so.
+
+        Stricter than closing the window: a figure made without a measured
+        band, or blots only just imported, are asked about too.
+        """
+        if not self.ask_before_discarding:
+            return True
+        if self._experiment_has_blots():
+            if self._experiment_signature() == self._experiment_saved_signature:
+                return True
+            choice = self._ask_unsaved_choice(resetting=True)
+            if choice == "save":
+                return self._on_save_experiment()
+            return choice == "discard"
+        table, figure = self._embedded_column_table, self._figure_mode_window
+        if (table is not None and table.has_data()) or (
+            figure is not None and figure.saved_state() is not None
+        ):
+            # Typed by hand, without a blot: an experiment file cannot hold it.
+            return MessageBox.question(
+                self, "Reset All",
+                "Clear the data table and the figure? Without a blot they cannot be saved "
+                "as an experiment.",
+            ) == QMessageBox.StandardButton.Yes
+        return True
+
+    def _on_reset_all(self) -> bool:
+        """End this experiment and start the next one as if the app was just opened.
+
+        Asks to save first when something is not saved.  Afterwards nothing is
+        tied to the earlier experiment file: the next Save asks for a new one.
+        """
+        if self._pending_experiment is not None or (
+            self._upload_thread is not None and self._upload_thread.isRunning()
+        ):
+            self._experiment_say(
+                tr("An upload is already in progress — please wait.", self._language), 5000
+            )
+            return False
+        # A name still being typed counts: a button does not take the focus on macOS.
+        focused = self.focusWidget()
+        if focused is not None:
+            focused.clearFocus()
+        if self._quant_dirty_slots:
+            self._quant_measure_timer.stop()
+            self._quant_measure_dirty_slots()
+        if not self._confirm_reset():
+            return False
+        if self._image_transform_dialog is not None:
+            self._image_transform_dialog.close()
+        self._close_experiment()
+        if self._figure_mode_window is not None:
+            self._figure_mode_window.reset_auto_fit_margins()
+        self._open_quantify_workspace()
+        self._experiment_say(
+            tr("Everything is cleared. Import blots for a new experiment.", self._language), 5000
+        )
+        return True
 
     # ── Recent experiments ────────────────────────────────────────────────────
 

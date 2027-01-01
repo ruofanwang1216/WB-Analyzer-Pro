@@ -125,7 +125,7 @@ def test_dark_bands_on_a_light_ground_are_read_the_same_way():
     assert stronger_band_nearby(alone, {"rect": (20.0, 64.0, 40.0, 12.0)}, noise=20.0, light_on_dark=False) is False
 
 
-# ── The other method's net volume, in the export only ────────────────────────
+# ── The other method's band intensity, in the export only ────────────────────────
 
 
 class OtherMethodFlow(FlowCase):
@@ -141,8 +141,8 @@ class OtherMethodFlow(FlowCase):
         profile = self._measured(window)
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
-            method = pd.read_excel(folder / "results.xlsx", sheet_name="Method")
+            sheet = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Band measurements")
+            method = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Method")
             methods = (folder / "methods.txt").read_text(encoding="utf-8")
         window._set_background_method("strips")
         self._pump(0.2)
@@ -153,7 +153,7 @@ class OtherMethodFlow(FlowCase):
             # The comparison changes nothing else.
             self.assertNotIn("Net side low", by_strips)
         column = OTHER_METHOD_COLUMN["profile"]
-        self.assertEqual(column, "Net volume, strips method (for comparison)")
+        self.assertEqual(column, "Band intensity, strips method (for comparison)")
         np.testing.assert_allclose(sheet[column], [m["Net IntDen"] for m in strips], atol=0.001)
         self.assertIn(column, set(method["Item"]))
         self.assertNotIn(OTHER_METHOD_COLUMN["strips"], sheet.columns)
@@ -165,7 +165,7 @@ class OtherMethodFlow(FlowCase):
         self.assertNotIn("comparison", open(results_panel.__file__, encoding="utf-8").read())
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheet = pd.read_excel(folder / "results.xlsx", sheet_name="Band measurements")
+            sheet = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Band measurements")
         np.testing.assert_allclose(
             sheet[OTHER_METHOD_COLUMN["strips"]], [m["Net IntDen"] for m in profile], atol=0.001,
         )

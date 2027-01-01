@@ -9,6 +9,7 @@ across the band, over the baseline the box is measured with.
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
 import numpy as np
 from PySide6.QtCore import QRectF
@@ -55,9 +56,16 @@ def _widened(image: np.ndarray, boxes, rows=None, **more):
 
 
 def _baselines(image: np.ndarray, boxes, light_on_dark: bool = True):
-    """What each box is measured with: the level of its baseline and its two rows."""
+    """What each box is measured with: the level of its baseline, its two rows, how each was found."""
     found = [profile_background(image, {"rect": box}, light_on_dark=light_on_dark) for box in boxes]
-    return [(one["level"], one["rows"]) for one in found]
+    return [(one["level"], one["rows"], one["kinds"]) for one in found]
+
+
+def _line_of_the_rows(image: np.ndarray, box, rows) -> np.ndarray:
+    """The mean of the rows of ``box`` that lie between the two ends of its baseline, column by column."""
+    first = max(int(box[1]), int(rows[0]))
+    after = min(int(box[1] + box[3]), int(rows[1]) + 1)
+    return image[first:after].astype(np.float64).mean(axis=0)
 
 
 def _note(image: np.ndarray, boxes, light_on_dark: bool = True):
@@ -324,6 +332,347 @@ class AsWideAsTheBandTests(unittest.TestCase):
         image = _blot(spans, tops, seed=0)
         one, other = _widened(image, [first, second])
         self.assertEqual(_widened(image, [second, first]), [other, one])
+
+
+class TheMembraneBesideTheBoxTests(unittest.TestCase):
+    """Membrane that is lighter beside a box than under it is not the band going on.
+
+    A box is measured over a baseline between two rows, and a band goes on
+    past a side of its box where the line across it stands above that
+    baseline.  Where the membrane beside the box clearly lies higher than
+    under it (a background that gets lighter to one side, a light stripe),
+    the line is read a second time, each column over its own membrane, and
+    the band goes on only as far as it does on both.  So the second reading
+    can hold a side back, or keep a box from being named, and never the
+    other way round.  Where the membrane beside the box lies lower than
+    under it, or no higher than the noise takes it, there is no second
+    reading.
+    """
+
+    @staticmethod
+    def _over_the_baseline_alone(asked):
+        """What ``asked()`` answers when no membrane is read beside a box (the builds before this one)."""
+        with mock.patch.object(box_notes, "MEMBRANE_CLEAR", float("inf")):
+            return asked()
+
+    def test_a_side_on_the_flank_does_not_go_into_a_light_stripe_that_begins_there(self) -> None:
+        # A stripe down the whole membrane (the track of a lane, a fold, an edge), eight
+        # columns wide from the side of the box on, four tenths as high as the band on the
+        # line across it.  The side does not go to the end of the stripe.
+        box = (30.0, 33.0, 50.0, 12.0)          # its right side at column 80, on the flank
+
+        def stripe(image: np.ndarray) -> None:
+            image[:, 80:88] += 0.2 * TOP
+
+        for seed in SEEDS:
+            (x, y, width, height), = _widened(_blot(seed=seed, more=stripe), [box])
+            self.assertTrue(box[0] + box[2] <= x + width <= BAND[1] + 4, (seed, x, width))
+            self.assertEqual((x, y, height), (box[0], box[1], box[3]), seed)
+
+    def test_a_light_stripe_at_the_foot_of_the_band_is_not_counted_with_it(self) -> None:
+        # A lower stripe (two tenths of the band on the line across it) that begins where
+        # the flank of the band has come down.  Over the baseline of the box alone the
+        # flank can run on into the stripe (to column 86 on one of these blots); with the
+        # membrane read beside the box the side ends on the flank on all of them.
+        box = (30.0, 33.0, 50.0, 12.0)
+
+        def stripe(image: np.ndarray) -> None:
+            image[:, 82:91] += 0.1 * TOP
+
+        into_the_stripe = 0
+        for seed in range(12):
+            image = _blot(seed=seed, more=stripe)
+            (x, y, width, height), = _widened(image, [box])
+            self.assertTrue(BAND[1] + 1 <= x + width <= BAND[1] + 3, (seed, x, width))
+            alone, = self._over_the_baseline_alone(lambda: _widened(image, [box]))
+            self.assertLessEqual(x + width, alone[0] + alone[2], seed)
+            into_the_stripe += alone[0] + alone[2] > BAND[1] + 4
+        self.assertGreaterEqual(into_the_stripe, 1)
+
+    def test_the_note_does_not_name_a_box_for_a_stripe_beside_it(self) -> None:
+        def stripe(image: np.ndarray) -> None:
+            image[:, 86:94] += 0.2 * TOP
+
+        box = (34.0, 33.0, 52.0, 12.0)          # the band from foot to foot, the stripe at its side
+        for seed in SEEDS:
+            image = _blot(seed=seed, more=stripe)
+            self.assertEqual(_note(image, [box]), [(0, 0)], seed)
+            self.assertEqual(_widened(image, [box]), [box], seed)
+
+    def test_a_dark_stripe_beside_a_dark_band_on_a_light_ground_is_not_the_band(self) -> None:
+        def stripe(image: np.ndarray) -> None:
+            image[:, 86:94] += 0.2 * TOP        # before the picture is turned: darker there
+
+        box = (34.0, 33.0, 52.0, 12.0)
+        for seed in SEEDS:
+            image = _blot(seed=seed, dark=True, more=stripe)
+            self.assertEqual(_note(image, [box], light_on_dark=False), [(0, 0)], seed)
+            self.assertEqual(_widened(image, [box], light_on_dark=False), [box], seed)
+
+    def test_a_membrane_that_gets_lighter_to_one_side_is_not_the_band(self) -> None:
+        # The membrane rises by 30 a column.  Beside a box round a faint band it stands a
+        # good part of the band above the baseline of the box, on its lighter side, with
+        # no band there; read over the membrane of each column it does not stand.
+        def slope(image: np.ndarray) -> None:
+            image += 30.0 * (np.arange(image.shape[1], dtype=np.float64) - 60.0)[None, :]
+
+        for seed in SEEDS:
+            image = _blot(tops=(2500.0,), seed=seed, more=slope)
+            found = profile_background(image, {"rect": HELD})
+            baseline = (found["level"], found["rows"], found["kinds"])
+            beside = slice(int(HELD[0] + HELD[2]), int(HELD[0] + HELD[2]) + 14)
+            plain, x0, x1, rows, floor = box_notes.line_across(image, HELD, baseline=baseline)
+            top = float(plain[x0:x1].max()) - floor
+            self.assertGreater(float(plain[beside].mean()) - floor, 0.5 * top, seed)
+            self.assertGreater(float(plain[x1 - 1]) - floor, box_notes.WIDER_SHARE * top, seed)
+            np.testing.assert_allclose(plain, _line_of_the_rows(image, HELD, found["rows"]))
+            line, x0, x1, counted, floor = box_notes.line_across(
+                image, HELD, baseline=baseline, noise=pixel_noise(image),
+            )
+            self.assertLess(float(line[beside].max()) - floor, box_notes.WIDER_SHARE * top, seed)
+            # So does the last column of the box on that side, which they are compared with.
+            self.assertLess(float(line[x1 - 1]) - floor, box_notes.WIDER_SHARE * top, seed)
+            # In the other columns of the box, and on its darker side, the line is that
+            # of the rows counted.
+            np.testing.assert_allclose(line[:x1 - 1], plain[:x1 - 1])
+            self.assertEqual(counted, rows, seed)
+            self.assertEqual(_widened(image, [HELD]), [HELD], seed)
+            self.assertEqual(_note(image, [HELD]), [(0, 0)], seed)
+
+    def test_a_faint_band_on_a_membrane_that_rises_gently_is_not_named(self) -> None:
+        # A rise of 18 a column, to the right or to the left, under a band of 4000 in a
+        # box that holds it from foot to foot: at the side of the box the membrane stands
+        # a quarter of the band above the baseline of the box and goes on rising, and
+        # the noise makes it fall for a column or two here and there, as the flank of a
+        # band falls.  Read over the baseline of the box alone, one such box in seven
+        # was named "Band wider than its box".
+        named = 0
+        for per in (18.0, -18.0):
+            def slope(image: np.ndarray, per: float = per) -> None:
+                image += per * (np.arange(image.shape[1], dtype=np.float64) - 60.0)[None, :]
+
+            for seed in range(60):
+                image = _blot(tops=(4000.0,), seed=seed, more=slope)
+                self.assertEqual(_note(image, [HELD]), [(0, 0)], (per, seed))
+                self.assertEqual(_widened(image, [HELD]), [HELD], (per, seed))
+                named += self._over_the_baseline_alone(lambda: _note(image, [HELD])) != [(0, 0)]
+        self.assertGreaterEqual(named, 8)
+
+    def test_a_band_on_a_membrane_that_gets_lighter_is_still_followed_to_its_foot(self) -> None:
+        # The same slope under a strong band that goes on four columns past its box, on
+        # the lighter side: the side goes to the foot of the band, as on a level membrane.
+        def slope(image: np.ndarray) -> None:
+            image += 30.0 * (np.arange(image.shape[1], dtype=np.float64) - 60.0)[None, :]
+
+        true = TOP * (BAND_ROWS[1] - BAND_ROWS[0]) * (BAND[1] - BAND[0])
+        for seed in SEEDS:
+            image = _blot(seed=seed, more=slope)
+            (x, y, width, height), = _widened(image, [CUT])
+            self.assertTrue(BAND[1] <= x + width <= BAND[1] + 4, (seed, x, width))
+            net = profile_background(image, {"rect": (x, y, width, height)})["net"]
+            self.assertLessEqual(abs(net - true), 0.02 * true, (seed, x, width))
+            self.assertEqual(_note(image, [(x, y, width, height)]), [(0, 0)], seed)
+
+    @staticmethod
+    def _stretch_beside_the_band(seed: int) -> np.ndarray:
+        """A faint band; beside it a stretch six tenths as high in the same rows, on a smear down the lane.
+
+        The stretch runs from the band to a stronger band; the smear lies
+        under the stretch and the stronger band at every row, so the
+        membrane of those columns reads lighter than under the faint band.
+        """
+        top = 3000.0
+        image = np.zeros((80, 150))
+        image[BAND_ROWS[0]:BAND_ROWS[1], 40:80] += top
+        image[BAND_ROWS[0]:BAND_ROWS[1], 80:98] += 0.6 * top
+        image[BAND_ROWS[0]:BAND_ROWS[1], 98:125] += 1.6 * top
+        image = gaussian_filter(image, (1.5, 2.2))
+        image[:, 81:125] += 0.125 * top
+        image = 5000.0 + image
+        image += np.random.default_rng(seed).normal(0.0, 300.0, size=image.shape)
+        return np.clip(image, 0, 65535).astype(np.uint16)
+
+    def test_a_stretch_that_is_no_band_going_on_over_the_baseline_is_none_over_the_membrane(self) -> None:
+        # Beside the box the line stays level at three quarters of the band and then
+        # rises into the next band: over the baseline of the box the side lies in the
+        # low between two bands already, and stays.  Over the membrane of those columns
+        # the same stretch lies lower than the side of the box, as if the band came down
+        # to it, and that reading alone would move the side out on some of these blots
+        # (by 8 and by 13 columns).  It is asked second, and the side stays.
+        box = (36.0, 33.0, 44.0, 12.0)          # columns 36 to 79
+        alone = 0
+        for seed in range(10):
+            image = self._stretch_beside_the_band(seed)
+            self.assertEqual(_widened(image, [box]), [box], seed)
+            self.assertEqual(_note(image, [box]), [(0, 0)], seed)
+            self.assertEqual(self._over_the_baseline_alone(lambda: _widened(image, [box])), [box], seed)
+            found = profile_background(image, {"rect": box})
+            noise = pixel_noise(image)
+            baseline = (found["level"], found["rows"], found["kinds"])
+            plain, x0, x1, count, floor = box_notes.line_across(image, box, baseline=baseline)
+            line = box_notes.line_across(image, box, baseline=baseline, noise=noise)[0]
+            columns = list(range(x1, x1 + int(box[2] / 2)))
+            asked = (columns, float(plain[x0:x1].max()), noise / np.sqrt(count), floor)
+            self.assertEqual(
+                box_notes.goes_on_past(plain, *asked, float(plain[x1 - 1]), from_the_side=True)[1], None, seed,
+            )
+            alone += box_notes.goes_on_past(line, *asked, float(line[x1 - 1]), from_the_side=True)[1] is not None
+        self.assertGreaterEqual(alone, 1)
+
+    def test_a_side_never_goes_further_than_over_the_baseline_of_the_box_alone(self) -> None:
+        # Bands strong and faint, boxes that end on the band, on its flank and past its
+        # foot, on membranes that rise or fall across the lane, with and without a
+        # light stripe: no side lies further out than it does when no membrane is read
+        # beside the box, and no box is named that is not named then.
+        held_back = no_longer_named = moved = 0
+        for seed in range(160):
+            chance = np.random.default_rng(5000 + seed)
+            top = float(chance.choice([2500.0, 4000.0, 9000.0, TOP]))
+            per = float(chance.choice([-30.0, -18.0, 0.0, 18.0, 30.0]))
+            high = float(chance.choice([0.0, 0.05, 0.1, 0.2])) * top
+            at = int(chance.integers(72, 100))
+            left, right = int(chance.integers(30, 46)), int(chance.integers(72, 92))
+
+            def more(image: np.ndarray, per=per, high=high, at=at) -> None:
+                image += per * (np.arange(image.shape[1], dtype=np.float64) - 60.0)[None, :]
+                image[:, at:at + 9] += high
+
+            image = _blot(tops=(top,), seed=seed, more=more)
+            box = (float(left), 33.0, float(right - left), 12.0)
+            (x, _y, width, _height), = _widened(image, [box])
+            (ax, _ay, awidth, _aheight), = self._over_the_baseline_alone(lambda: _widened(image, [box]))
+            self.assertGreaterEqual(x, ax, (seed, box))
+            self.assertLessEqual(x + width, ax + awidth, (seed, box))
+            moved += (ax, awidth) != (box[0], box[2])
+            held_back += (x, width) != (ax, awidth)
+            note, = _note(image, [box])
+            alone, = self._over_the_baseline_alone(lambda: _note(image, [box]))
+            self.assertLessEqual(note[0], alone[0], (seed, box))
+            self.assertLessEqual(note[1], alone[1], (seed, box))
+            no_longer_named += any(alone) and not any(note)
+        # The blots do ask the question: sides are moved, some less far than before.
+        self.assertGreaterEqual(moved, 40)
+        self.assertGreaterEqual(held_back, 5)
+        self.assertGreaterEqual(no_longer_named, 3)
+
+    def test_where_the_membrane_beside_the_box_is_darker_the_line_is_as_it_was(self) -> None:
+        # A smear down the lane as far as the sides of the box: the membrane beside the
+        # box lies lower than under it, and nothing is taken off the line there.
+        def lane(image: np.ndarray) -> None:
+            image[:, int(CUT[0]):int(CUT[0] + CUT[2])] += 0.15 * TOP
+
+        for seed in SEEDS:
+            image = _blot(seed=seed, more=lane)
+            found = profile_background(image, {"rect": CUT})
+            line, x0, x1, _rows, _floor = box_notes.line_across(
+                image, CUT, baseline=(found["level"], found["rows"], found["kinds"]),
+                noise=pixel_noise(image),
+            )
+            self.assertEqual((x0, x1), (int(CUT[0]), int(CUT[0] + CUT[2])))
+            np.testing.assert_allclose(line, _line_of_the_rows(image, CUT, found["rows"]))
+
+    def test_a_membrane_no_higher_than_the_noise_takes_it_changes_nothing(self) -> None:
+        # A level membrane: the membrane of a column is read from six pixels of three
+        # rows at either end, and lies above that under the box as often as below it.
+        # A side is read over its own membrane only where it clearly lies higher as a
+        # whole, so on a level membrane the line beside the box is that of the rows
+        # counted: on each of the 600 sides here.
+        for seed in range(300):
+            image = _blot(seed=seed)
+            found = profile_background(image, {"rect": HELD})
+            line, _x0, _x1, _rows, _floor = box_notes.line_across(
+                image, HELD, baseline=(found["level"], found["rows"], found["kinds"]),
+                noise=pixel_noise(image),
+            )
+            np.testing.assert_allclose(line, _line_of_the_rows(image, HELD, found["rows"]), err_msg=str(seed))
+
+    def test_the_membrane_is_read_where_the_baseline_ends(self) -> None:
+        # Nothing in the rows that are counted; at the upper end of the baseline the
+        # membrane rises by 10 a column, at the lower end by 30.  Next to no noise.
+        image = np.zeros((60, 80))
+        columns = np.arange(80, dtype=np.float64)
+        image[9:12] = 10.0 * columns
+        image[39:42] = 30.0 * columns
+        box = (20.0, 16.0, 30.0, 19.0)          # rows 16 to 34, half way between rows 10 and 40
+        still = 1e-9
+
+        def read(kinds, noise: float | None = still) -> float:
+            """By how much a column the line falls on the lighter side of the box."""
+            line, x0, x1, rows, floor = box_notes.line_across(
+                image, box, baseline=(0.0, (10, 40), kinds), noise=noise,
+            )
+            self.assertEqual((floor, rows), (0.0, 19.0))
+            # In the box (but for its last column on the lighter side) and on its darker
+            # side nothing is taken off, nor past the fifteen columns that are looked at
+            # (half the width of the box).
+            self.assertEqual(float(np.abs(line[:x1 - 1]).max()), 0.0)
+            self.assertEqual(float(np.abs(line[x1 + 15:]).max()), 0.0)
+            return float(line[62] - line[52]) / 10.0
+
+        # A straight line between the two ends, at the rows of the box: half of each.
+        self.assertAlmostEqual(read(("valley", "valley")), -20.0, places=6)
+        self.assertAlmostEqual(read(None), -20.0, places=6)
+        # Cut off at the edge of the box at one end: level, at the height of the other.
+        self.assertAlmostEqual(read((box_notes.CUT_AT_THE_BOX, "valley")), -30.0, places=6)
+        self.assertAlmostEqual(read(("foot", box_notes.CUT_AT_THE_BOX)), -10.0, places=6)
+        # Cut off at both: no membrane is read, the line is that of the rows.
+        self.assertEqual(read((box_notes.CUT_AT_THE_BOX, box_notes.CUT_AT_THE_BOX)), 0.0)
+        # Without the noise of the image (or with a noise of nought: none could be told),
+        # or without the rows of the baseline, no membrane is read.
+        self.assertEqual(read(("valley", "valley"), noise=None), 0.0)
+        self.assertEqual(read(("valley", "valley"), noise=0.0), 0.0)
+        line, _x0, _x1, rows, _floor = box_notes.line_across(image, box, baseline=(0.0, None), noise=still)
+        self.assertEqual((float(np.abs(line).max()), rows), (0.0, 19.0))
+        # What is taken off a column is how far its membrane lies above that under the
+        # box (at the middle of the box, column 34.5, it is 20 a column), over the
+        # columns within two of it on that side: at the two ends of the side over the
+        # three there are, and off the last column of the box over the last five of
+        # the box.
+        line, _x0, x1, _rows, _floor = box_notes.line_across(image, box, baseline=(0.0, (10, 40), None), noise=still)
+        self.assertAlmostEqual(float(line[60]), -20.0 * (60 - 34.5), places=6)
+        self.assertAlmostEqual(float(line[50]), -20.0 * (51 - 34.5), places=6)
+        self.assertAlmostEqual(float(line[51]), -20.0 * (51.5 - 34.5), places=6)
+        self.assertAlmostEqual(float(line[64]), -20.0 * (63 - 34.5), places=6)
+        self.assertAlmostEqual(float(line[49]), -20.0 * (47 - 34.5), places=6)
+        # With six columns of room on that side (the next box begins there), those six;
+        # with three, none: nothing is asked about a side with so little room.
+        line, _x0, x1, _rows, _floor = box_notes.line_across(
+            image, box, baseline=(0.0, (10, 40), None), noise=still, room=(30.0, 6.0),
+        )
+        self.assertAlmostEqual(float(line[53]), -20.0 * (53 - 34.5), places=6)
+        self.assertEqual(float(np.abs(line[x1 + 6:]).max()), 0.0)
+        line, _x0, x1, _rows, _floor = box_notes.line_across(
+            image, box, baseline=(0.0, (10, 40), None), noise=still, room=(30.0, 3.0),
+        )
+        self.assertEqual(float(np.abs(line).max()), 0.0)
+        # A side is read so when its membrane clearly lies higher than under the box:
+        # the fifteen columns beside the box against its thirty, by more than four
+        # times the noise of that comparison.  Three rows weighted 1-2-1 at either
+        # end, half of each: 3/16 of the variance of one pixel a column.
+        self.assertEqual(box_notes.MEMBRANE_CLEAR, 4.0)
+        higher = 20.0 * (57 - 34.5)             # the mean of columns 50 to 64
+        of_noise = box_notes.MEMBRANE_CLEAR * np.sqrt((3.0 / 16.0) * (1.0 / 15.0 + 1.0 / 30.0))
+        for noise, read_so in ((0.9 * higher / of_noise, True), (1.1 * higher / of_noise, False)):
+            line, _x0, x1, _rows, _floor = box_notes.line_across(
+                image, box, baseline=(0.0, (10, 40), None), noise=noise,
+            )
+            self.assertAlmostEqual(float(line[60]), -20.0 * (60 - 34.5) if read_so else 0.0, places=6)
+            self.assertAlmostEqual(float(line[49]), -20.0 * (47 - 34.5) if read_so else 0.0, places=6)
+            self.assertEqual(float(np.abs(line[:x1 - 1]).max()), 0.0)
+
+    def test_the_ends_of_a_baseline_are_read_from_what_the_measurement_says(self) -> None:
+        from core import measure
+
+        for above in (measure.ANCHOR_VALLEY, measure.ANCHOR_STEP, measure.ANCHOR_TANGENT, measure.ANCHOR_SHOULDER):
+            for below in (measure.ANCHOR_VALLEY, measure.ANCHOR_SHOULDER):
+                text = measure.PROFILE_SOURCE.format(above=above, below=below)
+                self.assertEqual(box_notes.ends_named(text), (above, below))
+        self.assertEqual(box_notes.CUT_AT_THE_BOX, measure.ANCHOR_SHOULDER)
+        self.assertIsNone(box_notes.ends_named("strips: both sides"))
+        self.assertIsNone(box_notes.ends_named(None))
+        image = _blot(seed=0)
+        found = profile_background(image, {"rect": HELD})
+        self.assertEqual(box_notes.ends_named(found["source"]), tuple(found["kinds"]))
 
 
 class WalkAlongTheBandTests(unittest.TestCase):

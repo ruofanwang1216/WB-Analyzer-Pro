@@ -82,6 +82,9 @@ class QuantifyMixin:
         # What the boxes were before each change, newest last (see _quant_remember).
         self._quant_undo_stack: list[dict] = []
         self._quant_gesture_slot: int | None = None
+        # A lane count typed while no image was selected: it goes with the
+        # image the next region is dragged on.
+        self._quant_lanes_typed_unplaced = False
 
     @staticmethod
     def _new_quant_state() -> dict:
@@ -95,6 +98,7 @@ class QuantifyMixin:
             "cut_rows": 0,           # rows whose boxes the last Detect ended between two bands
             "detected": False,       # detection has run for this image
             "lanes_chosen": False,   # the user set Lanes before the first detection
+            "lanes_typed": False,    # the user gave this image's lane count in the Lanes field
             "lanes_from": None,      # "estimated" by Detect Band, or "set" in the Lanes field
         }
 
@@ -125,6 +129,10 @@ class QuantifyMixin:
         had_boxes = bool(previous["detected"] and previous["detections"])
         lane_count = previous["lane_count"] if previous["detected"] else None
         self._slot_states[slot_index]["quant"] = self._new_quant_state()
+        # A lane count the user typed is still theirs for the image as it is turned now.
+        self._slot_states[slot_index]["quant"]["lanes_typed"] = bool(
+            lane_count and previous.get("lanes_typed")
+        )
         self._quant_dirty_slots.discard(slot_index)
         # Boxes of the image as it was turned before would not fit it now.
         self._quant_forget_undo(slot_index)
@@ -470,25 +478,31 @@ class QuantifyMixin:
                     has_band = band_clarity.boxes_seen(
                         pixels, fitted, light_on_dark=light_on_dark, noise=noise,
                     )
-            for _round in range(2 if low_to_low else 1):
+            def top_and_bottom(boxes):
                 # A box that reaches onto the next band ends at the foot of its own.
                 # (In a dragged region every lane of the row alike, also the
                 # faintest, and only where the lanes of the row show that foot together.)
-                fitted = one_band_in_the_box(
-                    raw, fitted, rows_of, seen=None if low_to_low else has_band,
+                boxes = one_band_in_the_box(
+                    raw, boxes, rows_of, seen=None if low_to_low else has_band,
                     row_agrees=low_to_low, **placed,
                 )
-                fitted = end_where_counting_ends(raw, fitted, rows_of, **placed)
+                boxes = end_where_counting_ends(raw, boxes, rows_of, **placed)
                 if not low_to_low:
-                    break
+                    return boxes
                 # Beside a stronger band: from the low above the band to the low
                 # below it, and of a flat low the row nearest the band.
-                fitted = off_the_flat(raw, fitted, rows_of, **placed)
+                boxes = off_the_flat(raw, boxes, rows_of, **placed)
                 reached = from_low_to_low(
-                    raw, fitted, rows_of, image_height=float(size.height()), **placed,
+                    raw, boxes, rows_of, image_height=float(size.height()), **placed,
                 )
-                if reached != fitted:
-                    fitted = end_where_counting_ends(raw, reached, rows_of, **placed)
+                if reached != boxes:
+                    boxes = end_where_counting_ends(raw, reached, rows_of, **placed)
+                return boxes
+
+            for _round in range(2 if low_to_low else 1):
+                fitted = top_and_bottom(fitted)
+                if not low_to_low:
+                    break
                 # The sides once more, now that every box sits on its own band
                 # (a box that began on the flank of the band above was taken
                 # for an empty one, and kept the side Detect Band gave it).
@@ -511,6 +525,11 @@ class QuantifyMixin:
                 if met == fitted:
                     break
                 fitted = met
+            else:
+                # The sides were moved last: a baseline is found in the columns
+                # of its box, so its ends may now lie a row from where the box
+                # ends.  Top and bottom once more, for the sides the boxes have.
+                fitted = top_and_bottom(fitted)
         except Exception:  # placing boxes must never take the window down
             log.exception("Making the boxes hold their bands failed")
             return 0
@@ -788,15 +807,21 @@ class QuantifyMixin:
             loaded = self._loaded_slot_indices()
             index = loaded[0] if len(loaded) == 1 else None
         if index is None or not self._slot_states[index].get("path"):
+            self._quant_lanes_typed_unplaced = True
             return
         state = self._quant_state(index)
         lane_count = self.param_panel.get_lane_count()
+        self._quant_lanes_typed_unplaced = False
         if not state["detected"] and not state["detections"]:
             # Nothing was asked for yet: remember the count for Detect Band.
             state["lane_count"] = lane_count
             state["lanes_chosen"] = True
+            state["lanes_typed"] = True
             return
         self._quant_remember(index)
+        # From here on the regions dragged on this image take the count typed,
+        # and are not counted from the picture.
+        state["lanes_typed"] = True
         if state["whole_image"] or not state["regions"]:
             self._quant_detect_slot(index, lane_count=lane_count)
             self._quant_drop_empty_step(index)
@@ -812,17 +837,47 @@ class QuantifyMixin:
         self._quant_measure_slot(index)
 
     def _on_quant_region_drawn(self, slot_index: int, roi: QRectF) -> None:
-        """The user dragged a box round some bands: detect the lanes inside it."""
+        """The user dragged a box round some bands: detect the lanes inside it.
+
+        The lanes are counted from the picture, unless the user has typed a
+        lane count for this image: a typed count is used as it is.
+        """
         if not self._slot_states[slot_index].get("path"):
             return
         self._quant_remember(slot_index)
         state = self._quant_state(slot_index)
-        state["lane_count"] = self.param_panel.get_lane_count()
-        state["lanes_from"] = "set"
-        self._quant_detect_region(slot_index, roi, announce=True)
+        if self._quant_lanes_typed_unplaced:
+            state["lanes_typed"] = True
+            self._quant_lanes_typed_unplaced = False
+        counted = None if state["lanes_typed"] else self._lanes_counted_in(slot_index, roi)
+        if counted:
+            state["lane_count"] = int(counted["count"])
+            state["lanes_from"] = "estimated"
+        else:
+            state["lane_count"] = self.param_panel.get_lane_count()
+            state["lanes_from"] = "set"
+        self._quant_detect_region(slot_index, roi, announce=True, counted=counted)
         self._quant_show_slot(slot_index)
         self._quant_measure_slot(slot_index)
         self._quant_say_two_bands()
+
+    def _lanes_counted_in(self, slot_index: int, roi: QRectF) -> dict | None:
+        """The lanes of a dragged region, counted from the picture; None when none could be."""
+        from core.lane_count import lanes_in_region
+
+        pixels = self._quant_pixels(slot_index)
+        if pixels is None:
+            return None
+        try:
+            counted = lanes_in_region(
+                pixels,
+                (roi.x(), roi.y(), roi.width(), roi.height()),
+                light_on_dark=self._quant_image_polarity(slot_index, pixels),
+            )
+        except Exception:  # counting must never take the window down
+            log.exception("Counting the lanes inside the drawn box failed")
+            return None
+        return counted if counted["count"] else None
 
     def _quant_say_two_bands(self) -> None:
         """Say that boxes were ended between two bands, or still hold two.
@@ -926,6 +981,9 @@ class QuantifyMixin:
             "cut_rows": cut_rows, "light_on_dark": light_on_dark, "region": QRectF(roi),
         }
 
+    # A box that the whole row gives and a box that was placed are on the same
+    # band only where the narrower is at least this share of the wider.
+    SAME_LANE_WIDTH = 0.6
     # How often the boxes of a dragged region are placed again in the region
     # that their own row gives (``_settled_on_the_row``).
     SETTLE_PASSES = 4
@@ -1115,6 +1173,173 @@ class QuantifyMixin:
             placed = again
         return placed
 
+    def _read_with_its_row(
+        self, slot_index: int, pixels, placed: dict, kept: list[dict], roi: QRectF,
+    ) -> dict:
+        """The boxes of a dragged region, as the whole band row they lie on gives them.
+
+        Detect Band splits the region it is given evenly into its lanes
+        before it fits the boxes, so the same band dragged with two of its
+        neighbours and with eight could get a box that begins a column or two
+        further on, and a baseline that ends a row further on.  The band row
+        that the boxes just placed lie on is therefore read as a whole
+        (``lane_count.runs_of_the_row``): each of its runs of lanes that the
+        region holds a band of is boxed as if it had been dragged
+        (``_boxes_in_region``, ``_off_the_tail``, ``_settled_on_the_row``),
+        in the region that the row itself gives (its columns, and the rows
+        from the low above its bands to the low below them) and with the
+        lane count that it gives.
+        What comes of it does not go by where the dragged region begins and
+        ends, nor by how many lanes of the row it holds.
+
+        The boxes that this places on bands inside the dragged region (a box
+        in each of the columns from ``roi`` and the boxes that were placed)
+        take the place of the boxes that were placed: lane for lane where
+        there are as many, and on the rows of those that were placed;
+        otherwise each takes the place of the one box that is on its band
+        (each holds the middle column of the other, the narrower is at least
+        ``SAME_LANE_WIDTH`` of the wider, and they share half their rows),
+        and a box that was placed on a lane in which the row shows no band
+        stays as it is.  As many boxes as were placed are kept, in the same
+        lanes: the lane count, typed or counted, stays what it was.
+
+        All boxes stay as they were placed where the dragged region does not
+        hold the middle of the band row (it was dragged through the bands or
+        beside them: what it holds is the say of the user), where the row
+        cannot be read,
+        where a run of it does not give one box for each of its lanes or
+        gives boxes cut off at an edge, where a box of the row inside the
+        region is on the band of no box that was placed, or of two, and
+        where a box of the row would reach more than a column further into
+        the box beside it than the placed boxes did (the row then shows one
+        band where two lanes were boxed).
+        """
+        from core.lane_count import runs_of_the_row
+
+        canvas = self._image_panels[slot_index].canvas
+        size = canvas.image_scene_size()
+        frames = sorted(
+            placed["frames"],
+            key=lambda frame: frame["bands"][0]["band_rect"].left() if frame["bands"] else 0.0,
+        )
+        if size is None or not placed["found"] or any(len(f["bands"]) != 1 for f in frames):
+            return placed
+        how = dict(
+            pixels=pixels, noise=self._quant_pixel_noise(slot_index),
+            light_on_dark=bool(placed["light_on_dark"]),
+        )
+        region = self._region_round_the_row(frames, size, QRectF(placed["region"]), **how)
+        if region is None:
+            return placed
+        rects = [frame["bands"][0]["band_rect"] for frame in frames]
+        columns = (min(roi.left(), rects[0].left()), max(roi.right(), rects[-1].right()))
+        try:
+            row = runs_of_the_row(
+                pixels, (region.top(), region.bottom()), columns,
+                lane=float(np.median([rect.width() for rect in rects])),
+                at=float(np.median([rect.center().y() for rect in rects])),
+                light_on_dark=self._quant_image_polarity(slot_index, pixels),
+            )
+        except Exception:  # placing boxes must never take the window down
+            log.exception("Reading the whole band row failed")
+            return placed
+        if row is None:
+            return placed
+        # The row at which the boxes are placed: the middle of the band row.
+        middle = 0.5 * (row["row"][0] + row["row"][1] + 1)
+        if not roi.top() <= middle <= roi.bottom():
+            return placed       # the region was dragged through the bands, or beside them
+        given: list[dict] = []
+        cut_rows, light_on_dark = 0, placed["light_on_dark"]
+        for run in row["runs"]:
+            whole = QRectF(
+                run["left"], run["top"], run["right"] - run["left"], run["bottom"] - run["top"],
+            )
+            others = [
+                frame for frame in kept
+                if not any(whole.contains(band["band_rect"].center()) for band in frame["bands"])
+            ]
+            count = int(run["count"])
+            again = self._boxes_in_region(slot_index, pixels, whole, count, False, others, middle)
+            again = self._off_the_tail(slot_index, pixels, again, count, others)
+            again = self._settled_on_the_row(slot_index, pixels, again, count, False, others)
+            if not again["found"] or len(again["frames"]) != count:
+                return placed
+            if any(len(frame["bands"]) != 1 for frame in again["frames"]):
+                return placed
+            if self._cut_off_at_an_edge(slot_index, again, others):
+                return placed
+            given += [
+                frame for frame in again["frames"]
+                if columns[0] <= frame["bands"][0]["band_rect"].center().x() <= columns[1]
+            ]
+            cut_rows += int(again["cut_rows"])
+            light_on_dark = again["light_on_dark"]
+
+        given.sort(key=lambda frame: frame["bands"][0]["band_rect"].left())
+
+        def same_band(mine: QRectF, theirs: QRectF) -> bool:
+            rows = min(mine.bottom(), theirs.bottom()) - max(mine.top(), theirs.top())
+            return (
+                mine.left() <= theirs.center().x() <= mine.right()
+                and theirs.left() <= mine.center().x() <= theirs.right()
+                and self.SAME_LANE_WIDTH * theirs.width() <= mine.width()
+                <= theirs.width() / self.SAME_LANE_WIDTH
+                and rows >= 0.5 * min(mine.height(), theirs.height())
+            )
+        # Every box that the row gives inside the region takes the place of
+        # the one box that was placed on its band.
+        taken: dict[int, dict] = {}
+        if len(given) == len(frames):
+            # As many as were placed: lane for lane, where they are on the
+            # rows of the boxes that were placed.
+            shared = [
+                min(rect.bottom(), frame["bands"][0]["band_rect"].bottom())
+                - max(rect.top(), frame["bands"][0]["band_rect"].top())
+                >= 0.5 * min(rect.height(), frame["bands"][0]["band_rect"].height())
+                for rect, frame in zip(rects, given)
+            ]
+            if 4 * sum(shared) < 3 * len(shared):
+                return placed
+            taken = dict(enumerate(given))
+        else:
+            for frame in given:
+                on = [
+                    position for position, rect in enumerate(rects)
+                    if same_band(rect, frame["bands"][0]["band_rect"])
+                ]
+                if len(on) != 1 or on[0] in taken:
+                    return placed
+                taken[on[0]] = frame
+        if not taken:
+            return placed
+        # No box that the row gives may reach into the box beside it further
+        # than the two boxes that were placed there did: the row then shows
+        # one band where two lanes were boxed, and the placed boxes stay.
+        for position in range(len(frames) - 1):
+            if position not in taken and position + 1 not in taken:
+                continue
+            left = taken.get(position, frames[position])["bands"][0]["band_rect"]
+            right = taken.get(position + 1, frames[position + 1])["bands"][0]["band_rect"]
+            if left.right() - right.left() > max(0.0, rects[position].right() - rects[position + 1].left()) + 1.0:
+                return placed
+        chosen = []
+        for position, frame in enumerate(frames):
+            new = taken.get(position)
+            if new is None:
+                chosen.append(frame)
+                continue
+            # The band row is numbered as the boxes that were placed.
+            for band, old in zip(new["bands"], frame["bands"]):
+                band["row_index"] = old["row_index"]
+            new["row_index"] = frame.get("row_index")
+            new["lane_index"] = frame["lane_index"]
+            chosen.append(new)
+        return dict(
+            placed, frames=chosen, cut_rows=max(int(placed["cut_rows"]), cut_rows),
+            light_on_dark=light_on_dark,
+        )
+
     def _off_the_tail(
         self, slot_index: int, pixels, placed: dict, lane_count: int, kept: list[dict],
     ) -> dict:
@@ -1261,7 +1486,14 @@ class QuantifyMixin:
                 same += 1
         return same >= int(np.ceil(0.75 * len(before)))
 
-    def _quant_detect_region(self, slot_index: int, roi: QRectF, *, announce: bool) -> None:
+    def _quant_detect_region(
+        self, slot_index: int, roi: QRectF, *, announce: bool, counted: dict | None = None,
+    ) -> None:
+        """Box the bands of one region with the lane count of its image.
+
+        ``counted`` is what ``_lanes_counted_in`` gave where the lanes were
+        counted from the picture (it is told in the status bar).
+        """
         state = self._quant_state(slot_index)
         pixels = self._quant_pixels(slot_index)
         if pixels is None:
@@ -1305,6 +1537,9 @@ class QuantifyMixin:
             # row is told of the same way however it was dragged.
             result = dict(
                 result, adjacent_rows=list(placed_boxes["result"].get("adjacent_rows") or []),
+            )
+            placed_boxes = self._read_with_its_row(
+                slot_index, pixels, placed_boxes, kept, QRectF(roi),
             )
         lanes, found = placed_boxes["lanes"], placed_boxes["found"]
         if found:
@@ -1350,6 +1585,20 @@ class QuantifyMixin:
         canvas = self._image_panels[slot_index].canvas
         canvas.say_notice("")
         passed_over = int(result.get("rows_not_boxed") or 0) if found else 0
+        # How the lanes were counted, said after what was found.
+        if not counted:
+            how_counted = ""
+        elif counted.get("from") != "region" and counted["count"] != counted.get("own"):
+            how_counted = " " + tr(
+                "The lanes were counted on the clearer band row beside this one. "
+                "Wrong count? Change Lanes.",
+                self._language,
+            )
+        else:
+            how_counted = " " + tr(
+                "The lanes were counted from the picture. Wrong count? Change Lanes.",
+                self._language,
+            )
         if not found:
             self._status_bar.showMessage(tr(
                 "No bands were recognised, so the box was split into {count} equal lanes. "
@@ -1372,7 +1621,7 @@ class QuantifyMixin:
             self._status_bar.showMessage(tr(
                 "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
                 self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
-            ) + " " + said)
+            ) + " " + said + how_counted)
             canvas.say_notice(said)
         elif state["adjacent"] and result.get("include_adjacent"):
             self._status_bar.showMessage(tr(
@@ -1392,7 +1641,7 @@ class QuantifyMixin:
             self._status_bar.showMessage(tr(
                 "{lanes} lane(s) × {rows} band row(s) found in the box and measured.",
                 self._language, lanes=len(lanes), rows=max(1, len(result.get("rows") or [])),
-            ))
+            ) + how_counted)
 
     @staticmethod
     def _equal_split_lanes(roi: QRectF, lane_count: int) -> list[dict]:
@@ -1685,7 +1934,10 @@ class QuantifyMixin:
                 one = measured[position] if measured is not None else {}
                 baselines.setdefault(int(roi["band"]), []).append(
                     None if one.get("Background") is None
-                    else (one["Background"], one.get("Baseline rows"))
+                    else (
+                        one["Background"], one.get("Baseline rows"),
+                        box_notes.ends_named(one.get("Background from")),
+                    )
                 )
             numbers = sorted(by_row)
             found = box_notes.bands_wider(
@@ -1820,6 +2072,12 @@ class QuantifyMixin:
                     ),
                     reach=row_reach,
                     group=taller,
+                    # A row read between the lows of the lane curve (it stands
+                    # beside a stronger band): its blank boxes are read so too.
+                    between_the_lows=profiled and any(
+                        roi["profile"].get("beside_stronger") or roi["profile"].get("row_beside_stronger")
+                        for roi, _m in members
+                    ),
                     reach_of=(lambda box: reaches.get(tuple(float(v) for v in box), profile_reach(box[3])))
                     if profiled else None,
                 )
@@ -1839,7 +2097,7 @@ class QuantifyMixin:
     def _quant_measure_slot(self, slot_index: int, *, refresh: bool = True) -> None:
         """Measure every box of one image and hand the rows to the session."""
         from core.measure import (
-            METHOD_PROFILE, lane_curve, measure_all_lanes_in_array, set_baseline_reach,
+            METHOD_PROFILE, as_measured, lane_curve, measure_all_lanes_in_array, set_baseline_reach,
         )
 
         slot = self._slot_states[slot_index]
@@ -1866,6 +2124,19 @@ class QuantifyMixin:
             self._quant_correct_for_blank(slot_index, raw, band_rois, results)
             seen = self._quant_bands_seen(slot_index, band_rois)
             seen = self._quant_seen_on_the_curve(slot_index, raw, band_rois, results, seen)
+            if (
+                self._quant_session.background_method == METHOD_PROFILE
+                and len(results) == len(seen)
+            ):
+                # A box with nothing above its baseline holds no band, however
+                # its pixels stand out of what lies above and below it (the
+                # tail of a stronger band does).
+                seen = [
+                    bool(one) and not (
+                        m.get("Net IntDen") is not None and float(m["Net IntDen"]) <= 0
+                    )
+                    for one, m in zip(seen, results)
+                ]
             canvas.set_auto_bands_seen(seen)
             canvas.baseline_tip = tr(
                 "Click the box to see its baseline: its two ends as teal dashed lines, and "
@@ -1882,12 +2153,14 @@ class QuantifyMixin:
             if results and self._quant_session.background_method == METHOD_PROFILE:
                 for roi in mapped:
                     try:
-                        curves.append(
-                            lane_curve(
-                                raw, roi["profile"],
-                                light_on_dark=bool(roi.get("light_on_dark", True)),
-                            ) if "profile" in roi else None
-                        )
+                        # As the value in the table was read (``as_measured``).
+                        with as_measured():
+                            curves.append(
+                                lane_curve(
+                                    raw, roi["profile"],
+                                    light_on_dark=bool(roi.get("light_on_dark", True)),
+                                ) if "profile" in roi else None
+                            )
                     except Exception:
                         log.exception("The lane curve of a box could not be drawn")
                         curves.append(None)
@@ -1900,6 +2173,18 @@ class QuantifyMixin:
                 "below": tr("below the band", self._language),
             }
             canvas.set_auto_band_curves(curves)
+            if results and self._quant_session.background_method == METHOD_PROFILE:
+                # The ends marked on the image are those drawn on the card: the
+                # baseline of a box on a tail from the low where the band begins.
+                from gui.lane_curve_inset import shown_baseline_rows
+
+                marked = []
+                for m, curve in zip(results, curves):
+                    rows = m.get("Baseline rows")
+                    if rows and curve and curve.get("ends") and list(curve["ends"]) == [int(r) for r in rows]:
+                        rows = list(shown_baseline_rows(curve))
+                    marked.append(rows)
+                canvas.set_auto_band_baselines(marked)
             second, unboxed, divides = self._quant_box_notes(slot_index, band_rois)
             canvas.set_auto_band_divides(divides)
             wider = self._quant_bands_wider(slot_index, band_rois, results)
@@ -1926,6 +2211,9 @@ class QuantifyMixin:
                     box_width=roi["width"], box_height=roi["height"],
                     band_seen=band_seen,
                     second_band=doubled,
+                    # Bands brighter than the membrane, or darker (a chart of
+                    # box means says so: a darker band has a lower mean).
+                    light_on_dark=bool(roi.get("light_on_dark", True)),
                 )
                 by_row.setdefault(int(roi["band"]), []).append(measured)
             rows = [by_row[key] for key in sorted(by_row)]
@@ -1952,7 +2240,9 @@ class QuantifyMixin:
             # With one target protein the table also lists loading rows that
             # nothing is divided by yet, as it always did.
             key = shown if len(targets) > 1 else None
-            table.set_measured_rows(session.table(key), session.describe(key))
+            table.set_measured_rows(
+                {**session.table(key), **session.box_values(key)}, session.describe(key)
+            )
 
     def _quant_export_sheets(self) -> dict:
         """Extra sheets of the exported workbook: every box, and how it was measured."""
@@ -1964,80 +2254,143 @@ class QuantifyMixin:
         from core import provenance
         from core.measure import ROBUST_GROW_PX, ROBUST_SHIFT_PX
         from core.measure import METHOD_PROFILE
-        from core.quant_session import METRIC_NET, OTHER_METHOD_COLUMN, background_method_text
+        from core.quant_session import (
+            METRIC_MEAN, METRIC_NET, METRIC_RAW, METRIC_TEXT, OTHER_METHOD_COLUMN,
+            background_method_text,
+        )
 
         from core.normalization import error_label
 
         session = self._quant_session
         profiled = session.background_method == METHOD_PROFILE
         table = self._embedded_column_table
-        used = "Net volume (Net IntDen)" if session.metric == METRIC_NET else "Raw volume (IntDen)"
+        used = {
+            METRIC_NET: "Band intensity (net volume)",
+            METRIC_RAW: "Raw volume (IntDen)",
+            METRIC_MEAN: "Mean pixel value of the box (raw volume ÷ box area; the background "
+                         "is not subtracted)",
+        }[session.metric]
+        volume = METRIC_TEXT[session.metric]
+        # Not one target is divided (no loading control was measured, or every
+        # target is set to "Divide by: Nothing"): the sheet does not speak of
+        # a ratio that was never calculated.  A table typed by hand is divided
+        # by the row typed under the target, whatever the images hold.
+        targets = session.proteins(ROLE_TARGET)
+        divided = (
+            (table is not None and not table.auto_fill_enabled())
+            or not targets
+            or any(session.describe(protein.id)["reference"] for protein in targets)
+        )
+        # What the bars of a target that is not divided are.
+        from gui.figure_generation import CHART_RELATIVE
+
+        alone = [p for p in targets if not session.describe(p.id)["reference"]]
+        shows = CHART_RELATIVE
+        if alone and table is not None and table.auto_fill_enabled():
+            shows = table.undivided_chart()
+        not_divided = {
+            METRIC_MEAN: "mean pixel value of each target box (raw volume ÷ box area; the "
+                         "background is not subtracted), as measured",
+            METRIC_NET: "target band intensity as measured",
+            METRIC_RAW: "target raw volume as measured",
+            CHART_RELATIVE: f"target {volume} ÷ mean target {volume} of the control group",
+        }[shows]
+        dark_note = " (dark bands on a light membrane: a stronger band has a lower mean)"
+        if METRIC_MEAN in (shows, session.metric if shows == CHART_RELATIVE else shows) and any(
+            session.box_values(p.id)["dark_bands"] for p in alone
+        ):
+            not_divided += dark_note
+        if not divided:
+            chart_shows = not_divided[0].upper() + not_divided[1:]
+        else:
+            chart_shows = "Ratio ÷ mean ratio of the control group"
+            if session.metric == METRIC_MEAN and any(
+                session.box_values(p.id)["dark_bands"] for p in targets if p not in alone
+            ):
+                chart_shows += dark_note
+            if alone and shows != CHART_RELATIVE:
+                chart_shows += f" (a target that is not divided: {not_divided})"
         method = [
             ("Software", f"{APP_NAME} {provenance.version_text(VERSION)}"),
             ("Libraries", ", ".join(
                 f"{name} {version}" for name, version in provenance.library_versions().items()
             )),
             ("Exported", datetime.datetime.now().strftime("%Y-%m-%d %H:%M")),
-            ("Value in the table and chart", used),
+            ("Value in the table and chart" if shows in (session.metric, CHART_RELATIVE)
+             else "Value in the table", used),
             ("Raw volume (IntDen)", "Sum of the pixel values inside the band box"),
             ("Background (per px)", background_method_text(session.background_method)),
-            ("Net volume (Net IntDen)",
+            ("Band intensity (net volume)",
+             "The value the app shows as Band intensity: the area of the band's peak above "
+             "the baseline on the lane curve (with the lane profile background, the same "
+             "quantity as Area in the Gel Analyzer of ImageJ). "
              "What stands above the baseline, summed over the rows of the box only (the "
              "baseline itself may end outside the box; a band that reaches past its box is "
              "counted only as far as the box goes). A box that Detect Band ended between two "
              "bands, or that was made lower by hand, keeps the baseline of the box as it was "
              "(Baseline found on box)"
              if profiled else "Raw volume minus background per pixel × box area"),
-            ("Ratio", "Target net volume ÷ loading-control net volume of the same lane and replicate"
-                      if session.metric == METRIC_NET else
-                      "Target raw volume ÷ loading-control raw volume of the same lane and replicate"),
+            ("Ratio", f"Target {volume} ÷ loading-control {volume} of the same lane and replicate"
+                      if divided else
+                      f"Not calculated: no target is divided by a loading control. The data table "
+                      f"holds the target {volume} as measured"),
             *[
                 (f"Ratio: {protein.name}",
                  f"÷ {session.describe(protein.id)['reference_name']}"
                  if session.describe(protein.id)["reference"] else "not divided")
                 for protein in session.proteins(ROLE_TARGET) if protein.name
             ],
-            ("Chart", "Ratio ÷ mean ratio of the control group; bars show the mean, error bars the "
+            ("Chart", chart_shows
+                      + "; bars show the mean, error bars the "
                       + error_label(table.error_kind() if table is not None else "sd")
                       + " (sample SD, n − 1; SEM = SD ÷ √n; 95% CI = SEM × t)"),
             ("Pixel data", "Measured on the unmodified image file; display contrast, "
                            "rotation and flips do not change the pixel values"),
             ("Background from", "how each end of the baseline was found. valley: the lowest "
-                                "point between the band and what lies beside it; step: beside a "
+                                "point between the band and what lies beside it (beside bare "
+                                "membrane the baseline takes the level of that membrane, the mean "
+                                "of up to 5 rows from the valley outwards, not of the low "
+                                "itself, which is a low of the noise; the low itself where that "
+                                "mean lies further than 1.25 times the noise of the profile from "
+                                "it, because those rows are then not level membrane); step: beside a "
                                 "stronger band, the row where the fall of the profile stops and "
                                 "then goes on, at the same distance from the band in the lanes of "
                                 "its row (a second band follows with no dip); foot: no valley, "
                                 "the point where a line from the other end touches the profile; "
                                 "box edge: the band leans on a stronger band and is cut off at "
                                 "the edge of its box, or the top or bottom of the box was set by "
-                                "hand and there is no valley inside it on that side"
+                                "hand and there is no valley inside it on that side; along the "
+                                "tail: the box stands on the tail of a stronger band whose top "
+                                "lies 3 rows or more outside the box, and its baseline is not a "
+                                "level line but follows the lane curve from below, so that the "
+                                "tail itself is not counted"
              if profiled else   "both strips: the two agree; slope between the strips: the "
                                 "membrane gets brighter across the box and the level at the middle "
                                 "of the box is used; cleaner strip: the other strip touches other "
                                 "signal; one strip: the other side is at the image border or "
                                 "another box"),
             ("Box cuts band", "yes: the band reaches past the top and bottom of its box; what "
-                              "lies outside the box is not counted, so the net volume is of "
+                              "lies outside the box is not counted, so the band intensity is of "
                               "part of the band"
              if profiled else "yes: the band reaches past the top and bottom of its box, so the "
-                              "background strips lie on the band and the net volume is too low"),
-            ("Net volume low / high", f"Lowest and highest net volume when the box is measured again "
+                              "background strips lie on the band and the band intensity is too low"),
+            ("Band intensity low / high", f"Lowest and highest band intensity when the box is measured again "
                                       f"moved by {ROBUST_SHIFT_PX} px left, right, up and down and "
                                       f"with every side {ROBUST_GROW_PX} px further out or in "
                                       f"(26 boxes beside the drawn one, each with its own "
                                       + ("baseline)" if profiled else "background strips)")),
-            ("Net volume range (±%)", "Half of high − low, as a percentage of the net volume: how "
+            ("Band intensity range (±%)", "Half of high − low, as a percentage of the band intensity: how "
                                       "far the number depends on where exactly the box was drawn"),
             *([
-                ("Net volume low / high (sides only)",
-                 "Lowest and highest net volume when only the left and right edge of the box "
+                ("Band intensity low / high (sides only)",
+                 "Lowest and highest band intensity when only the left and right edge of the box "
                  "are moved: the boxes beside the drawn one are measured over the baseline of "
                  "the drawn box (the same first and last row), with their own columns. Where "
                  "the full range is much wider than this one, the value depends on where the "
                  "top and bottom of the box sit"),
             ] if profiled else []),
             (OTHER_METHOD_COLUMN[session.background_method],
-             "The net volume of the same box by the other background method ("
+             "The band intensity of the same box by the other background method ("
              + ("the strips above and below the box, as in version 1.0; empty where no strip is free"
                 if profiled else "a baseline under the band on the lane profile")
              + "). For comparison only: nothing else in this export is worked out from it"),
@@ -2047,9 +2400,9 @@ class QuantifyMixin:
                       "quantify with caution: above the blank limit but under 4 times the "
                       "limit; above blank: 4 times the limit or more; or why there is no "
                       "blank limit (fewer than 50 blank boxes)"),
-            ("Blank limit (95th percentile)", "The 95th percentile of the net volumes of the "
+            ("Blank limit (95th percentile)", "The 95th percentile of the band intensities of the "
                                               "blank boxes of this row"),
-            ("Blank median", "What an empty box measures: the median net volume of the blank "
+            ("Blank median", "What an empty box measures: the median band intensity of the blank "
                              "boxes of this row. For information; it is not subtracted"),
             ("Blank boxes", "How many blank boxes of the kind of this box were measured for the row (at "
                             "most 1000 together): "
@@ -2064,8 +2417,10 @@ class QuantifyMixin:
                                "compared with blank boxes that ended the same way, every "
                                "other box with the others" if profiled else
                                "Blank boxes without a free strip are left out")),
-            ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
-                                 "holds no band or measures zero or less"),
+            *([
+                ("Ratio left empty", "No ratio is calculated for a lane whose loading-control box "
+                                     "holds no band or measures zero or less"),
+            ] if divided else []),
             ("Saturated pixels", "Pixels clipped at the signal end of the image's range inside the "
                                  "box (the largest value for bright bands, 0 for dark bands on a "
                                  "light ground); a band with saturated pixels is under-estimated"),
@@ -2077,7 +2432,8 @@ class QuantifyMixin:
                              "that band) a box is yes all the same when its lane profile has a "
                              "peak of its own: a valley on each side and the top 5 times the "
                              "noise of a row of the box above the baseline. A box that is not "
-                             "above blank stays no" if profiled else "")),
+                             "above blank stays no, and a box whose band intensity is zero or less "
+                             "is no: nothing stands above its baseline" if profiled else "")),
             ("Box coordinates", "x, y, width, height in pixels of the image as shown "
                                 "(after any rotation or flip)"),
         ]
@@ -2089,7 +2445,7 @@ class QuantifyMixin:
                 ("Baseline first row, last row",
                  "The two ends of the baseline, rows of the image as shown. Rows of the box "
                  "above the first or below the last are not under the baseline and are not "
-                 "counted: for such a box the net volume is not the raw volume minus "
+                 "counted: for such a box the band intensity is not the raw volume minus "
                  "background per pixel × area"),
                 ("Baseline found on box",
                  "First and last row (of the image as shown) of the taller box on which the "
@@ -2128,8 +2484,13 @@ class QuantifyMixin:
         # arrived at, groups without a valid ratio, values typed by hand.
         method += chart_facts(table.last_chart_records() if table is not None else [])
         notices = notice_lines(session.warnings(), LANG_EN)
+        boxes = session.records()
+        kept_boxes = self._kept_boxes()
+        if kept_boxes:
+            # The boxes of the densitometries kept from closed blots, as they were then.
+            boxes = [{**box, "Measured": "open at export"} for box in boxes] + kept_boxes
         return {
-            "Band measurements": pd.DataFrame(session.records()),
+            "Band measurements": pd.DataFrame(boxes),
             "Notices": pd.DataFrame(
                 [(number, line) for number, line in enumerate(notices, start=1)]
                 or [("", "No notice: nothing to check was found.")],

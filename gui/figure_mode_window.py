@@ -414,6 +414,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         """Another experiment is open: its figure may be built on entry again."""
         self._measured_figure_offered = False
 
+    def reset_auto_fit_margins(self) -> None:
+        """The margins of an Auto strip as a new window has them (Reset All)."""
+        self._auto_fit_h_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
+        self._auto_fit_v_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
+
     # ── Size marks ────────────────────────────────────────────────────────
 
     def _sync_size_marks_button(self) -> None:

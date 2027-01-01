@@ -9,6 +9,7 @@ import pandas as pd
 
 from core.quant_session import METRIC_NET, METRIC_RAW, ROLE_LOADING, ROLE_TARGET
 from gui.figure_generation import CONTROL_AUTOMATIC, CONTROL_CHOSEN
+from test_densitometry_workbook import sheet_table
 from test_lane_auto_detect import _synthetic_blot
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 
@@ -78,25 +79,24 @@ class ExportRecordTests(FlowCase):
 
         folder, record = self._export(window)
 
-        points = pd.read_excel(folder / "results.xlsx", sheet_name="Figure Calculations")
-        groups = pd.read_excel(folder / "results.xlsx", sheet_name="Figure Summary")
+        workbook = folder / "densitometry_results.xlsx"
+        ratios = sheet_table(workbook, "Ratio: ").iloc[0, 1:]
+        charted = sheet_table(workbook, "Chart values").iloc[0, 1:]
+        groups = sheet_table(workbook, "Chart summary")
         self.assertEqual(len(record["chart"]), 1)
         chart = record["chart"][0]
         self.assertEqual(chart["control_group"], "Group A")
         self.assertEqual(chart["control_group_is"], CONTROL_AUTOMATIC)
         self.assertEqual(chart["typed_over"], [])
-        self.assertEqual(set(points["Control group is"]), {CONTROL_AUTOMATIC})
-        self.assertEqual(len(chart["points"]), len(points))
-        self.assertEqual(len(points), 6)
-        for point, (_index, row) in zip(chart["points"], points.iterrows()):
-            self.assertEqual(point["group"], row["Group"])
-            self.assertAlmostEqual(point["ratio"], row["Target/Loading Ratio"], delta=1e-12)
-            self.assertAlmostEqual(point["relative_to_control"], row["Normalized Value"], delta=1e-12)
-        self.assertEqual(
-            [(group["group"], group["n"]) for group in chart["summary"]],
-            list(zip(groups["Group"], groups["Valid Replicates"])),
-        )
-        method = pd.read_excel(folder / "results.xlsx", sheet_name="Method")
+        self.assertEqual(len(chart["points"]), len(charted))
+        self.assertEqual(len(charted), 6)
+        for point, header, ratio, value in zip(chart["points"], charted.index, ratios, charted):
+            self.assertIn(f"({point['group']})", header)
+            self.assertAlmostEqual(point["ratio"], ratio, delta=1e-12)
+            self.assertAlmostEqual(point["relative_to_control"], value, delta=1e-12)
+        self.assertEqual(list(groups["Group"]), list(charted.index))
+        self.assertEqual([group["n"] for group in chart["summary"]], list(groups["n"]))
+        method = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Method")
         rows = dict(zip(method["Item"], method["Value"]))
         self.assertEqual(rows["Control group"], f"Group A ({CONTROL_AUTOMATIC}).")
         self.assertNotIn("Values typed by hand", rows)
@@ -116,16 +116,17 @@ class ExportRecordTests(FlowCase):
             "measured": measured, "used": 99999.0,
         }])
         self.assertEqual(chart["target"][0][1], 99999.0)
-        points = pd.read_excel(folder / "results.xlsx", sheet_name="Figure Calculations")
-        self.assertEqual(float(points["Target Band Intensity"][1]), 99999.0)
+        workbook = folder / "densitometry_results.xlsx"
+        self.assertEqual(float(sheet_table(workbook, "Target band intensity").iloc[0, 2]), 99999.0)
         self.assertAlmostEqual(
-            chart["points"][1]["relative_to_control"], points["Normalized Value"][1], delta=1e-12
+            chart["points"][1]["relative_to_control"],
+            sheet_table(workbook, "Chart values").iloc[0, 2], delta=1e-12,
         )
         # What was measured is still there, under data_table and in the band records.
         self.assertEqual(record["data_table"]["target"][0][1], measured)
         methods = (folder / "methods.txt").read_text(encoding="utf-8")
         self.assertIn("1 value of the data table was typed over the measured value", methods)
-        method = pd.read_excel(folder / "results.xlsx", sheet_name="Method")
+        method = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name="Method")
         rows = dict(zip(method["Item"], method["Value"]))
         self.assertEqual(
             rows["Typed over"], f"Replicate 1, Group B, target: measured {measured}, used 99999.0"
@@ -171,8 +172,8 @@ class ExportRecordTests(FlowCase):
         perk, erk = record["chart"]
         self.assertEqual([cell["used"] for cell in perk["typed_over"]], [77777.0])
         self.assertEqual(erk["typed_over"], [])
-        points = pd.read_excel(folder / "results.xlsx", sheet_name="Calculations (pERK)")
-        self.assertEqual(float(points["Target Band Intensity"][1]), 77777.0)
+        target = sheet_table(folder / "densitometry_results.xlsx", "Target band intensity", "pERK")
+        self.assertEqual(float(target.iloc[0, 2]), 77777.0)
         self.assertEqual(perk["target"][0][1], 77777.0)
         # Still on screen for the chart files written after the workbook, and afterwards.
         self.assertEqual(self._cell(window, 0, 1), "77777")

@@ -124,6 +124,8 @@ class UploadMixin:
         entry = self._converted_documents.pop(source_key, None)
         if not entry:
             return
+        self._unlisted_documents[source_key] = entry
+        self._forget_closed_blot(entry["source"])
         self._refresh_uploaded_files_list()
         self._status_bar.showMessage(
             f"Removed {entry['source'].name} from Uploaded Files.",
@@ -137,11 +139,19 @@ class UploadMixin:
         shown or written about the image names the document itself.
         """
         opened = Path(image_path).expanduser().resolve()
-        for entry in self._converted_documents.values():
+        for entry in (*self._converted_documents.values(), *self._unlisted_documents.values()):
             for tiff in entry.get("tiffs", []):
                 if Path(tiff).expanduser().resolve() == opened:
                     return Path(entry["source"])
         return Path(image_path)
+
+    def _viewer_file_of(self, source: str | Path) -> Path:
+        """The file the windows open for an imported one: the other way round of _source_file_for."""
+        imported = Path(source).expanduser().resolve()
+        for entry in self._converted_documents.values():
+            if entry.get("display_tiff") and Path(entry["source"]).expanduser().resolve() == imported:
+                return Path(entry["display_tiff"])
+        return imported
 
     def _load_converted_tiff_into_viewer(
         self,
@@ -216,6 +226,8 @@ class UploadMixin:
         )
         # Nothing is detected on import: the user picks the blot and asks for it.
         self._quant_show_open_slots()
+        # A blot that was open before has its boxes, roles and names again.
+        self._restore_reopened_blot(slot_index)
         log.info(
             "TIFF load finished in viewer slot %d (%s): %s",
             slot_index + 1,

@@ -25,7 +25,19 @@ ROLES = (ROLE_TARGET, ROLE_LOADING, ROLE_IGNORE)
 # What goes into the data table and the chart.
 METRIC_NET = "net"   # band volume minus local background (default)
 METRIC_RAW = "raw"   # band volume as measured
-_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen"}
+METRIC_MEAN = "mean"  # mean pixel value of the box (raw volume ÷ area, background included)
+_METRIC_COLUMN = {METRIC_NET: "Net IntDen", METRIC_RAW: "IntDen", METRIC_MEAN: "Mean"}
+# The one value the data table and the chart offer.  The raw volume and the
+# mean stay in the exported tables, for checking; a file saved with one of
+# them chosen opens with the band intensity.
+METRICS = (METRIC_NET,)
+# As the screen names them, and as a sentence does.  "Band intensity" is the
+# net volume: the area of the peak above the baseline, as the Gel Analyzer of
+# ImageJ reports under "Area".
+METRIC_LABEL = {METRIC_NET: "Band intensity", METRIC_RAW: "Raw volume", METRIC_MEAN: "Mean"}
+METRIC_TEXT = {
+    METRIC_NET: "band intensity", METRIC_RAW: "raw volume", METRIC_MEAN: "mean pixel value",
+}
 
 BACKGROUND_METHOD_TEXT = {
     METHOD_PROFILE: (
@@ -38,7 +50,12 @@ BACKGROUND_METHOD_TEXT = {
         "for a band beside a stronger band, to the step where its fall stops and then goes "
         "on, at the same distance from the band in the lanes of its row; "
         "where the band leans on a stronger band with no dip between them, a level line from "
-        "the other end, cut off at the box edge) and the net volume is what stands above it"
+        "the other end, cut off at the box edge; where the top of that stronger band lies 3 "
+        "rows or more outside the box, the box stands on its tail and the baseline is the "
+        "lowest line under the lane profile between the two ends, so that the tail itself is "
+        "not counted; in a band row beside a stronger band the ends of the baseline are "
+        "read on the unsmoothed lane profile, at its lowest row within one row of each end) "
+        "and the band intensity is what stands above it"
     ),
     METHOD_STRIPS: (
         "Strips (as in version 1.0): median of the strips directly above and below each box; "
@@ -148,8 +165,8 @@ TOP_BOTTOM_TIMES = 3.0
 
 # The net volume by the other background method, in the export only.
 OTHER_METHOD_COLUMN = {
-    METHOD_PROFILE: "Net volume, strips method (for comparison)",
-    METHOD_STRIPS: "Net volume, lane profile (for comparison)",
+    METHOD_PROFILE: "Band intensity, strips method (for comparison)",
+    METHOD_STRIPS: "Band intensity, lane profile (for comparison)",
 }
 
 
@@ -165,6 +182,7 @@ class BandRow:
     replicate: int | None = None         # None for ignored rows
     name: str = ""                       # the protein, as typed ("" until named)
     divided_by: tuple[str, int] | None = None   # key of the row this target is divided by
+    variant: str = ""                    # tells unnamed proteins of one role apart (see _numbered_rows)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -173,7 +191,7 @@ class BandRow:
     @property
     def protein(self) -> str:
         """The protein this row belongs to (see ``protein_id``); "" when ignored."""
-        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name)
+        return "" if self.role == ROLE_IGNORE else protein_id(self.role, self.name) + self.variant
 
     @property
     def lane_count(self) -> int:
@@ -385,10 +403,11 @@ class Protein:
     role: str
     name: str                            # as typed on its first row, "" when unnamed
     rows: list[BandRow] = field(default_factory=list)
+    variant: str = ""
 
     @property
     def id(self) -> str:
-        return protein_id(self.role, self.name)
+        return protein_id(self.role, self.name) + self.variant
 
 
 @dataclass
@@ -556,7 +575,7 @@ class QuantSession:
         images have now (they are opened from another place).
         """
         image_keys = image_keys or {}
-        if state.get("metric") in (METRIC_NET, METRIC_RAW):
+        if state.get("metric") in METRICS:
             self.metric = state["metric"]
         if state.get("background_method") in BACKGROUND_METHODS:
             self.background_method = state["background_method"]
@@ -624,7 +643,8 @@ class QuantSession:
             self._names.pop(key, None)
         if before is None or before.role == ROLE_IGNORE:
             return
-        old_id, new_id = before.protein, protein_id(before.role, name)
+        old_id = before.protein
+        new_id = protein_id(before.role, name) + ("" if name else before.variant)
         if old_id == new_id or any(row.protein == old_id for row in self._numbered_rows()):
             return
         # The protein was renamed as a whole: what was said about it stays true.
@@ -718,6 +738,26 @@ class QuantSession:
                     role=role,
                     name=self._names.get(key, ""),
                 ))
+        # Rows without a name are one protein only while they have the same
+        # number of lanes: a blot of three lanes is no replicate of a blot of
+        # nine (Skye, Dec 31 2026: two pairs of blots open at once were made
+        # one table of two replicates).  One lane more or less is still the
+        # same experiment (a lane without a box).  The first number of lanes
+        # met keeps the plain id; the others are proteins of their own.  A
+        # name typed by the user says which rows belong together, whatever
+        # their lanes.
+        lane_groups: dict[str, list[int]] = {}
+        for row in out:
+            if row.role == ROLE_IGNORE or row.name or not row.lane_count:
+                continue
+            groups = lane_groups.setdefault(row.role, [])
+            lanes = next((n for n in groups if abs(n - row.lane_count) <= 1), None)
+            if lanes is None:
+                lanes = row.lane_count
+                groups.append(lanes)
+            if lanes != groups[0]:
+                # Two spaces: no typed name holds them (see ``name_key``).
+                row.variant = f"  {lanes} lanes"
         counted: dict[str, int] = {}
         for row in out:
             if row.role != ROLE_IGNORE:
@@ -735,7 +775,7 @@ class QuantSession:
                 continue
             protein = proteins.get(row.protein)
             if protein is None:
-                protein = proteins[row.protein] = Protein(row.role, row.name)
+                protein = proteins[row.protein] = Protein(row.role, row.name, variant=row.variant)
             protein.rows.append(row)
         return proteins
 
@@ -756,6 +796,11 @@ class QuantSession:
         images = {row.image_key for row in target.rows}
         for loading in loadings:
             if any(row.image_key in images for row in loading.rows):
+                return loading.id
+        # Else one with as many lanes: the loading blot of a target blot of nine lanes has nine.
+        lanes = {row.lane_count for row in target.rows}
+        for loading in loadings:
+            if any(abs(row.lane_count - count) <= 1 for row in loading.rows for count in lanes):
                 return loading.id
         return loadings[0].id if loadings else None
 
@@ -818,14 +863,11 @@ class QuantSession:
 
     # ── Data table ────────────────────────────────────────────────────────────
 
-    def table(self, protein: str | None = None) -> dict[str, Any]:
-        """Values for the data table of one target protein (the first by default).
+    def _table_pairs(self, protein: str | None = None):
+        """The rows of the data table of one target protein, and its number of lanes.
 
-        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...],
-        "below_blank": [...]}``
-        where each list has ``r`` entries, each a list of ``n`` values (None
-        for a lane without a usable value) or None when that row is missing.
-        "loading" holds the rows the target is divided by, whatever they are.
+        One (target row, the row it is divided by) pair per replicate; either
+        may be None.
         """
         rows = self.rows()
         by_key = {row.key: row for row in rows}
@@ -850,6 +892,22 @@ class QuantSession:
         lanes = max(
             (max(row.values(self.metric), default=0) for row in used), default=0
         )
+        return pairs, lanes
+
+    def table_rows(self, protein: str | None = None) -> list[tuple[BandRow | None, BandRow | None]]:
+        """The band rows behind each replicate of ``table()``: (target row, row it is divided by)."""
+        return self._table_pairs(protein)[0]
+
+    def table(self, protein: str | None = None) -> dict[str, Any]:
+        """Values for the data table of one target protein (the first by default).
+
+        ``{"lanes": n, "replicates": r, "target": [...], "loading": [...],
+        "below_blank": [...]}``
+        where each list has ``r`` entries, each a list of ``n`` values (None
+        for a lane without a usable value) or None when that row is missing.
+        "loading" holds the rows the target is divided by, whatever they are.
+        """
+        pairs, lanes = self._table_pairs(protein)
 
         def line(row: BandRow | None, *, reference: bool = False) -> list[float | None] | None:
             if row is None:
@@ -877,19 +935,65 @@ class QuantSession:
             ],
         }
 
+    def box_values(self, protein: str | None = None) -> dict[str, Any]:
+        """Every kind of value of the target boxes of ``table()``, row by row.
+
+        ``{"box_values": {metric: [...]}, "net_below_blank": [...],
+        "dark_bands": bool}``.  Each metric (net volume, raw volume, mean) has
+        one entry per replicate of ``table()``: the value of every lane as in
+        the Band rows list, or None without a target row.  They do not depend
+        on the metric the table shows, so the chart can show another one.
+        "net_below_blank" marks the lanes whose net volume is not above
+        blank.  "dark_bands" is True when a target row lies on an image with
+        dark bands on a light ground: there a stronger band has a lower mean.
+        """
+        pairs, lanes = self._table_pairs(protein)
+
+        def lines(metric: str) -> list[list[float | None] | None]:
+            out: list[list[float | None] | None] = []
+            for row, _partner in pairs:
+                values = None if row is None else row.values(metric)
+                out.append(
+                    None if values is None
+                    else [values.get(lane) for lane in range(1, lanes + 1)]
+                )
+            return out
+
+        return {
+            "box_values": {metric: lines(metric) for metric in METRICS},
+            "net_below_blank": [
+                None if row is None
+                else [lane in row.blank_lanes for lane in range(1, lanes + 1)]
+                for row, _partner in pairs
+            ],
+            "dark_bands": any(
+                m.get("light_on_dark") is False
+                for row, _partner in pairs if row is not None for m in row.measurements
+            ),
+        }
+
     def describe(self, protein: str | None = None) -> dict[str, Any]:
         """Names for the data table of one target protein (the first by default).
 
         ``{"id", "name", "reference", "reference_name", "reference_role",
-        "unnormalized"}``; "reference" is None when there is nothing to divide
-        by, and "unnormalized" is True when that was chosen (Divide by: Nothing).
+        "unnormalized", "divided", "choices"}``; "reference" is None when there
+        is nothing to divide by, and "unnormalized" is True when that was
+        chosen (Divide by: Nothing).
+
+        "divided" says whether the table and the chart divide the target: they
+        do whenever it has something to be divided by.  A target with nothing
+        to divide it by (no loading control was measured, or Divide by:
+        Nothing) is shown as it was measured.  "choices" is everything the
+        target can be divided by, as ``(protein id, role, name)``, the loading
+        controls first.
         """
         proteins = self._proteins_of(self._numbered_rows())
         targets = [p for p in proteins.values() if p.role == ROLE_TARGET]
         chosen = proteins.get(protein) if protein else (targets[0] if targets else None)
         if chosen is None or chosen.role != ROLE_TARGET:
             return {"id": None, "name": "", "reference": None, "reference_name": "",
-                    "reference_role": None, "unnormalized": False}
+                    "reference_role": None, "unnormalized": False, "divided": True,
+                    "choices": []}
         reference = self._reference_of(chosen, proteins)
         other = proteins.get(reference) if reference else None
         return {
@@ -899,6 +1003,11 @@ class QuantSession:
             "reference_name": other.name if other else "",
             "reference_role": other.role if other else None,
             "unnormalized": self._references.get(chosen.id) == REFERENCE_NONE,
+            "divided": reference is not None,
+            "choices": [
+                (choice.id, choice.role, choice.name)
+                for choice in self.reference_choices(chosen.id)
+            ],
         }
 
     def warnings(self) -> list[tuple[str, dict[str, Any]]]:
@@ -1069,8 +1178,11 @@ class QuantSession:
 
     # ── Export ────────────────────────────────────────────────────────────────
 
-    def records(self) -> list[dict[str, Any]]:
-        """One flat record per measured box, traceable back to its image."""
+    def records(self, only: set[tuple[str, int]] | None = None) -> list[dict[str, Any]]:
+        """One flat record per measured box, traceable back to its image.
+
+        With ``only``, the boxes of these rows (``BandRow.key``) alone.
+        """
         out: list[dict[str, Any]] = []
         role_names = {ROLE_TARGET: "Target", ROLE_LOADING: "Loading control", ROLE_IGNORE: "Ignored"}
         rows = self.rows()
@@ -1084,6 +1196,8 @@ class QuantSession:
                     where += f" of {partner.image_name}"
                 divided_by[row.key] = f"{partner.name} ({where})" if partner.name else where.capitalize()
         for row in rows:
+            if only is not None and row.key not in only:
+                continue
             for index, m in enumerate(row.measurements, start=1):
                 out.append({
                     "Image": row.image_name,
@@ -1111,13 +1225,13 @@ class QuantSession:
                         "rows {:g} to {:g}".format(m["Baseline box"][0], m["Baseline box"][1] - 1)
                         if m.get("Baseline box") else ""
                     ),
-                    "Net volume (Net IntDen)": m.get("Net IntDen"),
-                    "Net volume low": m.get("Net low"),
-                    "Net volume high": m.get("Net high"),
-                    "Net volume range (±%)": net_range_percent(m),
-                    "Net volume low (sides only)": m.get("Net side low"),
-                    "Net volume high (sides only)": m.get("Net side high"),
-                    "Net volume range, sides only (±%)": net_range_percent(
+                    "Band intensity (net volume)": m.get("Net IntDen"),
+                    "Band intensity low": m.get("Net low"),
+                    "Band intensity high": m.get("Net high"),
+                    "Band intensity range (±%)": net_range_percent(m),
+                    "Band intensity low (sides only)": m.get("Net side low"),
+                    "Band intensity high (sides only)": m.get("Net side high"),
+                    "Band intensity range, sides only (±%)": net_range_percent(
                         m, "Net side low", "Net side high"
                     ),
                     OTHER_METHOD_COLUMN[self.background_method]: m.get("Net other"),

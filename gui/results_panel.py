@@ -52,14 +52,10 @@ _REFERENCE_COLUMN = 4
 _REPLICATE_COLUMN = 5
 _BAND_COLUMN = 6
 # What was measured in each box: column title, and its key in a measurement.
+# One value, as the Gel Analyzer of ImageJ gives one: the rest of what was
+# measured (area, mean, min, max, raw volume, background) is in the export.
 _VALUE_COLUMNS = (
-    ("Area (px)", "Area"),
-    ("Mean", "Mean"),
-    ("Min", "Min"),
-    ("Max", "Max"),
-    ("Raw volume", "IntDen"),
-    ("Background", "Background"),
-    ("Net volume", "Net IntDen"),
+    ("Band intensity", "Net IntDen"),
     ("Saturated pixels", "Saturated"),
 )
 _FIRST_VALUE_COLUMN = _BAND_COLUMN + 1

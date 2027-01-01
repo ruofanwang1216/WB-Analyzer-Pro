@@ -211,7 +211,7 @@ class PPTXExporterTests(unittest.TestCase):
                 int(placement.y(56.0) * EMU_PER_PT),
             )
 
-    def test_new_slide_uses_widescreen_and_keeps_natural_size_near_upper_left(self) -> None:
+    def test_new_slide_is_widescreen_and_the_figure_covers_half_of_it(self) -> None:
         with TemporaryDirectory() as tmp:
             path = f"{tmp}/centred.pptx"
             layout = self._layout()
@@ -245,7 +245,9 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(prs.slide_width, int(_PPTX_SLIDE_WIDTH_PT * EMU_PER_PT))
             self.assertEqual(prs.slide_height, int(_PPTX_SLIDE_HEIGHT_PT * EMU_PER_PT))
             placement = _fit_layout_to_slide(layout, 960.0, 540.0)
-            self.assertEqual(placement.scale, 1.0)
+            self.assertGreater(placement.scale, 1.0)
+            covered = (right - left) * (bottom - top) / (prs.slide_width * prs.slide_height)
+            self.assertAlmostEqual(covered, 0.5, places=2)
             self.assertAlmostEqual(left, 36.0 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
             self.assertAlmostEqual(top, 54.0 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
 
@@ -315,7 +317,7 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(result.slide_width, int(720.0 * EMU_PER_PT))
             self.assertEqual(result.slide_height, int(405.0 * EMU_PER_PT))
 
-    def test_append_slide_keeps_natural_size_near_upper_left(self) -> None:
+    def test_the_figure_of_an_appended_slide_is_sized_by_that_slide(self) -> None:
         with TemporaryDirectory() as tmp:
             path = f"{tmp}/existing-wide.pptx"
             prs = Presentation()
@@ -339,13 +341,11 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertLessEqual(right, result.slide_width)
             self.assertLessEqual(bottom, result.slide_height)
             placement = _fit_layout_to_slide(layout, 720.0, 405.0)
-            self.assertLess(placement.scale, 1.0)
+            covered = (right - left) * (bottom - top) / (result.slide_width * result.slide_height)
+            self.assertAlmostEqual(covered, 0.5, places=2)
+            self.assertGreater(placement.scale, 1.0)
             self.assertAlmostEqual(left, 28.8 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
             self.assertAlmostEqual(top, 40.5 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
-            self.assertLessEqual(
-                right - left,
-                720.0 * 0.36 * EMU_PER_PT + 2.0 * EMU_PER_PT,
-            )
 
     def test_export_image_writes_single_exact_snapshot_picture(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -371,10 +371,22 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(shapes[0].width, int(width * EMU_PER_PT))
             self.assertEqual(shapes[0].height, int(height * EMU_PER_PT))
             self.assertAlmostEqual(
-                shapes[0].width / prs.slide_width,
-                0.36,
+                shapes[0].width * shapes[0].height / (prs.slide_width * prs.slide_height),
+                0.5,
                 places=3,
             )
+
+    def test_a_long_flat_figure_goes_from_margin_to_margin(self) -> None:
+        """Skye, Dec 31 2026: five time points side by side took a third of the slide's width."""
+        left, _top, width, height = _fit_rect_to_slide(620.0, 95.0, 960.0, 540.0)
+        self.assertAlmostEqual(left, 960.0 - left - width)
+        self.assertGreater(width / 960.0, 0.9)
+        self.assertAlmostEqual(width / height, 620.0 / 95.0)
+
+    def test_a_figure_larger_than_the_slide_is_reduced_to_its_margins(self) -> None:
+        _left, top, _width, height = _fit_rect_to_slide(500.0, 1500.0, 960.0, 540.0)
+        self.assertLess(top + height, 540.0)
+        self.assertGreater(height / 540.0, 0.8)
 
 
 class PDFExporterTests(unittest.TestCase):

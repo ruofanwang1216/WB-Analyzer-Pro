@@ -1,9 +1,10 @@
 """The lane curve of the box that was clicked, with the baseline under its band.
 
 What the measurement did, shown the way a user of ImageJ's gel plot knows it:
-the lane as a curve (the rows above the band on the left), the straight
-baseline under the band, and the part that is counted, above the baseline
-inside the box.  Display only: nothing is measured here.
+the lane as a curve (the rows above the band on the left), the baseline
+under the band (a straight line; for a box on the tail of a stronger band a
+line that follows the curve from below), and the part that is counted, above
+the baseline inside the box.  Display only: nothing is measured here.
 """
 from __future__ import annotations
 
@@ -18,6 +19,41 @@ from gui import theming
 
 BOX_COLOR = "#D9773C"            # a selected band box on the image
 COUNTED_RGBA = (232, 168, 124, 150)
+
+
+def shown_baseline_rows(curve: dict, drawn: list | None = None) -> tuple[int, int]:
+    """First and last row of the baseline of ``curve`` as it is drawn.
+
+    The baseline of a box on the tail of a stronger band begins at the edge
+    of the box and lies on the curve of the tail itself as far as the low
+    before the band, and it may lie on the curve again after the band has
+    come back down to it: nothing is counted there.  It is drawn between the
+    two rows where it leaves the curve, so that its ends are seen where the
+    band begins and ends.  The value is not changed by it.  Every other
+    baseline is drawn between its two ends.
+    """
+    end_above, end_below = (int(row) for row in curve["ends"])
+    bent = curve.get("baseline")
+    kinds = curve.get("kinds")
+    if not bent or len(bent) < 3 or not kinds:
+        return end_above, end_below
+    if drawn is None:
+        drawn = curve["values"] if curve.get("lows") else (curve.get("smooth") or curve["values"])
+    first_row = int(curve["first_row"])
+
+    def touches(row: int) -> bool:
+        value = drawn[row - first_row] if 0 <= row - first_row < len(drawn) else None
+        line = float(bent[row - end_above])
+        return value is not None and abs(float(value) - line) <= 1e-6 * max(1.0, abs(line))
+
+    # At either end: also below the band, where the curve goes on falling a
+    # little after the band has come back down to its baseline.
+    above, below = end_above, end_below
+    while above + 1 < below and touches(above) and touches(above + 1):
+        above += 1
+    while below - 1 > above and touches(below) and touches(below - 1):
+        below -= 1
+    return above, below
 
 
 class LaneCurveInset(QWidget):
@@ -39,14 +75,11 @@ class LaneCurveInset(QWidget):
             "counted": "counted", "baseline": "baseline", "box": "box edges",
             "above": "above the band", "below": "below the band",
         }
-        #: True for a card that is painted on a page of the export: it then
-        #: has the colours of the light theme, whatever theme the window shows.
-        self.on_paper = False
         theming.on_change(self.update)
         self.hide()
 
     def _color(self, value) -> QColor:
-        return theming.paper_color(value) if self.on_paper else theming.color(value)
+        return theming.color(value)
 
     def set_curve(self, curve: dict | None, title: str = "") -> None:
         """Show the curve of one box (``core.measure.lane_curve``), or hide the card."""
@@ -101,35 +134,53 @@ class LaneCurveInset(QWidget):
         """The curve that is drawn: the lane profile smoothed over three rows.
 
         That is the curve on which the app finds the top of a band and the
-        valleys beside it, so the ends of the baseline lie on it.  (A curve
-        without it, from an older caller, is drawn as it is.)
+        valleys beside it, so the ends of the baseline lie on its rows (a
+        valley at the height of the membrane beside it, a little above the
+        low of the curve: ``measure.profile_background``).  (A curve without
+        it, from an older caller, is drawn as it is.)
         """
+        if curve.get("lows"):
+            # A band read between the lows of the lane curve itself
+            # (``measure.as_measured``): its baseline ends on that curve.
+            return curve["values"]
         return curve.get("smooth") or curve["values"]
 
     def _on_the_curve(self) -> tuple[bool, bool]:
         """Whether each end of the baseline lies on the curve.
 
-        A valley, a step and a foot do: the baseline ends at the point of the
-        curve for that row.  Not an end at the edge of the box (the band
+        A valley, a step and a foot do: the baseline ends at the middle of
+        that row (a step and a foot at the point of the curve, a valley at
+        the height of the membrane beside it, which is the mean of the curve
+        over a few rows and so a little off the point of the curve for the
+        one row).  Not an end at the edge of the box (the band
         leans on a stronger one and is cut off there), and not a curve that
-        does not say how its ends were found.
+        does not say how its ends were found.  The baseline of a box on the
+        tail of a stronger band follows the curve from below and begins on
+        it at both ends.
         """
         kinds = (self._curve or {}).get("kinds")
         if not kinds:
             return (False, False)
+        if (self._curve or {}).get("baseline"):
+            return (True, True)
         return (kinds[0] != ANCHOR_SHOULDER, kinds[1] != ANCHOR_SHOULDER)
+
+    def _shown_ends(self) -> tuple[int, int]:
+        """First and last row of the baseline as it is drawn (``shown_baseline_rows``)."""
+        return shown_baseline_rows(self._curve or {}, self._drawn(self._curve or {}))
 
     def end_marks(self) -> tuple[float, float] | None:
         """Where the baseline begins and ends along the lane.
 
-        At a valley, a step or a foot the baseline ends on the curve itself,
-        at the point of the curve for that row: nothing of that row stands
-        above it.  An end at the edge of the box is drawn out to the edge of
+        At a valley, a step or a foot the baseline ends at the middle of
+        that row, where the point of the curve is: next to nothing of that
+        row stands above it.  An end at the edge of the box is drawn out to
+        the edge of
         its row, as the line on the image is.
         """
         if self._curve is None:
             return None
-        end_above, end_below = self._curve["ends"]
+        end_above, end_below = self._shown_ends()
         on_above, on_below = self._on_the_curve()
         return (
             float(end_above) - (0.0 if on_above else 0.5),
@@ -147,7 +198,7 @@ class LaneCurveInset(QWidget):
         if self._curve is None:
             return None
         box_first, box_last = self._curve["box"]
-        end_above, end_below = self._curve["ends"]
+        end_above, end_below = self._shown_ends()
         on_above, on_below = self._on_the_curve()
         return (
             float(end_above) if on_above and box_first == end_above else box_first - 0.5,
@@ -234,7 +285,14 @@ class LaneCurveInset(QWidget):
                 plot.bottom() - (value - low) / (high - low) * plot.height(),
             )
 
+        # A box on the tail of a stronger band: its baseline follows the
+        # curve from below and is given row by row.
+        bent = [float(value) for value in curve.get("baseline") or ()]
+        bent_rows = end_above + np.arange(len(bent), dtype=float)
+
         def baseline(row):
+            if len(bent) > 1:
+                return np.interp(row, bent_rows, bent)
             if end_below > end_above:
                 return np.interp(row, (end_above, end_below), (line_above, line_below))
             return np.full(np.shape(row), line_above) if np.ndim(row) else line_above
@@ -290,7 +348,26 @@ class LaneCurveInset(QWidget):
             (mark_below, line_below + (mark_below - end_below) * step),
         )
         painter.setPen(QPen(teal, 2.0))
-        painter.drawLine(at(*ends[0]), at(*ends[1]))
+        if len(bent) > 1:
+            # Row by row between its two ends; out to the edge of the row at
+            # an end that lies on the box edge.
+            # (Drawn from where it leaves the curve of the tail: ``_shown_ends``.)
+            shown_above, shown_below = self._shown_ends()
+            ends = (
+                (mark_above, float(baseline(float(shown_above)))),
+                (mark_below, float(baseline(float(shown_below)))),
+            )
+            line = QPainterPath()
+            line.moveTo(at(*ends[0]))
+            for row, value in zip(bent_rows, bent):
+                if not shown_above <= row <= shown_below:
+                    continue
+                line.lineTo(at(float(row), value))
+            line.lineTo(at(*ends[1]))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(line)
+        else:
+            painter.drawLine(at(*ends[0]), at(*ends[1]))
         painter.setBrush(QBrush(teal))
         for row, value in ends:
             painter.drawEllipse(at(row, value), 3.0, 3.0)

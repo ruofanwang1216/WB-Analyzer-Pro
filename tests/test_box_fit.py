@@ -152,12 +152,15 @@ def test_a_box_that_begins_on_the_flank_of_a_stronger_band_is_moved_to_the_valle
             e for e, was_on in zip(errors, on_the_flank) if not was_on
         ]
         readings.append((errors[0], errors_after[0]))
-    # Cut off at the box edge, the weakest band read 54 to 292% too high, by
-    # where the box began; from the valley it reads the same wherever it began
-    # (low, as every band under a strong one: see Known limits).
+    # Cut off at the box edge, the weakest band is read over the line that
+    # follows the flank of the strong band (over a level line it read 54 to
+    # 292% too high, by where the box began): low, by where the box began.
+    # From the valley it reads the same wherever it began (low, as every band
+    # under a strong one: see Known limits).
     at_the_edge = [reading[0] for reading in readings]
     from_the_valley = [reading[1] for reading in readings]
-    assert max(at_the_edge) - min(at_the_edge) > 100.0
+    assert max(at_the_edge) < 0.0
+    assert 10.0 < max(at_the_edge) - min(at_the_edge) < 30.0
     assert max(from_the_valley) - min(from_the_valley) < 5.0
     assert -60.0 < min(from_the_valley) and max(from_the_valley) < 0.0
 
@@ -207,11 +210,12 @@ def test_a_box_whose_profile_only_falls_from_its_edge_stays_on_it():
 
 
 def measured_rows(image, boxes, rows_of=None):
-    """Net volume and the two ends of the baseline of each box, as the window measures them."""
+    """Band intensity and the two ends of the baseline of each box, as the window measures them."""
     rows_of = [1] * len(boxes) if rows_of is None else rows_of
     rois = [{"profile": {"rect": box}, "band": row} for box, row in zip(boxes, rows_of)]
     measure.set_baseline_reach(image, rois, noise=60.0)
-    found = [measure.profile_background(image, roi["profile"]) for roi in rois]
+    with measure.as_measured():
+        found = [measure.profile_background(image, roi["profile"]) for roi in rois]
     return [one["net"] for one in found], [one["rows"] for one in found]
 
 

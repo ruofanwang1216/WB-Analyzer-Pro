@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QComboBox, QLabel
 from core.normalization import ERROR_SEM
 from core.quant_session import ROLE_LOADING, ROLE_TARGET, protein_id
 from test_lane_auto_detect import _synthetic_blot
+from test_densitometry_workbook import sheet_table
 from test_quantify_flow import AMPLITUDES, CENTRES, FlowCase
 
 
@@ -132,19 +133,23 @@ class ProteinFlowTests(FlowCase):
         with tempfile.TemporaryDirectory() as parent:
             folder, written, _skipped = window.export_package(Path(parent))
             names = [name for name, _what in written]
-            self.assertIn("chart_pERK.pdf", names)
-            self.assertIn("chart_ERK.pdf", names)
-            self.assertNotIn("chart.pdf", names)
-            for name in ("chart_pERK.pdf", "chart_ERK.pdf"):
-                self.assertGreater((folder / name).stat().st_size, 0)
+            self.assertIn("densitometry_figures/", names)
+            self.assertEqual(
+                sorted(path.name for path in (folder / "densitometry_figures").iterdir()),
+                ["ERK.pdf", "ERK.tiff", "pERK.pdf", "pERK.tiff"],
+            )
 
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            self.assertEqual(list(sheets)[:6], [
-                "Data table (pERK)", "Calculations (pERK)", "Summary (pERK)",
-                "Data table (ERK)", "Calculations (ERK)", "Summary (ERK)",
-            ])
-            self.assertEqual(set(sheets["Calculations (pERK)"]["Divided by"]), {"Vinculin"})
-            self.assertEqual(set(sheets["Summary (ERK)"]["Protein"]), {"ERK"})
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            self.assertEqual(
+                list(sheets), ["Contents", "pERK", "ERK", "Calculations", "Band measurements", "Notices", "Method"]
+            )
+            workbook = folder / "densitometry_results.xlsx"
+            for name, row in (("pERK", 1), ("ERK", 2)):
+                sources = sheet_table(workbook, "Which blot", name)
+                self.assertEqual(
+                    list(sources.iloc[0]),
+                    ["Replicate 1", f"blot1.tif, row {row} ({name})", "blot1.tif, row 3 (Vinculin)"],
+                )
             boxes = sheets["Band measurements"]
             self.assertEqual(list(boxes["Protein"].unique()), ["pERK", "ERK", "Vinculin"])
             self.assertEqual(set(boxes[boxes["Protein"] == "ERK"]["Divided by"]), {"Vinculin (row 3)"})
@@ -162,6 +167,219 @@ class ProteinFlowTests(FlowCase):
             self.assertIn("Western blot of pERK and ERK, with Vinculin as the loading control", methods)
         # The chooser ends on the protein it showed before the export.
         self.assertEqual(table.current_protein(), protein_id(ROLE_TARGET, "ERK"))
+
+
+class WithAndWithoutLoadingControlTests(FlowCase):
+    """One band row is enough for a chart; a loading control can be left out of it."""
+
+    @staticmethod
+    def _labels(table) -> list[str]:
+        return [table._table.item(row, 1).text() for row in range(3)]
+
+    def test_one_target_row_alone_gets_its_table_and_chart(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+
+        self.assertEqual([row.role for row in self._rows(window)], [ROLE_TARGET])
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        # The values as measured, and each relative to the control group (the first group).
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+        relative = [float(self._cell(window, 2, group)) for group in range(6)]
+        self.assertEqual([self._cell(window, 1, group) for group in range(6)], [""] * 6)
+        for value, shown in zip(measured, relative):
+            self.assertAlmostEqual(shown, value / measured[0], delta=1e-4)
+        # Nothing to divide by: the chooser under the table is greyed and says why.
+        combo = table._divide_combo
+        self.assertFalse(combo.isHidden())
+        self.assertFalse(combo.isEnabled())
+        self.assertEqual(combo.currentText(), "Nothing")
+        self.assertFalse(table._divide_note.isHidden())
+
+    def test_one_target_row_alone_is_charted_as_measured_or_relative(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+
+        # The bars are the band intensities of the data table.
+        self.assertEqual(table.chart_shows(), "net")
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+        bars = [row["mean"] for row in table.chart_record()["summary"]]
+        for bar, value in zip(bars, measured):
+            self.assertAlmostEqual(bar, value, delta=0.006)
+        self.assertEqual(table._figure_style_config.y_title, "Band intensity (a.u.)")
+        items = [table._y_axis_combo.itemText(i) for i in range(table._y_axis_combo.count())]
+        self.assertEqual(items, ["Band intensity", "Relative"])
+
+        # Relative instead: the third row of the data table.
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        relative = [float(self._cell(window, 2, group)) for group in range(6)]
+        bars = [row["mean"] for row in table.chart_record()["summary"]]
+        for bar, shown in zip(bars, relative):
+            self.assertAlmostEqual(bar, shown, delta=1e-4)
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
+    def test_a_loading_control_brings_the_ratio_back_onto_the_chart(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+
+        self.assertIsNone(table._y_axis_combo)
+        self.assertEqual(table.chart_shows(), "relative")
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+        self.assertEqual(table.chart_shows(), "net")
+        self.assertEqual(table._y_axis_combo.currentText(), "Band intensity")
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Loading control"))
+        self._pump(0.05)
+        self.assertIsNone(table._y_axis_combo)
+        self.assertEqual(table._figure_style_config.y_title, "Relative Protein Level")
+
+    def test_the_loading_control_can_be_left_out_and_taken_back(self) -> None:
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        image = self._rows(window)[0].image_key
+        combo = table._divide_combo
+
+        self.assertEqual(
+            [combo.itemText(i) for i in range(combo.count())], ["Loading control", "Nothing"]
+        )
+        self.assertEqual(combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_note.isHidden())
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        ratios = [self._cell(window, 2, group) for group in range(6)]
+        measured = [float(self._cell(window, 0, group)) for group in range(6)]
+
+        combo.setCurrentIndex(combo.findText("Nothing"))
+        self._pump(0.05)
+
+        self.assertIsNone(self._rows(window)[0].divided_by)
+        self.assertEqual(self._labels(table), ["Target", "—", "Relative"])
+        self.assertEqual(self._cell(window, 1, 0), "")
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._divide_combo.currentText(), "Nothing")
+        for group, value in enumerate(measured):
+            self.assertAlmostEqual(
+                float(self._cell(window, 2, group)), value / measured[0], delta=1e-4
+            )
+
+        combo = table._divide_combo
+        combo.setCurrentIndex(combo.findText("Loading control"))
+        self._pump(0.05)
+
+        self.assertEqual(self._rows(window)[0].divided_by, (image, 2))
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertEqual([self._cell(window, 2, group) for group in range(6)], ratios)
+        self.assertTrue(table.has_generated_figure())
+
+    def test_a_loading_control_measured_later_is_divided_by_at_once(self) -> None:
+        window = self._open(self._one_row_blot(), self._one_row_blot([15000.0] * 6, seed=3))
+        table = window._embedded_column_table
+
+        # The second image is taken for the loading control of the first.
+        self.assertEqual([row.role for row in self._rows(window)], [ROLE_TARGET, ROLE_LOADING])
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertEqual(table._divide_combo.currentText(), "Loading control")
+        self.assertTrue(table._divide_combo.isEnabled())
+        self.assertTrue(table._divide_note.isHidden())
+
+    def test_the_export_of_a_target_alone_speaks_of_no_ratio(self) -> None:
+        window = self._open(self._one_row_blot())
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            self.assertTrue((folder / "densitometry_figures" / "Target 1.pdf").is_file())
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            workbook = folder / "densitometry_results.xlsx"
+            self.assertEqual(list(sheets)[0], "Target 1")
+            self.assertEqual(list(sheets["Target 1"].columns)[0], "Densitometry: Target (not divided)")
+            self.assertEqual(len(sheet_table(workbook, "Chart summary")), 6)
+            chart = sheet_table(workbook, "Chart values: Band intensity of each target band")
+            target = sheet_table(workbook, "Target band intensity")
+            # The row "Relative" of the Data table, whatever the chart shows.
+            self.assertEqual(chart.iloc[0, 1], 1.0)
+            self.assertAlmostEqual(chart.iloc[0, 2], target.iloc[0, 2] / target.iloc[0, 1])
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertTrue(method["Ratio"].startswith(
+                "Not calculated: no target is divided by a loading control."
+            ))
+            self.assertTrue(method["Chart"].startswith("Target band intensity as measured; "))
+            self.assertNotIn("Ratio left empty", method)
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            self.assertIn("is reported without normalization to a loading control", methods)
+            self.assertNotIn("The chart shows the mean pixel value", methods)
+            self.assertIn("not normalized to a loading control, as measured", methods)
+
+        # Relative to the control group instead: the wording of before.
+        table = window._embedded_column_table
+        table._y_axis_combo.setCurrentIndex(table._y_axis_combo.findText("Relative"))
+        self._pump(0.05)
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertTrue(method["Chart"].startswith(
+                "Target band intensity ÷ mean target band intensity of the control group; "
+            ))
+            chart = sheet_table(
+                folder / "densitometry_results.xlsx",
+                "Chart values: Target band intensity ÷ mean target band intensity",
+            )
+            self.assertEqual(chart.iloc[0, 1], 1.0)
+            methods = (folder / "methods.txt").read_text(encoding="utf-8")
+            self.assertNotIn("The chart shows the mean pixel value", methods)
+            record = json.loads((folder / "analysis_record.json").read_text(encoding="utf-8"))
+            self.assertEqual([p["divided_by"] for p in record["proteins"]], [None])
+
+    def test_a_table_typed_by_hand_keeps_the_wording_of_the_ratio(self) -> None:
+        window = self._open(self._one_row_blot())
+        table = window._embedded_column_table
+        # Loading values from elsewhere, typed under the measured target row.
+        table._auto_fill_checkbox.setChecked(False)
+        for group in range(6):
+            table._table.item(1, 2 + group).setText("5")
+        table.auto_generate_figure()
+
+        self.assertEqual(self._labels(table), ["Target", "Loading", "Ratio"])
+        self.assertTrue(table.has_generated_figure())
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertEqual(
+                method["Ratio"],
+                "Target band intensity ÷ loading-control band intensity of the same lane and replicate",
+            )
+            self.assertIn("Ratio left empty", method)
+            workbook = folder / "densitometry_results.xlsx"
+            self.assertTrue(
+                sheets[list(sheets)[0]].iloc[0, 0].startswith("Values typed by hand")
+            )
+            self.assertEqual(
+                list(sheet_table(workbook, "Divided by: loading control").iloc[0, 1:]), [5.0] * 6
+            )
+            self.assertEqual(
+                list(sheet_table(workbook, "Chart values: Ratio").iloc[:, 0]), ["Replicate 1"]
+            )
+
+    def test_the_export_of_a_divided_target_describes_the_ratio(self) -> None:
+        window = self._open(self._two_row_blot())
+
+        with tempfile.TemporaryDirectory() as parent:
+            folder, _written, _skipped = window.export_package(Path(parent))
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
+            self.assertEqual(
+                method["Ratio"],
+                "Target band intensity ÷ loading-control band intensity of the same lane and replicate",
+            )
+            self.assertTrue(method["Chart"].startswith("Ratio ÷ mean ratio of the control group; "))
+            self.assertIn("Ratio left empty", method)
+            self.assertEqual(
+                sheets[list(sheets)[0]].columns[0], "Densitometry: Target ÷ loading control"
+            )
 
 
 class _ReplicateCase(FlowCase):
@@ -217,11 +435,11 @@ class ErrorBarChoiceTests(_ReplicateCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            sheets = pd.read_excel(folder / "results.xlsx", sheet_name=None)
-            summary = sheets["Figure Summary"]
-            self.assertEqual(set(summary["Error bars on the chart"]), {"SEM"})
-            for sd, sem, n in zip(summary["Normalized SD"], summary["Normalized SEM"],
-                                  summary["Valid Replicates"]):
+            sheets = pd.read_excel(folder / "densitometry_results.xlsx", sheet_name=None)
+            summary = sheet_table(folder / "densitometry_results.xlsx", "Chart summary")
+            facts = sheets["Calculations"].iloc[:, :2].dropna().values.tolist()
+            self.assertIn(["Error bars", "SEM"], facts)
+            for sd, sem, n in zip(summary["SD"], summary["SEM"], summary["n"]):
                 self.assertEqual(n, 3)
                 self.assertAlmostEqual(sem, sd / 3 ** 0.5, places=9)
             method = dict(zip(sheets["Method"]["Item"], sheets["Method"]["Value"]))
@@ -261,11 +479,11 @@ class ErrorBarChoiceTests(_ReplicateCase):
 
         with tempfile.TemporaryDirectory() as parent:
             folder, _written, _skipped = window.export_package(Path(parent))
-            summary = pd.read_excel(folder / "results.xlsx", sheet_name="Figure Summary")
+            summary = sheet_table(folder / "densitometry_results.xlsx", "Chart summary")
 
-        self.assertTrue(summary["Normalized SD"].isna().all())
-        self.assertTrue(summary["Normalized SEM"].isna().all())
-        self.assertEqual(set(summary["Valid Replicates"]), {1})
+        self.assertTrue(summary["SD"].isna().all())
+        self.assertTrue(summary["SEM"].isna().all())
+        self.assertEqual(set(summary["n"]), {1})
 
 
 class DataPointsTests(_ReplicateCase):

@@ -72,6 +72,7 @@ from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
 from gui.main_window_experiment import ExperimentMixin
+from gui.main_window_densitometry import DensitometryMixin
 from core import experiment_file
 from gui.localization import MessageBox, set_dialog_language
 
@@ -81,7 +82,8 @@ _MAX_IMAGE_PANELS = 4
 
 
 class MainWindow(
-    QuantifyMixin, ExportMixin, ExperimentMixin, ImageOperationsMixin, UploadMixin, QMainWindow
+    QuantifyMixin, ExportMixin, ExperimentMixin, DensitometryMixin, ImageOperationsMixin,
+    UploadMixin, QMainWindow
 ):
     def __init__(self) -> None:
         super().__init__()
@@ -123,6 +125,9 @@ class MainWindow(
         self._direct_tiff_exts: set[str] = {".tif", ".tiff"}
         self._conversion_cache_dir = Path(tempfile.mkdtemp(prefix="wb_analyzer_tiff_cache_"))
         self._converted_documents: dict[str, dict] = {}
+        # Taken off Uploaded Files: a figure strip or an open window may still
+        # show one, and Export then needs the file it was imported from.
+        self._unlisted_documents: dict[str, dict] = {}
         self._main_splitter: QSplitter | None = None
         self._viewer_splitters: list[QSplitter] = []
         self._files_panel_collapsed = False
@@ -239,7 +244,7 @@ class MainWindow(
                 background-color: {COLOR_ACCENT_DARK};
                 border-color: {COLOR_ACCENT_DARK};
             }}
-            QPushButton#tutorial_btn {{
+            QPushButton#tutorial_btn, QPushButton#reset_all_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 15px; /* exact */
@@ -247,7 +252,7 @@ class MainWindow(
                 padding: 0px 14px;
                 font-size: 13px;
             }}
-            QPushButton#tutorial_btn:hover {{
+            QPushButton#tutorial_btn:hover, QPushButton#reset_all_btn:hover {{
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
@@ -370,17 +375,27 @@ class MainWindow(
         stretch.setStyleSheet("background: transparent;")
         tb.addWidget(stretch)
 
-        # One export for both workspaces: data, chart, figure, uncropped blots, methods.
+        # One export for both workspaces: data, chart, figure, uncropped blots, original files, methods.
         self._export_btn = QPushButton("Export")
         self._export_btn.setObjectName("export_btn")
         self._export_btn.setFixedHeight(30)
         self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._export_btn.setToolTip(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record."
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record."
         )
         self._export_btn.clicked.connect(self._on_export_requested)
         self._export_toolbar_action = tb.addWidget(self._export_btn)
+
+        # Ends this experiment and starts the next with an empty app.  "All"
+        # tells it from the Reset of the figure in Figure Layout.
+        self._reset_all_btn = QPushButton("Reset All")
+        self._reset_all_btn.setObjectName("reset_all_btn")
+        self._reset_all_btn.setFixedHeight(30)
+        self._reset_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._reset_all_btn.clicked.connect(lambda _checked=False: self._on_reset_all())
+        self._reset_all_toolbar_action = tb.addWidget(self._reset_all_btn)
 
         # Sun while dark (click for light), moon while light (click for dark).
         self._theme_toggle_btn = QToolButton()
@@ -971,7 +986,14 @@ class MainWindow(
         self._export_btn.setText(tr("Export", language))
         self._export_btn.setToolTip(tr(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record.",
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record.",
+            language,
+        ))
+        self._reset_all_btn.setText(tr("Reset All", language))
+        self._reset_all_btn.setToolTip(tr(
+            "Clear everything and start a new experiment, as if the app was just opened. "
+            "Asks to save first if something is not saved.",
             language,
         ))
         if self._video_tutorial_window is not None:
@@ -1274,7 +1296,10 @@ class MainWindow(
         # come back to the measurements kept here.
         table_window.metricChanged.connect(self._on_quant_metric_changed)
         table_window.proteinChanged.connect(lambda _protein: self._refresh_quant_results())
+        # "Divide by" under the data table is the choice of the Band rows list.
+        table_window.referenceChanged.connect(self._on_quant_reference_changed)
         table_window.set_export_sheets_provider(self._quant_export_sheets)
+        table_window.set_densitometry_provider(self._workbook_densitometries)
         self._embedded_column_table = table_window
         table_window.set_language(self._language)
         table_window._show_chart_placeholder()
@@ -1522,6 +1547,9 @@ class MainWindow(
         was_active = self._active_slot_index == slot_index
         if was_active:
             self._save_active_slot_state()
+        # Its boxes, roles and names come back when the blot is opened again.
+        self._keep_closed_blot(slot_index)
+        if was_active:
             self._active_slot_index = None
             self._image_path = None
             self._auto_detections = []

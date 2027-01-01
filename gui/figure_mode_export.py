@@ -4,6 +4,7 @@ Mixed into FigureModeWindow (gui.figure_mode_window); methods rely on its attrib
 """
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtWidgets import (
@@ -48,19 +49,24 @@ class FigureExportMixin:
     # ── Used by the app-wide Export ───────────────────────────────────────────
 
     def figure_crops(self) -> list[dict]:
-        """Every placed blot: its image file, its label and the cropped region."""
+        """Every placed blot: its image file, what the figure names it and the cropped region."""
         crops: list[dict] = []
         if self._project is None:
             return crops
-        for panel in self._project.panels:
-            for slot in panel.blot_slots:
+        hidden = self._canvas.hidden_text_keys()
+        for panel_index, panel in enumerate(self._project.panels):
+            headings = self._project.panel_headings(panel_index, hidden)
+            for slot_index, slot in enumerate(panel.blot_slots):
                 box = slot.bounding_box
                 if not slot.source_image_path or box is None:
                     continue
                 crops.append({
                     "image_path": slot.source_image_path,
-                    "label": slot.label,
+                    "label": self._project.shown_label(panel_index, slot_index),
+                    "headings": headings,
                     "box": (float(box.x), float(box.y), float(box.w), float(box.h)),
+                    "image_transform": slot.image_transform,
+                    "geometry_transform": slot.geometry_transform,
                 })
         return crops
 
@@ -72,12 +78,16 @@ class FigureExportMixin:
         """The resolution the figure is exported at as a picture (1200 dpi unless very large)."""
         return TIFFExporter.dpi_for_size(*self._canvas.page_size_pt(include_overflow=True))
 
-    def _write_figure_pdf(self, layout, path: str) -> None:
-        """The figure as a page with real text and lines, and the blot strips as pictures."""
+    def _write_figure_pdf(self, path: str) -> None:
+        """The figure as a page with real text and lines, and the blot strips as pictures.
+
+        The page is as large as everything on and beside the figure page: a
+        long row name of the condition table starts left of the page, and was
+        cut there while the PDF showed the bare page.
+        """
         PDFExporter().export_painted(
-            self._canvas.render_page,
-            layout.canvas_width_pt,
-            layout.canvas_height_pt,
+            partial(self._canvas.render_page, include_overflow=True),
+            *self._canvas.page_size_pt(include_overflow=True),
             path,
         )
 
@@ -100,7 +110,7 @@ class FigureExportMixin:
             return []
         layout = self._layout_with_annotations()
         pdf_path = folder / f"{stem}.pdf"
-        self._write_figure_pdf(layout, str(pdf_path))
+        self._write_figure_pdf(str(pdf_path))
         tiff_path = folder / f"{stem}.tiff"
         self._write_figure_tiff(str(tiff_path))
         written = [pdf_path, tiff_path]
@@ -120,7 +130,7 @@ class FigureExportMixin:
         if not path:
             return
         try:
-            self._write_figure_pdf(self._layout_with_annotations(), path)
+            self._write_figure_pdf(path)
             MessageBox.information(self, "Export PDF", f"Saved to:\n{path}")
         except Exception as exc:
             MessageBox.critical(self, "Export PDF", f"Export failed:\n{exc}")

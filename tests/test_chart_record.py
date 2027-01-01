@@ -19,6 +19,7 @@ from gui.figure_generation import (
     CONTROL_AUTOMATIC, CONTROL_CHOSEN, NO_VALID_RATIO_NOTE, NO_VALUE_MARK,
     TYPED_GROUPS_MAX, TYPED_REPLICATES_MAX, ColumnTableWindow,
 )
+from test_densitometry_workbook import sheet_table
 
 
 def _cell(table: ColumnTableWindow, row: int, group: int) -> str:
@@ -85,11 +86,11 @@ class EmptyGroupTests(TableCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "out.xlsx"
             table.export_table_xlsx(path)
-            summary = pd.read_excel(path, sheet_name="Figure Summary").set_index("Group")
+            summary = sheet_table(path, "Chart summary").set_index("Group")
 
-        self.assertTrue(pd.isna(summary.loc["Group B", "Normalized Mean"]))
-        self.assertEqual(int(summary.loc["Group B", "Valid Replicates"]), 0)
-        self.assertIn("n = 0", summary.loc["Group B", "Note"])
+        self.assertTrue(pd.isna(summary.loc["Lane 2 (Group B)", "Mean"]))
+        self.assertEqual(int(summary.loc["Lane 2 (Group B)", "n"]), 0)
+        self.assertEqual(summary.loc["Lane 2 (Group B)", "Note"], "No valid ratio")
 
     def test_a_measured_zero_is_a_mean_of_zero(self) -> None:
         # A target that measures nothing over a good loading band is a real 0.
@@ -333,8 +334,13 @@ class ChartRecordTests(TableCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "out.xlsx"
             table.export_table_xlsx(path)
-            points = pd.read_excel(path, sheet_name="Figure Calculations")
-            groups = pd.read_excel(path, sheet_name="Figure Summary")
+            tables = {
+                key: sheet_table(path, title) for key, title in (
+                    ("target", "Target band intensity"), ("divided_by", "Divided by: "),
+                    ("ratio", "Ratio: "), ("relative_to_control", "Chart values"),
+                )
+            }
+            groups = sheet_table(path, "Chart summary")
         records = table.last_chart_records()
 
         self.assertEqual(len(records), 1)
@@ -345,21 +351,20 @@ class ChartRecordTests(TableCase):
         self.assertEqual(record["target"], [[10.0, 21.0, 30.0], [12.0, 18.0, 0.0]])
         self.assertEqual(record["divided_by_values"], [[10.0, 10.0, None], [11.0, 9.0, 10.0]])
         self.assertEqual(record["typed_over"], [])
-        self.assertEqual(len(record["points"]), len(points))
-        for point, (_index, row) in zip(record["points"], points.iterrows()):
-            self.assertEqual((point["group"], point["replicate"]), (row["Group"], row["Replicate"]))
-            for key, column in (
-                ("target", "Target Band Intensity"),
-                ("divided_by", "Loading Control Intensity"),
-                ("ratio", "Target/Loading Ratio"),
-                ("relative_to_control", "Normalized Value"),
-            ):
-                self.assertAlmostEqual(point[key], float(row[column]), delta=1e-12, msg=key)
+        # Every point of the chart is in the sheet, and no other ratio is.
+        self.assertEqual(len(record["points"]), int(tables["ratio"].iloc[:, 1:].notna().values.sum()))
+        for point in record["points"]:
+            column = 1 + record["groups"].index(point["group"])
+            for key, frame in tables.items():
+                self.assertAlmostEqual(
+                    point[key], float(frame.iloc[point["replicate"] - 1, column]), delta=1e-12, msg=key
+                )
         self.assertEqual(len(record["summary"]), len(groups))
         for group, (_index, row) in zip(record["summary"], groups.iterrows()):
-            self.assertEqual((group["group"], group["n"]), (row["Group"], row["Valid Replicates"]))
+            self.assertIn(group["group"], row["Group"])
+            self.assertEqual(group["n"], row["n"])
             for key, column in (
-                ("mean", "Normalized Mean"), ("sd", "Normalized SD"), ("sem", "Normalized SEM"),
+                ("mean", "Mean"), ("sd", "SD"), ("sem", "SEM"),
             ):
                 if group[key] is None:
                     self.assertTrue(pd.isna(row[column]), key)
