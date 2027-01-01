@@ -1,7 +1,8 @@
-# Does a changed exposure change the band numbers? The app against ImageJ (Dec 30 2026)
+# Does a changed exposure change the band numbers? The app against ImageJ
 
-Pre-run on commit `bba0d6b` (dev app of Dec 30 2026), ImageJ 1.54p. To be made again on
-the release tag. Made with `benchmark/exposure_adjust.py` (one command, about 15 minutes);
+Formal run on **WB Analyzer Pro v1.1.0** (tag `v1.1.0`, commit `8f0a127`), ImageJ 1.54p,
+2027-01-01. Every table below is byte for byte the table of the pre-run of Dec 30 2026
+(commit `bba0d6b`), so the numbers of that pre-run stand. Made with `benchmark/exposure_adjust.py` (one command, about 15 minutes);
 the figure with `benchmark/exposure_adjust_figure.py`.
 
 ## What was done

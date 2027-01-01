@@ -49,7 +49,7 @@ sys.path.insert(0, str(ROOT / "benchmark"))
 from three_ways import ratio_errors  # noqa: E402  (the same scores as tables.md)
 
 # The newest pre-run tables; after the v1.1.0 tag, the folder of the run on the tag.
-DATA = ROOT / "benchmark" / "results" / "imagej_three_ways_dec30"
+DATA = ROOT / "benchmark" / "results" / "imagej_three_ways_v1.1.0"
 WIDTH_DATA = ROOT / "benchmark" / "results" / "band_width"  # width.csv of benchmark/width_series.py
 
 # One colour per way, the same in every panel; the app is the focal series.
@@ -110,7 +110,11 @@ def numbers_commit(given: str | None, folder: Path | None = None) -> str:
     readme = (folder or DATA) / "README.md"
     if not readme.exists():
         return "unknown"
-    found = re.search(r"at\s+`([0-9a-f]{7,40})`", readme.read_text(encoding="utf-8"))
+    text = readme.read_text(encoding="utf-8")
+    tag = re.search(r"tag\s+`(v\d+\.\d+\.\d+)`", text)
+    if tag:
+        return tag.group(1)
+    found = re.search(r"at\s+`([0-9a-f]{7,40})`", text)
     return found.group(1) if found else "unknown"
 
 
@@ -132,7 +136,12 @@ def tables_source(folder: Path | None = None) -> str:
 
 def stamp(fig, numbers: str, extra: str = "", headline: str | None = None) -> None:
     height = fig.get_figheight()
-    fig.text(0.0, -0.1 / height, f"DRAFT 草图 — 数字来自 commit {headline or numbers}，tag 之后要重跑",
+    which = headline or numbers
+    if re.fullmatch(r"v\d+\.\d+\.\d+", which):
+        words = f"DRAFT 草图 — 已画的 panel 是 {which} 的正式数字；红框 panel 仍缺数据，legend 待写"
+    else:
+        words = f"DRAFT 草图 — 数字来自 commit {which}，tag 之后要重跑"
+    fig.text(0.0, -0.1 / height, words,
              ha="left", va="top", fontsize=9, color="#000000", fontweight="bold")
     note = (f"Numbers: {tables_source()}, measured by the app at {numbers}" + (f" ({NOTE})" if NOTE else "")
             + f". Script at {script_commit()}." + (f" {extra}" if extra else ""))

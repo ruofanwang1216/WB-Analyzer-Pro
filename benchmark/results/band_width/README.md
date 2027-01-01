@@ -1,11 +1,11 @@
 # Share of a band that is measured as the band gets wider
 
-**Pre-run, not the final run.** Measured on 2026-12-30 by the app at `bba0d6b`
-(the code of the pre-run tables in `../imagej_three_ways_dec30/`), default
-settings, and ImageJ 1.54p on the same boxes. To be run again on the v1.1.0 tag.
-First measured on 2026-12-25 at `6ee69a8`: every box is the same now, ImageJ's
-columns are the same to the last digit, and the app's values moved by 3.1% at
-most (1,644 of the 1,718 boxed bands within 1%).
+Measured on 2027-01-01 by **WB Analyzer Pro v1.1.0** (tag `v1.1.0`, commit `8f0a127`),
+default settings, and ImageJ 1.54p on the same boxes: the formal run. `width.csv` is
+byte for byte the file of the pre-run of 2026-12-30 (app at `bba0d6b`), so every
+number of that pre-run stands. First measured on 2026-12-25 at `6ee69a8`: every box
+was the same then, ImageJ's columns the same to the last digit, and the app's values
+moved by 3.1% at most (1,644 of the 1,718 boxed bands within 1%).
 
 ```
 python benchmark/width_series.py WORK --ij /path/to/ij.jar

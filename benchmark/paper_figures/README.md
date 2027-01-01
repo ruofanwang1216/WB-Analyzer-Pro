@@ -1,9 +1,12 @@
 # Draft Results figures (Scientific Reports paper)
 
 `make_figures.py` draws the Results figures that can be made from data already in
-this repository. **All of them are drafts**: every PNG carries the stamp
-"DRAFT 草图 — 数字来自 commit XXX，tag 之后要重跑", with the app commit that measured the
-numbers, the commit of the tables and the commit of this script.
+this repository. **All of them are drafts** (legends not written, some panels still
+without data). Since Jan 1 2027 the numbers are those of the formal run on the release
+`v1.1.0`, and the stamp reads "DRAFT 草图 — 已画的 panel 是 v1.1.0 的正式数字；红框 panel
+仍缺数据，legend 待写"; a table measured by a development commit gives the older stamp
+"数字来自 commit XXX，tag 之后要重跑". The note under the stamp names the tables and the
+commit of this script.
 
 ```
 QT_QPA_PLATFORM=offscreen python benchmark/paper_figures/make_figures.py   # writes out/*.png
@@ -15,12 +18,12 @@ what is missing; no number is made up for them.
 
 ## Source of the numbers
 
-Only `{syn,under,real,added}.csv` of the newest pre-run, now
-`benchmark/results/imagej_three_ways_dec30/` (made by `benchmark/three_ways.py`; another
+Only `{syn,under,real,added}.csv` of the formal run on v1.1.0,
+`benchmark/results/imagej_three_ways_v1.1.0/` (made by `benchmark/three_ways.py`; another
 folder of such tables can be given with `--data`, and the constant `DATA` of the script
 names the default).
-The stamp takes the app commit from the first "at `xxxxxxx`" of the README beside the
-tables, or from `--numbers-commit`. Scores are computed with `three_ways.ratio_errors`,
+The stamp takes the version from "tag `vX.Y.Z`" in the README beside the tables, else
+the app commit from its first "at `xxxxxxx`", or `--numbers-commit`. Scores are computed with `three_ways.ratio_errors`,
 so they are the same as `tables.md`. `../results/summary_numbers.md` is **not** used:
 it was made with the dropped blank correction and the old Fiji macro.
 
@@ -41,6 +44,7 @@ No pixel of a real blot is drawn or committed here.
 | Dec 24 2026, afternoon | `40caedc` | lane-profile baseline, before the nearest-low baseline ends | `18285e5` |
 | Dec 24 2026, late evening | `6ee69a8` (the dev app of that evening) | + baseline that ends at the nearest low, same boxes however a row is dragged, lane count of a band with two ends, box sides moved out to the end of the band | pre-run `025b432` |
 | Dec 30 2026, night | `bba0d6b` (the dev app of that night) | + baseline along the tail of a stronger band, a band beside a stronger one read between the lows of the lane curve itself, membrane level at a valley end, a lane read with its whole band row | `../results/imagej_three_ways_dec30/`, `../results/band_width/` |
+| Jan 1 2027 (formal) | release `v1.1.0` (`8f0a127`) | the same measuring code as `bba0d6b` (what came after it does not measure) | `../results/imagej_three_ways_v1.1.0/`, `../results/band_width/`: every table byte for byte that of Dec 30, so the figures are the same |
 
 From the first to the second draft 3 of the 760 boxes of the made-up blots and 10 of
 the 234 boxes of the raw scans became wider; the weak bands under a strong one and the
