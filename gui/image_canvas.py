@@ -21,6 +21,9 @@ from PySide6.QtWidgets import (
 )
 
 from gui import theming
+from gui.canvas_notice import CanvasNotice
+from gui.view_navigation import handle_native_gesture, handle_wheel
+from gui.lane_curve_inset import LaneCurveInset
 from config.settings import (
     COLOR_ACCENT,
     COLOR_ACCENT_LIGHT,
@@ -266,9 +269,24 @@ BACKGROUND_STRIP_RGB = (46, 184, 178)
 BACKGROUND_STRIP_HEX = "#2EB8B2"
 
 
+def _same_rect(one: QRectF, other: QRectF, *, within: float = 1e-3) -> bool:
+    return all(abs(a - b) < within for a, b in zip(one.getRect(), other.getRect()))
+
+
+def _place(rect: QRectF) -> tuple[int, int, int, int]:
+    """Where a box is, on the whole pixels it is measured on."""
+    return (
+        round(rect.x()), round(rect.y()),
+        max(1, round(rect.width())), max(1, round(rect.height())),
+    )
+
+
 class EditableBandRectItem(QGraphicsRectItem):
     _HANDLE_MARGIN = 5.0
     _MIN_SIZE = 4.0
+    #: How many places a box remembers (see ``keep_group``): the first, where
+    #: it was made, and the latest.
+    _PLACES_KEPT = 16
 
     def __init__(self, rect: QRectF, image_rect: QRectF, notify_change, parent=None) -> None:
         super().__init__(QRectF(0, 0, rect.width(), rect.height()), parent)
@@ -284,6 +302,133 @@ class EditableBandRectItem(QGraphicsRectItem):
         self._start_pos = QPointF()
         self._hover_cursor_shape: Qt.CursorShape | None = None
         self._band_seen = True
+        self._limits_by_hand = False
+        self._group_rows: tuple[float, float] | None = None
+        # Where this box has been, and what its baseline was found on there.
+        self._held_at: dict[tuple[int, int, int, int], tuple[float, float] | None] = {}
+        # Where this box stood while another box of its row, the one the user
+        # was resizing, was at a given place (see ``stood_when``).
+        self._stood_at: dict[tuple[int, int, int, int], tuple[float, float, float, float]] = {}
+        # The box as it was before the user's last own change of it, until the
+        # row has followed (``ImageCanvas._equalize_selected_row_size``).
+        self.changed_from: QRectF | None = None
+        # "top" or "bottom" while the change of a drag of that edge is told on.
+        self.dragged_edge: str | None = None
+
+    def limits_by_hand(self) -> bool:
+        """Whether the user set the top or bottom of this box (or drew it)."""
+        return self._limits_by_hand
+
+    def set_limits_by_hand(self, by_hand: bool) -> None:
+        self._limits_by_hand = bool(by_hand)
+
+    def group_rows(self) -> tuple[float, float] | None:
+        """Top and bottom of the taller box the baseline of this box is found on.
+
+        Kept for a box that Detect Band ended between two bands, and for a box
+        the user shortened: the baseline stays under the whole group of bands,
+        and the rows of the box are summed.  None for any other box.
+        """
+        return self._group_rows
+
+    def set_group_rows(self, rows) -> None:
+        try:
+            top, bottom = float(rows[0]), float(rows[1])
+        except (TypeError, ValueError, IndexError):
+            self._group_rows = None
+            return
+        self._group_rows = (top, bottom) if bottom > top else None
+
+    def keep_group(self, before: QRectF, *, resized: bool, with_its_row: bool = False) -> None:
+        """The box was moved or resized by hand: what its baseline is found on follows.
+
+        A box that comes back to a place where it has been gets back what it
+        had there.  So an edit that is taken back by hand (an edge dragged out
+        and back, a box moved away and back) leaves no trace in the numbers.
+        Without that, the taller box of the way there counted as "the box as
+        it was" for a box made lower again, and the box and its row read a
+        little differently than before the edit.
+
+        ``with_its_row``: the box was not changed itself, it followed another
+        box of its row.
+        """
+        from core.measure import group_after_edit
+
+        if not with_its_row:
+            self.changed_from = QRectF(before)
+        now = self.scene_rect()
+        self._remember_place(before, self._group_rows)
+        here = _place(now)
+        if here in self._held_at:
+            self._group_rows = self._held_at[here]
+            return
+        self._group_rows = group_after_edit(
+            (before.top(), before.bottom()), self._group_rows, (now.top(), now.bottom()),
+            resized=resized,
+        )
+
+    def _remember_place(self, rect: QRectF, group: tuple[float, float] | None) -> None:
+        place = _place(rect)
+        self._held_at.pop(place, None)
+        self._held_at[place] = group
+        while len(self._held_at) > self._PLACES_KEPT:
+            # The oldest goes, but never the first: where the box was made.
+            del self._held_at[list(self._held_at)[1]]
+
+    def stood_when(self, place: tuple[int, int, int, int]) -> QRectF | None:
+        """Where this box stood while the resized box of its row was at ``place``."""
+        stood = self._stood_at.get(place)
+        return QRectF(*stood) if stood is not None else None
+
+    def remember_standing(self, place: tuple[int, int, int, int], rect: QRectF) -> None:
+        """This box stood at ``rect`` while the resized box of its row was at ``place``."""
+        self._stood_at.pop(place, None)
+        self._stood_at[place] = (rect.x(), rect.y(), rect.width(), rect.height())
+        while len(self._stood_at) > self._PLACES_KEPT:
+            # As in ``_remember_place``: the oldest goes, but never the first.
+            del self._stood_at[list(self._stood_at)[1]]
+
+    def held_places(self) -> str:
+        """Where the box has been and what it had there, as text (kept with the box).
+
+        ``x,y,width,height:top,bottom`` for each place, ``;`` between them;
+        nothing after the colon where the baseline was found on the box itself.
+        After a ``|``, where the box stood for a place of the resized box of
+        its row: ``x,y,width,height>x,y,width,height``.  Empty for a box that
+        was never moved or resized.
+        """
+        own = ";".join(
+            "{},{},{},{}:{}".format(*place, "" if group is None else f"{group[0]:g},{group[1]:g}")
+            for place, group in self._held_at.items()
+        )
+        followed = ";".join(
+            "{},{},{},{}>{}".format(*place, ",".join(repr(round(value, 4)) for value in stood))
+            for place, stood in self._stood_at.items()
+        )
+        return f"{own}|{followed}" if followed else own
+
+    def set_held_places(self, text) -> None:
+        own, _bar, followed = str(text or "").partition("|")
+        self._held_at = {}
+        for entry in own.split(";"):
+            try:
+                where, _colon, rows = entry.partition(":")
+                x, y, width, height = (int(value) for value in where.split(","))
+                group = tuple(float(value) for value in rows.split(",")) if rows else None
+            except ValueError:
+                continue
+            if group is None or (len(group) == 2 and group[1] > group[0]):
+                self._held_at[(x, y, width, height)] = group
+        self._stood_at = {}
+        for entry in followed.split(";"):
+            try:
+                where, _arrow, stood = entry.partition(">")
+                x, y, width, height = (int(value) for value in where.split(","))
+                left, top, wide, high = (float(value) for value in stood.split(","))
+            except ValueError:
+                continue
+            if wide > 0 and high > 0:
+                self._stood_at[(x, y, width, height)] = (left, top, wide, high)
 
     def set_band_seen(self, seen: bool) -> None:
         """False draws the box dashed: no band stands out of the background in it."""
@@ -410,13 +555,35 @@ class EditableBandRectItem(QGraphicsRectItem):
     def mouseReleaseEvent(self, event) -> None:
         moved = self.pos() != self._start_pos
         if self._active_handle is not None:
+            start, now = self._start_scene_rect, self.scene_rect()
+            if ("top" in self._active_handle or "bottom" in self._active_handle) and (
+                abs(now.top() - start.top()) > 1e-6 or abs(now.bottom() - start.bottom()) > 1e-6
+            ):
+                # The user chose where the band begins and ends.
+                self._limits_by_hand = True
+            self.keep_group(start, resized=True)
             self._active_handle = None
-            self._notify_change()
+            # Which of the top and bottom edge was dragged (the row follows
+            # with the same edge, see ``_equalize_selected_row_size``).
+            self.dragged_edge = (
+                "top" if abs(now.top() - start.top()) > 1e-6
+                else "bottom" if abs(now.bottom() - start.bottom()) > 1e-6
+                else None
+            )
+            try:
+                self._notify_change()
+            finally:
+                self.dragged_edge = None
             event.accept()
             return
 
         super().mouseReleaseEvent(event)
         if moved:
+            size = self.rect().size()
+            self.keep_group(
+                QRectF(self._start_pos.x(), self._start_pos.y(), size.width(), size.height()),
+                resized=False,
+            )
             self._notify_change()
 
     def _set_scene_rect(self, rect: QRectF) -> None:
@@ -518,8 +685,12 @@ class ImageCanvas(QGraphicsView):
     Left-click + drag  → draw a region; the main window finds the bands in it.
     Drag a band box    → move it; drag an edge to resize it.
     Space + drag       → pan the view.
-    Scroll wheel       → zoom (anchored at cursor).
+    Two-finger scroll  → move the picture; mouse wheel moves it up and down.
+    Pinch, or Ctrl/Cmd + wheel → zoom (anchored at cursor).
     """
+
+    _ZOOM_LOWEST = 0.1
+    _ZOOM_HIGHEST = 8.0
 
     roi_changed = Signal(QRectF)         # a region was drawn
     auto_rois_changed = Signal(list)     # edited auto detections
@@ -564,6 +735,14 @@ class ImageCanvas(QGraphicsView):
         self._same_size_rows = True
         self._auto_bg_strip_items: list[QGraphicsRectItem] = []
         self._bg_strips_visible = True
+        # Where the baseline of each box ends, as measured: (box, first row,
+        # last row) per box.  None: the background is read from the strips.
+        self._auto_band_baselines: list[tuple[tuple, int, int]] | None = []
+        self._auto_band_divides: list[tuple[tuple, list[int]]] = []
+        # The lane curve of each box, as measured (``core.measure.lane_curve``):
+        # shown for the box that is clicked.
+        self._auto_band_curves: list[tuple[tuple, dict]] = []
+        self._auto_baseline_items: list = []
         self._auto_quiet_lanes = False
         self._rotation_mode = False
         self._rotation_dragging = False
@@ -597,6 +776,16 @@ class ImageCanvas(QGraphicsView):
         theming.on_change(self._apply_theme_background)
         self.setMouseTracking(True)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
+        # The baseline of a box is shown where the box is clicked: its two
+        # ends on the image, and its lane curve on a card in the corner.
+        self._lane_curve_inset = LaneCurveInset(self, line_rgb=BACKGROUND_STRIP_RGB)
+        # What Detect Band did with a dragged region, said over the image.
+        self._notice = CanvasNotice(self)
+        self._scene.selectionChanged.connect(self._on_band_selection_changed)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+        super().resizeEvent(event)
+        self._place_lane_curve_inset()
 
     def _apply_theme_background(self) -> None:
         self.setBackgroundBrush(theming.color(theming.WELL_SOURCE))
@@ -700,8 +889,13 @@ class ImageCanvas(QGraphicsView):
         worker.finished.connect(self._on_image_load_finished)
         worker.error.connect(self._on_image_load_error)
         worker.cancelled.connect(self._on_image_load_cancelled)
+        # The worker is not deleted in its own thread (no ``deleteLater``): it
+        # is let go in ``_on_image_load_thread_destroyed``, in the thread of
+        # the window, once its thread has ended.  Deleted in its own thread it
+        # held one of Qt's signal locks while it waited for Python's lock; the
+        # window, holding Python's lock, at times waited for that same signal
+        # lock, and the app stood still for good.
         for terminal_signal in (worker.finished, worker.error, worker.cancelled):
-            terminal_signal.connect(worker.deleteLater)
             terminal_signal.connect(thread.quit, Qt.ConnectionType.DirectConnection)
         thread.finished.connect(thread.deleteLater)
         thread.destroyed.connect(self._on_image_load_thread_destroyed)
@@ -1279,10 +1473,13 @@ class ImageCanvas(QGraphicsView):
         Draw lane frames (blue) and band boxes (orange) from auto_detect_all()
         results. Clears any previous overlays first.
 
-        ``quiet_lanes`` (densitometry auto review) keeps everything except the
-        band boxes out of the way: lane borders become hairlines with no fill
-        and no "L" label, and the "#N" labels keep a constant on-screen size
-        above their box, so nothing is drawn over the band being measured.
+        ``quiet_lanes`` (Quantify & Plot) draws the band boxes only: no lane
+        frame and no "L" label, and the "#N" labels keep a constant on-screen
+        size above their box, so nothing is drawn over or round the band being
+        measured.  The lanes are still kept (``_auto_lane_frames``): a box
+        belongs to its lane whether or not the lane is drawn.  Nothing is
+        measured from a lane frame, and once the boxes of a row meet at the
+        lowest point between two bands a frame no longer lies on their sides.
         """
         self.clear_auto_overlays()
         if quiet_lanes is None:
@@ -1301,14 +1498,7 @@ class ImageCanvas(QGraphicsView):
         for lane in detections:
             lane_rect = lane["lane_rect"]
 
-            if quiet_lanes:
-                pen = QPen(QColor(90, 130, 160, 150), 1.0, Qt.PenStyle.DotLine)
-                pen.setCosmetic(True)
-                item = self._scene.addRect(lane_rect, pen, QBrush(Qt.BrushStyle.NoBrush))
-                item.setZValue(8)
-                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-                self._lane_items.append(item)
-            else:
+            if not quiet_lanes:
                 pen = QPen(QColor(COLOR_BAND_ROI), 1.5, Qt.PenStyle.DashLine)
                 item = self._scene.addRect(
                     lane_rect,
@@ -1318,16 +1508,15 @@ class ImageCanvas(QGraphicsView):
                 item.setZValue(8)
                 self._lane_items.append(item)
 
-            label = self._scene.addText(f"L{lane['lane_index']}")
-            label.setVisible(not quiet_lanes)
-            label.setDefaultTextColor(QColor(COLOR_ACCENT_TEXT))
-            font = label.font()
-            font.setPointSize(8)
-            font.setBold(True)
-            label.setFont(font)
-            label.setPos(lane_rect.x() + 3, lane_rect.y() + 3)
-            label.setZValue(9)
-            self._lane_items.append(label)
+                label = self._scene.addText(f"L{lane['lane_index']}")
+                label.setDefaultTextColor(QColor(COLOR_ACCENT_TEXT))
+                font = label.font()
+                font.setPointSize(8)
+                font.setBold(True)
+                label.setFont(font)
+                label.setPos(lane_rect.x() + 3, lane_rect.y() + 3)
+                label.setZValue(9)
+                self._lane_items.append(label)
 
             for band in lane["bands"]:
                 item = EditableBandRectItem(
@@ -1341,6 +1530,10 @@ class ImageCanvas(QGraphicsView):
                         item.setData(0, int(row_index))
                 except (TypeError, ValueError):
                     pass
+                item.set_limits_by_hand(bool(band.get("limits_by_hand")))
+                if band.get("group_top") is not None and band.get("group_bottom") is not None:
+                    item.set_group_rows((band["group_top"], band["group_bottom"]))
+                item.set_held_places(band.get("held"))
                 item.set_editing_enabled(self._auto_edit_enabled)
                 self._scene.addItem(item)
                 self._auto_band_items.append(item)
@@ -1386,6 +1579,7 @@ class ImageCanvas(QGraphicsView):
         self.set_auto_edit_mode(bool(enabled))
         self._quant_auto_review = bool(enabled)
         self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
 
     def is_quant_auto_review(self) -> bool:
         return self._quant_auto_review
@@ -1415,10 +1609,166 @@ class ImageCanvas(QGraphicsView):
             self._scene.removeItem(item)
         self._auto_bg_strip_items.clear()
 
+    #: What the teal lines of a box are, in the language of the window (set by the window).
+    baseline_tip = ""
+
+    def set_auto_band_baselines(self, rows: list | None) -> None:
+        """Where the baseline of each box ends, in "#N" order, as just measured.
+
+        Each entry is the first and last row of the baseline on the image as
+        shown, or None for a box that could not be measured.  ``None`` for the
+        whole list means the background is read from the strips, which are
+        then shown instead.
+        """
+        for item in self._ordered_auto_band_items_row_major():
+            item.setToolTip("")
+        if rows is None:
+            self._auto_band_baselines = None
+        else:
+            marks = []
+            for item, span in zip(self._ordered_auto_band_items_row_major(), rows):
+                if not span:
+                    continue
+                # Said at the box itself: the legend above the image is often left out for room.
+                item.setToolTip(self.baseline_tip)
+                rect = item.scene_rect()
+                box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+                marks.append((box, int(span[0]), int(span[1])))
+            self._auto_band_baselines = marks
+        self._refresh_auto_background_strips()
+
+    def set_auto_band_curves(self, rows: list | None) -> None:
+        """The lane curve of each box with its baseline, in "#N" order, as just measured.
+
+        Each entry is what ``core.measure.lane_curve`` gave for the box, or
+        None.  The curve of the one box that is selected is shown on a card
+        in the corner of the image (``lane_curve_inset``).
+        """
+        curves = []
+        for item, curve in zip(self._ordered_auto_band_items_row_major(), rows or []):
+            if not curve:
+                continue
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            curves.append((box, curve))
+        self._auto_band_curves = curves
+        self._refresh_lane_curve_inset()
+
+    def lane_curve_inset(self) -> LaneCurveInset:
+        """The card that shows the lane curve of the selected box."""
+        return self._lane_curve_inset
+
+    def _refresh_lane_curve_inset(self) -> None:
+        """Show the lane curve of the one box that is selected, or hide the card.
+
+        A box that was moved or resized since it was measured has no curve
+        until it is measured again.
+        """
+        inset = self._lane_curve_inset
+        shown = None
+        if self._quant_auto_review and self._bg_strips_visible and self._auto_band_baselines is not None:
+            ordered = self._ordered_auto_band_items_row_major()
+            selected = [(number, item) for number, item in enumerate(ordered, start=1) if item.isSelected()]
+            if len(selected) == 1:
+                number, item = selected[0]
+                rect = item.scene_rect()
+                box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+                curve = dict(self._auto_band_curves).get(box)
+                if curve is not None:
+                    shown = (curve, self.lane_curve_title.format(box=f"#{number}"))
+        if shown is None:
+            inset.set_curve(None)
+            return
+        inset.set_curve(*shown)
+        self._place_lane_curve_inset()
+        inset.raise_()
+
+    def _place_lane_curve_inset(self) -> None:
+        """Put the card in the corner of the view where it covers the fewest boxes."""
+        ordered = sorted(self._auto_band_items, key=lambda item: not item.isSelected())
+        boxes = [QRectF(self.mapFromScene(item.scene_rect()).boundingRect()) for item in ordered]
+        self._lane_curve_inset.place_in(self.width(), self.height(), boxes)
+        self._place_notice()
+
+    def say_notice(self, text: str) -> None:
+        """Say something over the image for a few seconds; ``""`` takes it away."""
+        self._notice.say(text)
+        self._place_notice()
+
+    def notice(self) -> CanvasNotice:
+        """The card that says what Detect Band did with a dragged region."""
+        return self._notice
+
+    def _place_notice(self) -> None:
+        """The notice sits at the top of the view, or at the bottom when the lane curve is there."""
+        inset = self._lane_curve_inset
+        self._notice.place_in(
+            self.width(), self.height(), inset.geometry() if inset.isVisible() else None,
+        )
+
+    #: The heading of the lane-curve card, in the language of the window (set by the window).
+    lane_curve_title = "Lane curve of {box}"
+
+    def _on_band_selection_changed(self) -> None:
+        """Another box was clicked: its baseline is the one that is shown."""
+        if not self._quant_auto_review:
+            return
+        self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
+
+    def set_auto_band_divides(self, rows: list | None) -> None:
+        """Where two close bands inside a box part, in "#N" order.
+
+        Each entry lists the image rows (as shown) between two bands found in
+        the box, or is empty.  Drawn as a dotted line across the box, so the
+        user sees where to drag its top or bottom to measure one band.
+        """
+        marks = []
+        for item, divides in zip(self._ordered_auto_band_items_row_major(), rows or []):
+            if not divides:
+                continue
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            marks.append((box, [int(row) for row in divides]))
+        self._auto_band_divides = marks
+        self._refresh_auto_background_strips()
+
+    def auto_band_divide_marks(self) -> list[tuple[QRectF, list[int]]]:
+        """Each box that holds two close bands, with the rows between them."""
+        known = dict(self._auto_band_divides)
+        out: list[tuple[QRectF, list[int]]] = []
+        for item in self._ordered_auto_band_items_row_major():
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            if box in known:
+                out.append((rect, known[box]))
+        return out
+
+    def auto_band_baseline_marks(self, *, selected_only: bool = False) -> list[tuple[QRectF, int, int]]:
+        """Each box whose baseline is known, with the first and last row of it.
+
+        A box that was moved or resized since it was measured is left out
+        until it is measured again.  ``selected_only``: the boxes that are
+        selected, which are the ones whose two lines are drawn on the image.
+        """
+        if not self._auto_band_baselines:
+            return []
+        known = {box: (first, last) for box, first, last in self._auto_band_baselines}
+        out: list[tuple[QRectF, int, int]] = []
+        for item in self._ordered_auto_band_items_row_major():
+            if selected_only and not item.isSelected():
+                continue
+            rect = item.scene_rect()
+            box = (round(rect.x()), round(rect.y()), round(rect.width()), round(rect.height()))
+            if box in known:
+                out.append((rect, *known[box]))
+        return out
+
     def set_background_strips_visible(self, visible: bool) -> None:
         """Show or hide the strips; what is measured stays the same."""
         self._bg_strips_visible = bool(visible)
         self._refresh_auto_background_strips()
+        self._refresh_lane_curve_inset()
 
     def _refresh_auto_background_strips(self) -> None:
         """Outline the local-background strips of every box during auto review."""
@@ -1428,6 +1778,28 @@ class ImageCanvas(QGraphicsView):
         pen = QPen(QColor(*BACKGROUND_STRIP_RGB, 235), 1.2, Qt.PenStyle.DashLine)
         pen.setCosmetic(True)
         fill = QBrush(QColor(*BACKGROUND_STRIP_RGB, 46))
+        # Two close bands in one box: a dotted line where they part.
+        divide_pen = QPen(QColor(self._MARK_COLOR), 1.2, Qt.PenStyle.DotLine)
+        divide_pen.setCosmetic(True)
+        for rect, divides in self.auto_band_divide_marks():
+            for row in divides:
+                y = float(row) + 0.5
+                item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, divide_pen)
+                item.setZValue(10.9)
+                item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                self._auto_bg_strip_items.append(item)
+        if self._auto_band_baselines is not None:
+            # Lane-profile background: a line where the baseline of a box
+            # begins and one where it ends, for the boxes that are selected.
+            # (At every box at once the lines of neighbouring boxes read as
+            # one wide band of background, far from the bands.)
+            for rect, first, last in self.auto_band_baseline_marks(selected_only=True):
+                for y in (float(first), float(last + 1)):
+                    item = self._scene.addLine(rect.x(), y, rect.x() + rect.width(), y, pen)
+                    item.setZValue(10.8)
+                    item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                    self._auto_bg_strip_items.append(item)
+            return
         for _rect, strips in self.auto_band_background_strips():
             for strip in strips:
                 item = self._scene.addRect(strip, pen, fill)
@@ -1460,6 +1832,14 @@ class ImageCanvas(QGraphicsView):
             if position is None:
                 continue
             band = {"band_rect": rect}
+            if item.limits_by_hand():
+                band["limits_by_hand"] = True
+            group = item.group_rows()
+            if group is not None:
+                band["group_top"], band["group_bottom"] = float(group[0]), float(group[1])
+            held = item.held_places()
+            if held:
+                band["held"] = held
             row_index = self._item_row_index(item)
             if row_index is not None:
                 band["row_index"] = row_index
@@ -1482,10 +1862,34 @@ class ImageCanvas(QGraphicsView):
     def _emit_auto_rois_changed(self) -> None:
         if self._quant_auto_review and self._same_size_rows:
             self._equalize_selected_row_size()
+        for item in self._auto_band_items:
+            # The row has followed (or nothing follows: several boxes moved).
+            item.changed_from = None
         self.auto_rois_changed.emit(self.get_auto_detections())
 
     def _equalize_selected_row_size(self) -> None:
-        """Give the boxes of a row the size of the one the user just resized."""
+        """The boxes of a row follow the one the user just resized.
+
+        Where the user dragged the top or the bottom of a box, the other boxes
+        of its row move the same edge: their other edge stays where it is and
+        the dragged one is put a box height from it, so that in a row of
+        boxes that began and ended on the same rows they still do.  (Shortening
+        one box so that a second band falls outside then does so in every
+        lane.)  A new width, or a height set in any other way, is taken about
+        the middle of each box.
+
+        Only what the user changed in the one box changes in the others: a box
+        that is moved, or whose top or bottom is dragged, leaves the widths of
+        its row as they are (Detect Band gives every box its own sides), and a
+        box that is only moved leaves its row alone.
+
+        A change that is taken back is taken back for the row: when the box
+        comes to a place where it has been, the others go back to where they
+        stood while it was there.  Following alone would not bring them back,
+        for a box that took the height or the width of another has lost its
+        own.  A box the user has set by hand since is not put back: it follows
+        from where it stands.
+        """
         selected = [item for item in self._auto_band_items if item.isSelected()]
         if len(selected) != 1:
             return
@@ -1493,22 +1897,50 @@ class ImageCanvas(QGraphicsView):
         row_index = self._item_row_index(source)
         if row_index is None:
             return
-        size = source.rect().size()
+        before, source.changed_from = source.changed_from, None
+        if before is None:
+            # Nothing was done to this box just now (a box was drawn elsewhere).
+            return
+        now = source.scene_rect()
+        came_from, here = _place(before), _place(now)
+        new_width = abs(now.width() - before.width()) >= 1e-6
+        new_height = abs(now.height() - before.height()) >= 1e-6
         bounds = self._pixmap_item.sceneBoundingRect() if self._pixmap_item else QRectF()
         for item in self._auto_band_items:
             if item is source or self._item_row_index(item) != row_index:
                 continue
             rect = item.scene_rect()
-            if abs(rect.width() - size.width()) < 1e-6 and abs(rect.height() - size.height()) < 1e-6:
+            # Is this box still where it stood for the box that is changed?
+            # (Not when the user has set it by hand since.)
+            known = item.stood_when(came_from)
+            still_there = known is not None and _same_rect(known, rect)
+            item.remember_standing(came_from, rect)
+            target = item.stood_when(here) if still_there and came_from != here else None
+            if target is None:
+                width = now.width() if new_width else rect.width()
+                height = now.height() if new_height else rect.height()
+                centre = rect.center()
+                x = centre.x() - width / 2.0 if new_width else rect.x()
+                if not new_height or source.dragged_edge == "bottom":
+                    y = rect.top()
+                elif source.dragged_edge == "top":
+                    y = rect.bottom() - height
+                else:
+                    y = centre.y() - height / 2.0
+                if not bounds.isEmpty():
+                    x = max(bounds.left(), min(bounds.right() - width, x))
+                    y = max(bounds.top(), min(bounds.bottom() - height, y))
+                target = QRectF(x, y, width, height)
+            item.remember_standing(here, target)
+            if _same_rect(target, rect, within=1e-6):
                 continue
-            centre = rect.center()
-            x = centre.x() - size.width() / 2.0
-            y = centre.y() - size.height() / 2.0
-            if not bounds.isEmpty():
-                x = max(bounds.left(), min(bounds.right() - size.width(), x))
-                y = max(bounds.top(), min(bounds.bottom() - size.height(), y))
-            item.setRect(QRectF(0, 0, size.width(), size.height()))
-            item.setPos(QPointF(x, y))
+            if abs(rect.height() - target.height()) >= 1e-6 and source.limits_by_hand():
+                # The height the user chose for one box is chosen for its row.
+                item.set_limits_by_hand(True)
+            item.setRect(QRectF(0, 0, target.width(), target.height()))
+            item.setPos(target.topLeft())
+            # A box made lower with its row keeps the baseline it had.
+            item.keep_group(rect, resized=True, with_its_row=True)
 
     # Marks beside the boxes: "#N" of each box and "R1" of each row.
     _MARK_COLOR = "#8C4F21"
@@ -1734,6 +2166,14 @@ class ImageCanvas(QGraphicsView):
                 lanes = list(range(1, len(rects) + 1))
             rows.append([(rect, int(lane)) for rect, lane in zip(rects, lanes)])
         return rows
+
+    def ordered_auto_band_groups(self) -> list[list[tuple[float, float] | None]]:
+        """For each box of ``ordered_auto_band_rows``: the taller box its baseline is found on."""
+        return [[item.group_rows() for item in row] for row in self._auto_band_item_rows()]
+
+    def ordered_auto_band_limits(self) -> list[list[bool]]:
+        """For each box of ``ordered_auto_band_rows``: did the user set its top or bottom."""
+        return [[item.limits_by_hand() for item in row] for row in self._auto_band_item_rows()]
 
     def _lane_frame_position_for_rect(self, rect: QRectF) -> int | None:
         """Position (in ``_auto_lane_frames``) of the lane frame a box belongs to.
@@ -2055,6 +2495,7 @@ class ImageCanvas(QGraphicsView):
             row_index = self._auto_lane_frames[position].get("row_index")
             if row_index is not None:
                 item.setData(0, int(row_index))
+        item.set_limits_by_hand(True)
         item.set_editing_enabled(True)
         self._scene.addItem(item)
         self._auto_band_items.append(item)
@@ -2070,28 +2511,19 @@ class ImageCanvas(QGraphicsView):
             return
 
         self.panel_interacted.emit()
-
-        # Trackpad two-finger scroll usually provides pixelDelta -> pan.
-        pixel_delta = event.pixelDelta()
-        if not pixel_delta.isNull():
-            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - pixel_delta.x())
-            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - pixel_delta.y())
+        if handle_wheel(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
             event.accept()
-            return
-
-        angle_y = event.angleDelta().y()
-        if angle_y == 0:
+        else:
             super().wheelEvent(event)
-            return
 
-        current_scale = self.transform().m11()
-        zoom_factor = 1.15 if angle_y > 0 else 1.0 / 1.15
-        next_scale = current_scale * zoom_factor
-        if not (0.1 <= next_scale <= 8.0):
-            event.accept()
-            return
-        self.scale(zoom_factor, zoom_factor)
-        event.accept()
+    def viewportEvent(self, event) -> bool:  # noqa: N802 - Qt override
+        if event.type() == QEvent.Type.NativeGesture:
+            if self._image_loading or self._pixmap_item is None:
+                return True
+            if handle_native_gesture(self, event, self._ZOOM_LOWEST, self._ZOOM_HIGHEST):
+                self.panel_interacted.emit()
+                return True
+        return super().viewportEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if self._auto_edit_enabled and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
@@ -2117,8 +2549,10 @@ class ImageCanvas(QGraphicsView):
                 dx, dy = nudges[event.key()]
                 step = 5.0 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0
                 for item in selected:
+                    before = item.scene_rect()
                     # setPos runs through itemChange, which keeps the box inside the image.
                     item.setPos(item.pos() + QPointF(dx * step, dy * step))
+                    item.keep_group(before, resized=False)
                 self._emit_auto_rois_changed()
                 event.accept()
                 return

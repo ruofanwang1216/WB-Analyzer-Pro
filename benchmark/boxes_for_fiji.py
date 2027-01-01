@@ -1,4 +1,4 @@
-"""Make the box list fiji_measure.ijm reads, from WB Analyzer Pro's batch_bands.csv.
+"""Make the box list imagej_three_ways.ijm reads, from WB Analyzer Pro's batch_bands.csv.
 
     python boxes_for_fiji.py batch_bands.csv boxes.csv
 

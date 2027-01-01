@@ -2,7 +2,7 @@
 
 A target value is divided by its reference (the loading control of the same
 lane and replicate, another protein, or nothing), each ratio is expressed
-relative to the mean ratio of the baseline group, and every group is
+relative to the mean ratio of the control group, and every group is
 summarised by its mean and an error bar the user chooses.
 
 This module is Qt-free, so the arithmetic can be tested and cited on its own.
@@ -117,7 +117,7 @@ def error_bar(values: Sequence[float], kind: str = ERROR_SD) -> float | None:
 
 
 def normalize(ratios: Sequence[Sequence[float]], baseline: float) -> list[list[float]]:
-    """Every ratio relative to the mean ratio of the baseline group."""
+    """Every ratio relative to the mean ratio of the control group."""
     return [[float(value) / baseline for value in values] for values in ratios]
 
 

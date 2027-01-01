@@ -1,0 +1,41 @@
+signed error % of the weak band, median, by distance (px) and strong band amount
+distance,strong,profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+10,0.5,-29.0,-29.0,-29.0,3.0,703.0,19.0
+10,1.0,30.0,29.0,30.0,22.0,1477.0,37.0
+12,0.5,-19.0,-20.0,-19.0,-8.0,336.0,5.0
+12,1.0,-24.0,-25.0,-24.0,-8.0,676.0,6.0
+15,0.5,-3.0,-3.0,-3.0,-11.0,-88.0,5.0
+15,1.0,-4.0,-5.0,-4.0,-10.0,-100.0,4.0
+
+signed error %, median, by weak band as % of the strong one
+bin,profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+1-2.5,-6.0,-8.0,-6.0,-3.0,2607.0,44.0
+3-5,-5.0,-6.0,-5.0,-6.0,1049.0,19.0
+6-10,-5.0,-6.0,-5.0,-8.0,482.0,8.0
+14-20,-17.0,-17.0,-17.0,-7.0,164.0,2.0
+30-40,-13.0,-13.0,-13.0,-7.0,59.0,-0.0
+
+absolute error %, median
+bin,profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+1-2.5,34.0,36.0,34.0,11.0,2607.0,44.0
+3-5,26.0,27.0,26.0,11.0,1049.0,19.0
+6-10,21.0,21.0,21.0,9.0,482.0,8.0
+14-20,17.0,17.0,17.0,7.0,164.0,2.0
+30-40,13.0,13.0,13.0,7.0,63.0,1.0
+
+norm err % (weak/loading vs lane 1)
+distance,10,10,12,12,15,15
+strong,0.5,1.0,0.5,1.0,0.5,1.0
+profile uncorrected median,31.9,109.7,9.4,11.1,1.0,1.3
+profile uncorrected mean,58.2,130.2,10.8,13.1,1.4,1.8
+profile now (B) median,32.5,109.2,9.9,11.6,1.0,1.7
+profile now (B) mean,57.5,129.2,11.7,14.0,2.0,2.5
+profile shrinking (D) median,32.0,109.7,9.4,11.1,0.9,1.4
+profile shrinking (D) mean,58.2,130.1,10.9,13.2,1.5,1.8
+strips (version 1.0) median,12.6,24.7,2.6,1.8,3.3,3.4
+strips (version 1.0) mean,22.5,47.0,3.3,3.4,3.6,3.8
+ImageJ straight baseline median,218.4,265.7,258.9,272.2,91.6,100.0
+ImageJ straight baseline mean,405.6,467.9,428.6,527.6,74.3,89.7
+ImageJ rolling ball median,18.8,29.2,7.0,7.5,6.3,6.7
+ImageJ rolling ball mean,35.5,55.1,13.2,14.5,12.4,12.2
+

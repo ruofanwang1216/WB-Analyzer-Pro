@@ -74,9 +74,10 @@ class _FakeMouseEvent:
 
 
 class _FakeWheelEvent:
-    def __init__(self, *, angle_y: int = 0, pixel_y: int = 0) -> None:
+    def __init__(self, *, angle_y: int = 0, pixel_y: int = 0, modifiers=None) -> None:
         self._angle_y = angle_y
         self._pixel_y = pixel_y
+        self._wheel_modifiers = modifiers
         self.accepted = False
         self.ignored = False
 
@@ -85,6 +86,9 @@ class _FakeWheelEvent:
 
     def pixelDelta(self) -> QPoint:
         return QPoint(0, self._pixel_y)
+
+    def modifiers(self):
+        return self._wheel_modifiers or Qt.KeyboardModifier.NoModifier
 
     def accept(self) -> None:
         self.accepted = True
@@ -334,24 +338,32 @@ class FigureCanvasTests(unittest.TestCase):
             bool(text_item.flags() & QGraphicsItem.GraphicsItemFlag.ItemIsMovable)
         )
 
-    def test_wheel_zoom_is_gentle_for_mouse_and_trackpad(self) -> None:
+    def test_scroll_moves_the_figure_and_ctrl_scroll_zooms(self) -> None:
         canvas = self._render_default_canvas()
+        canvas.resize(300, 200)
         canvas.resetTransform()
+        canvas.scale(3.0, 3.0)
+        canvas.horizontalScrollBar().setValue(canvas.horizontalScrollBar().maximum() // 2)
+        canvas.verticalScrollBar().setValue(canvas.verticalScrollBar().maximum() // 2)
+        x0 = canvas.horizontalScrollBar().value()
+        y0 = canvas.verticalScrollBar().value()
 
-        mouse_event = _FakeWheelEvent(angle_y=120)
+        mouse_event = _FakeWheelEvent(angle_y=-120)
         canvas.wheelEvent(mouse_event)
-        mouse_scale = canvas.transform().m11()
         self.assertTrue(mouse_event.accepted)
-        self.assertGreater(mouse_scale, 1.0)
-        self.assertLess(mouse_scale, 1.06)
+        self.assertAlmostEqual(canvas.transform().m11(), 3.0)
+        self.assertGreater(canvas.verticalScrollBar().value(), y0)
+        self.assertEqual(canvas.horizontalScrollBar().value(), x0)
 
-        canvas.resetTransform()
         trackpad_event = _FakeWheelEvent(pixel_y=10)
         canvas.wheelEvent(trackpad_event)
-        trackpad_scale = canvas.transform().m11()
-        self.assertTrue(trackpad_event.accepted)
-        self.assertGreater(trackpad_scale, 1.0)
-        self.assertLess(trackpad_scale, 1.03)
+        self.assertAlmostEqual(canvas.transform().m11(), 3.0)
+
+        zoom_event = _FakeWheelEvent(angle_y=120, modifiers=Qt.KeyboardModifier.ControlModifier)
+        canvas.wheelEvent(zoom_event)
+        self.assertTrue(zoom_event.accepted)
+        self.assertGreater(canvas.transform().m11(), 3.0)
+        self.assertLess(canvas.transform().m11(), 3.0 * 1.2 + 1e-9)
 
     def test_smart_guides_snap_left_alignment_and_clear(self) -> None:
         canvas = FigureCanvas()
@@ -1617,15 +1629,11 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertTrue(window._auto_disclosure.is_expanded())
         self.assertEqual(window._auto_disclosure._header.height(), 30)
         self.assertTrue(window._same_size_check.isHidden())
-        self.assertTrue(window._selected_slot_lbl.isHidden())
-        self.assertTrue(window._auto_fit_alignment.isHidden())
-        self.assertEqual(window._auto_fit_alignment.currentData(), "auto")
         # The how-to sits behind a "?" next to the Fill heading, not as text.
-        fill_labels = [label.text() for label in window._fill_group.findChildren(QLabel)]
+        fill_labels = [label.text() for label in window.findChildren(QLabel)]
         self.assertNotIn("select then hit Enter/Return", fill_labels)
         self.assertNotIn("Detection", fill_labels)
-        self.assertTrue(window._step_desc_lbl.isHidden())
-        self.assertFalse(window._step_pages[1].isAncestorOf(window._step_desc_lbl))
+        self.assertFalse(any(text.startswith("How to fill") for text in fill_labels))
         self.assertTrue(window._step_pages[1].isAncestorOf(window._fill_help_btn))
         self.assertEqual(window._fill_help_btn.text(), "?")
         self.assertIn("Press Enter/Return", window._fill_help_btn.toolTip())
@@ -1739,7 +1747,7 @@ class FigureModeStructureTests(unittest.TestCase):
         finally:
             figure_mode_module.USER_BLOT_FILES_DIR = old_dir
 
-    def test_export_tiff_action_writes_complete_300_dpi_figure(self) -> None:
+    def test_export_tiff_action_writes_complete_1200_dpi_figure(self) -> None:
         with TemporaryDirectory() as tmp:
             window = FigureModeWindow()
             window._on_apply_template()
@@ -1754,13 +1762,15 @@ class FigureModeStructureTests(unittest.TestCase):
                 window._on_export_tiff()
 
             output_path = f"{chosen_path}.tiff"
+            width_pt, height_pt = window._canvas.page_size_pt(include_overflow=True)
             with Image.open(output_path) as exported:
-                exported.load()
                 self.assertEqual(exported.format, "TIFF")
-                self.assertGreater(exported.width, 1)
-                self.assertGreater(exported.height, 1)
-                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 300.0)
-                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 300.0)
+                self.assertEqual(exported.mode, "RGB")
+                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 1200.0)
+                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 1200.0)
+                # As many dots as the figure has inches, 1200 to the inch.
+                self.assertAlmostEqual(exported.width, width_pt / 72.0 * 1200.0, delta=1.0)
+                self.assertAlmostEqual(exported.height, height_pt / 72.0 * 1200.0, delta=1.0)
 
     def test_create_template_frame_preview_tracks_structure_and_renders(self) -> None:
         preview = _FramePreviewWidget()
@@ -4718,10 +4728,7 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertIsInstance(added_blot, BlotPlaceholderItem)
         self.assertEqual(added_blot.lane_count, 6)
         self.assertEqual(added_blot.image_path, None)
-        self.assertEqual(
-            window._selected_slot_lbl.text(),
-            "Selected target: added blot frame",
-        )
+        self.assertIsNone(window._active_slot_ref)
         self.assertEqual(len(window._project.panels[0].blot_slots), 2)
         self.assertEqual(window._layout_result.canvas_height_pt, original_canvas_height)
 

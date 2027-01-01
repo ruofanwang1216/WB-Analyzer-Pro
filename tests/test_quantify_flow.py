@@ -10,10 +10,10 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pandas as pd
 from PIL import Image
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsItem, QGraphicsRectItem, QGraphicsTextItem,
+    QApplication, QGraphicsItem, QGraphicsRectItem, QGraphicsSceneMouseEvent,
 )
 
 from core.quant_session import ROLE_IGNORE, ROLE_LOADING, ROLE_TARGET
@@ -166,7 +166,7 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(table.table_dimensions(), (6, 1))
         self.assertTrue(table.has_generated_figure())
         self.assertEqual(window.results_panel.row_count(), 2)
-        # Brighter lanes measure more; the default value is the net volume.
+        # Brighter lanes measure more; the default value is the band intensity.
         values = list(rows[0].values().values())
         self.assertEqual(values, sorted(values))
         self.assertEqual(self._cell(window, 0, 0), f"{values[0]:.2f}".rstrip("0").rstrip("."))
@@ -210,6 +210,10 @@ class QuantifyFlowTests(FlowCase):
                 self.assertIsNotNone(m["Background"])
                 self.assertLess(m["Net IntDen"], m["IntDen"])
                 self.assertEqual(m["box_width"] * m["box_height"], m["Area"])
+        # Two lines for each box that is selected: the two ends of its baseline.
+        self.assertEqual(len(window.canvas._auto_bg_strip_items), 0)
+        for item in window.canvas._ordered_auto_band_items_row_major():
+            item.setSelected(True)
         self.assertEqual(len(window.canvas._auto_bg_strip_items), 24)
 
     def test_target_image_then_loading_image_make_one_replicate(self) -> None:
@@ -435,8 +439,10 @@ class QuantifyFlowTests(FlowCase):
         rect = item.scene_rect()
         item.setSelected(True)
 
-        item._set_scene_rect(QRectF(rect.x(), rect.y() - 2, rect.width(), rect.height() + 4))
-        canvas._emit_auto_rois_changed()
+        # The bottom edge is dragged four rows down and let go.
+        item._active_handle, item._start_scene_rect = "bottom", item.scene_rect()
+        item._set_scene_rect(QRectF(rect.x(), rect.y(), rect.width(), rect.height() + 4))
+        item.mouseReleaseEvent(QGraphicsSceneMouseEvent(QEvent.Type.GraphicsSceneMouseRelease))
         self._pump()
 
         top, bottom = canvas._auto_band_item_rows()
@@ -484,19 +490,35 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual((after.x(), after.y()), (before.x() + 1.0, before.y() + 1.0))
         self.assertEqual((after.width(), after.height()), (before.width(), before.height()))
 
-    def test_lane_lines_and_labels_stay_off_the_bands(self) -> None:
+    def test_no_lane_frames_are_drawn_round_the_boxes(self) -> None:
+        # Only the boxes are drawn: a frame round each lane is not measured
+        # from, and it does not lie on the sides of boxes that meet between
+        # two bands.  The lanes themselves are still known.
         window = self._open(self._one_row_blot())
         canvas = window.canvas
 
-        frames = [item for item in canvas._lane_items if isinstance(item, QGraphicsRectItem)]
-        self.assertEqual(len(frames), 6)
-        for frame in frames:
-            self.assertTrue(frame.pen().isCosmetic(), "lane borders must stay hairlines at any zoom")
-            self.assertEqual(frame.brush().style(), Qt.BrushStyle.NoBrush)
-        lane_labels = [item for item in canvas._lane_items if isinstance(item, QGraphicsTextItem)]
-        self.assertTrue(lane_labels and not any(label.isVisible() for label in lane_labels))
+        self.assertEqual(canvas._lane_items, [])
+        self.assertEqual(len(canvas._auto_lane_frames), 6)
+        self.assertEqual(len(canvas._auto_band_items), 6)
+        boxes = set(map(id, canvas._auto_band_items))
+        outlines = [
+            item for item in canvas._scene.items()
+            if isinstance(item, QGraphicsRectItem) and id(item) not in boxes
+            and item.pen().style() == Qt.PenStyle.DotLine
+        ]
+        self.assertEqual(outlines, [])
         for label in canvas._auto_band_labels:
             self.assertTrue(label.flags() & QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations)
+
+    def test_a_region_dragged_by_hand_gets_no_lane_frames_either(self) -> None:
+        window = self._open(self._one_row_blot(), detect=False)
+        canvas = window.canvas
+        window._on_quant_region_drawn(window._active_slot_index, QRectF(20, 20, 200, 40))
+        self._pump(0.1)
+
+        self.assertTrue(canvas._auto_band_items)
+        self.assertEqual(canvas._lane_items, [])
+        self.assertTrue(canvas._auto_lane_frames)
 
     def test_clear_boxes_and_detect_again(self) -> None:
         window = self._open(self._two_row_blot())
@@ -550,10 +572,16 @@ class QuantifyFlowTests(FlowCase):
 
         self.assertEqual([r.role for r in self._rows(window)], [ROLE_TARGET, ROLE_IGNORE])
         self.assertEqual(self._cell(window, 1, 0), "")
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The target alone is charted as measured: nothing is left to divide it by.
+        table = window._embedded_column_table
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertEqual(self._cell(window, 2, 0), "1")
 
         window.results_panel.roleChanged.emit(key[0], key[1], ROLE_LOADING)
-        self.assertTrue(window._embedded_column_table.has_generated_figure())
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Ratio")
+        self.assertNotEqual(self._cell(window, 1, 0), "")
 
     @staticmethod
     def _band_numbers(window) -> list[str]:
@@ -740,15 +768,15 @@ class QuantifyFlowTests(FlowCase):
         self.assertFalse(window._image_panels[1].canvas._auto_band_items)
         self.assertEqual(len(window._image_panels[0].canvas._auto_band_items), 12)
 
-    def test_raw_volume_can_be_chosen_instead_of_net(self) -> None:
+    def test_the_table_holds_the_band_intensity_and_offers_no_other_value(self) -> None:
         window = self._open(self._two_row_blot())
         table = window._embedded_column_table
         first = self._rows(window)[0].measurements[0]
+
         self.assertEqual(float(self._cell(window, 0, 0)), round(first["Net IntDen"], 2))
-
-        table._metric_combo.setCurrentIndex(1)
-
-        self.assertEqual(float(self._cell(window, 0, 0)), round(first["IntDen"], 2))
+        self.assertEqual(table._metric_combo.count(), 1)
+        self.assertFalse(table._metric_combo.isVisible())
+        self.assertEqual(table._values_label.text(), "Band intensity")
 
     def test_unticking_fill_from_the_images_leaves_the_table_alone(self) -> None:
         window = self._open(self._two_row_blot())
@@ -772,8 +800,11 @@ class QuantifyFlowTests(FlowCase):
         codes = [(code, details["row"], details["lanes"])
                  for code, details in window._quant_session.warnings()]
         self.assertEqual(codes, [("saturated", 1, "6")])
-        self.assertFalse(window.results_panel._warning_label.isHidden())
-        self.assertIn("lane 6", window.results_panel._warning_label.text())
+        # Saturation asks nothing of the user: the list under the rows does
+        # not name it (the image shows it in red), the export does.
+        self.assertTrue(window.results_panel._warning_label.isHidden())
+        exported = list(window._quant_export_sheets()["Notices"]["Notice"])
+        self.assertTrue(any("Saturated pixels" in line and "lane 6" in line for line in exported), exported)
         # The box itself shows how many of its pixels are saturated.
         table = window.results_panel._rows_table
         saturated = [int(table.item(line, table.columnCount() - 1).text()) for line in range(12)]
@@ -812,7 +843,12 @@ class QuantifyFlowTests(FlowCase):
 
         rows = self._rows(window)
         self.assertEqual([(r.image_name, r.role) for r in rows], [("blot1.tif", ROLE_TARGET)])
-        self.assertFalse(window._embedded_column_table.has_generated_figure())
+        # The loading control went with its image: the target is charted as measured.
+        table = window._embedded_column_table
+        self.assertEqual(self._cell(window, 1, 0), "")
+        self.assertTrue(table.has_generated_figure())
+        self.assertEqual(table._table.item(2, 1).text(), "Relative")
+        self.assertFalse(table._divide_combo.isEnabled())
 
     # ── Export ─────────────────────────────────────────────────────────────────
 
@@ -831,14 +867,14 @@ class QuantifyFlowTests(FlowCase):
         self.assertEqual(len(boxes), 12)
         for column in ("Image", "Row", "Role", "Replicate", "Lane", "Box x", "Box y", "Box width",
                        "Box height", "Area (px)", "Raw volume (IntDen)", "Background (per px)",
-                       "Net volume (Net IntDen)", "Saturated pixels"):
+                       "Band intensity (net volume)", "Saturated pixels"):
             self.assertIn(column, boxes.columns)
         self.assertEqual(set(boxes["Image"]), {"blot1.tif"})
         self.assertEqual(sorted(set(boxes["Role"])), ["Loading control", "Target"])
         items = dict(zip(method["Item"], method["Value"]))
         self.assertIn("WB Analyzer Pro", items["Software"])
-        self.assertEqual(items["Value in the table and chart"], "Net volume (Net IntDen)")
-        self.assertIn("median", items["Background (per px)"])
+        self.assertEqual(items["Value in the table and chart"], "Band intensity (net volume)")
+        self.assertIn("Lane profile", items["Background (per px)"])
 
     # ── Figure Layout Auto-Fit keeps using the same detector ───────────────────
 

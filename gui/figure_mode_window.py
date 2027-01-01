@@ -38,7 +38,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QCheckBox,
     QHBoxLayout, QLabel, QMessageBox, QPushButton, QInputDialog,
-    QListWidget, QListWidgetItem, QComboBox,
+    QListWidget, QListWidgetItem,
     QScrollArea, QSizePolicy, QSplitter, QSpinBox, QToolButton, QToolTip, QVBoxLayout,
     QWidget,
 )
@@ -203,11 +203,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def build_from_measured_rows(self, rows: list[dict], lane_names: list[str]) -> bool:
         """One blot strip per measured row, cropped the way Auto fill crops.
 
-        Each strip runs from its own first box to its last one, so every row
-        fills its frame and the lanes of the rows sit under each other, also
-        when the rows come from separately cut strips of membrane.  The height
-        is set by the bands themselves (``band_spans``), not by the roomier
-        measuring boxes.  The H and V margins are added round that.
+        The lanes of the strips sit exactly under each other and every strip
+        is shown at the same size (``_aligned_sides``): rows of one image are
+        cut from the same columns, so their bands stand as they do on the
+        membrane, and rows of different images (separately cut strips of
+        membrane, a loading control on its own image) are cut so that their
+        first and last lane fall on the same places of the frame.  Where a
+        band is wider than its box (``band_sides``) the strips take it in.
+        The height is set by the bands themselves (``band_spans``), not by
+        the roomier measuring boxes.  The H and V margins are added round that.
         """
         rows = rows[: self._blots_spin.maximum()]
         if not rows:
@@ -227,18 +231,15 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         h_margin = float(self._auto_fit_h_margin.value())
         v_margin = float(self._auto_fit_v_margin.value())
         frame_width_pt = 0.0
+        aligned = self._aligned_sides(rows[: len(panel.blot_slots)], lane_count, h_margin)
         for slot_index, (slot, row) in enumerate(zip(panel.blot_slots, rows)):
             size = row.get("image_size")
-            image_w = float(size.width()) if size is not None else float("inf")
             image_h = float(size.height()) if size is not None else float("inf")
             spans = row.get("band_spans") or [(box.top(), box.bottom()) for box in row["boxes"]]
-            left = min(box.left() for box in row["boxes"])
-            right = max(box.right() for box in row["boxes"])
+            left, right = aligned[slot_index]
             top = min(span[0] for span in spans)
             bottom = max(span[1] for span in spans)
-            left = max(0.0, left - h_margin)
             top = max(0.0, top - v_margin)
-            right = min(image_w, right + h_margin)
             bottom = min(image_h, bottom + v_margin)
             if right - left < 1.0 or bottom - top < 1.0:
                 continue
@@ -297,6 +298,93 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self.go_to_step(2)
         return True
 
+    @staticmethod
+    def _aligned_sides(rows: list[dict], lane_count: int, h_margin: float) -> list[tuple[float, float]]:
+        """Left and right edge of the strip of every measured row, lanes under each other.
+
+        Each row needs the columns from its first box to its last one (or its
+        bands, where one is wider than its box) and the H margin.  Then:
+
+        - rows of one image (shown the same way) whose lanes stand under each
+          other get the same columns, the widest any of them needs: same
+          scale, bands as on the membrane;
+        - rows that do not share their lanes (other images, or two strips of
+          membrane laid side by side on one image) are fitted to each other
+          by their lanes: every strip is cut the same share of its lane span
+          (middle of the first lane to middle of the last) beyond its first
+          and its last lane, the largest share any of them needs.  First and
+          last lane then fall on the same places of the frame in every strip.
+
+        A row with another number of boxes than the figure has lanes, or with
+        one lane only, cannot be fitted to the others and keeps its own edges.
+        A strip never leaves its image: at an image edge it ends there.
+        """
+        needed: list[tuple[float, float]] = []
+        for row in rows:
+            sides = row.get("band_sides") or [(0, 0)] * len(row["boxes"])
+            left = min(box.left() - float(side[0]) for box, side in zip(row["boxes"], sides))
+            right = max(box.right() + float(side[1]) for box, side in zip(row["boxes"], sides))
+            needed.append((left - h_margin, right + h_margin))
+
+        def image_of(row: dict) -> tuple:
+            geometry = row.get("geometry_transform")
+            return (
+                str(row.get("image_path")),
+                repr(sorted(geometry.items())) if isinstance(geometry, dict) else "",
+            )
+
+        # One entry per set of rows that share an image and their lanes:
+        # its rows, the columns they need, and its lane span.
+        sets: list[dict] = []
+        for index, row in enumerate(rows):
+            if len(row["boxes"]) != lane_count or lane_count < 2:
+                continue
+            centres = sorted(box.center().x() for box in row["boxes"])
+            first, last = centres[0], centres[-1]
+            if last - first < 1.0:
+                continue
+            # "Under each other": first and last lane within a quarter of the
+            # distance between two lanes.
+            near = 0.25 * (last - first) / (lane_count - 1)
+            image = image_of(row)
+            entry = next(
+                (
+                    e
+                    for e in sets
+                    if e["image"] == image
+                    and abs(e["first"][0] - first) <= near
+                    and abs(e["last"][0] - last) <= near
+                ),
+                None,
+            )
+            if entry is None:
+                entry = {"image": image, "rows": [], "first": [], "last": []}
+                sets.append(entry)
+            entry["rows"].append(index)
+            entry["first"].append(first)
+            entry["last"].append(last)
+        for entry in sets:
+            entry["left"] = min(needed[index][0] for index in entry["rows"])
+            entry["right"] = max(needed[index][1] for index in entry["rows"])
+            entry["a"] = sum(entry["first"]) / len(entry["first"])
+            entry["b"] = sum(entry["last"]) / len(entry["last"])
+            entry["span"] = entry["b"] - entry["a"]
+        before = max(((e["a"] - e["left"]) / e["span"] for e in sets), default=0.0)
+        after = max(((e["right"] - e["b"]) / e["span"] for e in sets), default=0.0)
+
+        out = list(needed)
+        for entry in sets:
+            left = entry["a"] - before * entry["span"]
+            right = entry["b"] + after * entry["span"]
+            for index in entry["rows"]:
+                out[index] = (left, right)
+        clipped: list[tuple[float, float]] = []
+        for row, (left, right) in zip(rows, out):
+            size = row.get("image_size")
+            image_w = float(size.width()) if size is not None else float("inf")
+            clipped.append((max(0.0, left), min(image_w, right)))
+        return clipped
+
     def build_from_measured_rows_once(self) -> bool:
         """Build the figure from the measured rows the first time the workspace opens.
 
@@ -325,6 +413,11 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def forget_measured_figure_offer(self) -> None:
         """Another experiment is open: its figure may be built on entry again."""
         self._measured_figure_offered = False
+
+    def reset_auto_fit_margins(self) -> None:
+        """The margins of an Auto strip as a new window has them (Reset All)."""
+        self._auto_fit_h_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
+        self._auto_fit_v_margin.setValue(DEFAULT_AUTO_FIT_MARGIN_PX)
 
     # ── Size marks ────────────────────────────────────────────────────────
 
@@ -416,7 +509,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
         # The selected target is regenerated as the user interacts with the
         # canvas, so refresh it through its source-aware helper as well.
-        self._refresh_selected_slot_label()
+        self._update_roi_step_visibility()
         self._refresh_step_panel_texts()
 
     def _retranslate_widget_tree(self, root: QWidget) -> None:
@@ -505,10 +598,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._saved_blots_group.hide()
 
         # The Fill how-to lives behind a "?" next to the heading, like the
-        # ROI card in Quantify & Plot.  The hidden label only holds the text.
-        self._step_desc_lbl = QLabel("")
-        self._step_desc_lbl.setParent(self)
-        self._step_desc_lbl.hide()
+        # ROI card in Quantify & Plot.
         self._fill_help_btn = QToolButton()
         self._fill_help_btn.setObjectName("fill_help_btn")
         self._fill_help_btn.setText("?")
@@ -521,11 +611,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             "QToolButton#fill_help_btn:hover { border-color:#1F6B4A; color:#134A32; }"
         )
         self._fill_help_btn.clicked.connect(self._show_fill_help)
-        # The hint above already says it; drop the repeated wording.
-        for label in self._fill_group.findChildren(QLabel):
-            if label.text() in {"Detection", "select then hit Enter/Return"}:
-                label.setParent(self)
-                label.hide()
 
         page = QWidget()
         page.setObjectName("workflowStepPage")
@@ -639,8 +724,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
     def _refresh_step_panel_texts(self) -> None:
         for index, heading in enumerate(self._step_headings, start=1):
             heading.setText(tr(self._STEP_TITLES[index - 1], self._language))
-        self._step_desc_lbl.setText(tr(self._STEP_DESCRIPTIONS[1], self._language))
-        self._fill_help_btn.setToolTip(self._step_desc_lbl.text())
+        self._fill_help_btn.setToolTip(tr(self._STEP_DESCRIPTIONS[1], self._language))
         self._saved_blot_files_btn.setText(tr("Open a Saved Blot", self._language))
         self._saved_templates_btn.setText(tr("Open a Saved Template", self._language))
 
@@ -777,7 +861,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _on_create_template(self) -> None:
         dialog = QDialog(self)
-        dialog.setWindowTitle("Create Blot Frame Template")
+        dialog.setWindowTitle("New Blot Frames")
         dialog.setModal(True)
         dialog.setMinimumSize(420, 420)
 
@@ -785,7 +869,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         outer.setContentsMargins(20, 18, 20, 16)
         outer.setSpacing(14)
 
-        heading = QLabel("Create a new layout")
+        heading = QLabel("Panels, frames and lanes")
         heading.setStyleSheet("font-size:14px; font-weight:600; color:#1E3D2F;")
         outer.addWidget(heading)
 
@@ -830,7 +914,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             QDialogButtonBox.StandardButton.Cancel
         )
         apply_btn = buttons.addButton(
-            "Apply Frame", QDialogButtonBox.ButtonRole.AcceptRole
+            "Create", QDialogButtonBox.ButtonRole.AcceptRole
         )
         apply_btn.setObjectName("frameTemplateApplyButton")
         apply_btn.setStyleSheet(_APPLY_BTN_STYLE)
@@ -949,14 +1033,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _build_apply_roi_step(self) -> _CollapseGroup:
         grp = _CollapseGroup("Step 2: Fill Blot Frames", step_number=2)
-        self._selected_slot_lbl = QLabel("Selected target: none")
-        self._selected_slot_lbl.hide()
-
-        detection_lbl = QLabel("Detection")
-        detection_lbl.setStyleSheet(
-            "font-size:12px; font-weight:600; color:#3A4B43; padding:1px;"
-        )
-        grp.body_layout().addWidget(detection_lbl)
 
         # Auto | Manual as one segmented pill.
         mode_track = QFrame()
@@ -994,12 +1070,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._auto_detect_radio.toggled.connect(self._on_roi_fill_mode_changed)
         grp.body_layout().addWidget(mode_track)
 
-        enter_hint = QLabel("select then hit Enter/Return")
-        enter_hint.setStyleSheet(
-            "font-size:11px; color:#73867D; padding:0 1px 2px 1px;"
-        )
-        grp.body_layout().addWidget(enter_hint)
-
         self._auto_disclosure = _InlineDisclosure("Advanced")
         grp.body_layout().addWidget(self._auto_disclosure)
 
@@ -1034,18 +1104,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._auto_fit_v_margin.setToolTip(
             "Membrane kept above and below the bands in each strip, "
             "in pixels of the original image."
-        )
-        self._auto_fit_alignment = QComboBox()
-        self._auto_fit_alignment.addItem("Auto (Smear-resistant)", "auto")
-        self._auto_fit_alignment.addItem("Band Center", "center")
-        self._auto_fit_alignment.addItem("Band Top", "top")
-        self._auto_fit_alignment.addItem("Band Bottom", "bottom")
-        self._auto_fit_alignment.setCurrentIndex(0)
-        self._auto_fit_alignment.setParent(self)
-        self._auto_fit_alignment.hide()
-        self._auto_fit_alignment.setToolTip(
-            "Auto uses the more stable band edge when one-sided trailing is detected. "
-            "No band pixels are redrawn, stretched, or erased."
         )
         margin_label_style = "font-size:12px; color:#3A4B43; background:transparent;"
         h_margin_lbl = QLabel("H margin")
@@ -1086,7 +1144,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             self._same_size_crops_handler(bool(enabled))
 
     def _rebuild_fill_step(self) -> None:
-        """Refresh the active target label after project structure changes."""
+        """Drop a target that no longer exists after project structure changes."""
         self._fill_slot_widgets.clear()
         if self._project is None:
             self._active_slot_ref = None
@@ -1097,7 +1155,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             )
             if slot is None:
                 self._active_slot_ref = None
-        self._refresh_selected_slot_label()
+        self._update_roi_step_visibility()
 
     # ── Saved blot files ─────────────────────────────────────────────────
 
@@ -1478,24 +1536,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             metadata=dict(data.get("metadata", {})),
         )
 
-    def _refresh_selected_slot_label(self) -> None:
-        if self._active_slot_ref is None or self._active_slot_ref.panel_idx is None or self._active_slot_ref.slot_idx is None:
-            self._selected_slot_lbl.setText(tr("Selected target: none", self._language))
-            self._update_roi_step_visibility()
-            return
-        slot = self._get_slot(self._active_slot_ref.panel_idx, self._active_slot_ref.slot_idx)
-        if slot is None:
-            self._selected_slot_lbl.setText(tr("Selected target: none", self._language))
-            self._update_roi_step_visibility()
-            return
-        panel_label = ""
-        if self._project is not None and len(self._project.panels) > 1:
-            panel = self._project.panels[self._active_slot_ref.panel_idx]
-            panel_label = f"Panel {panel.panel_letter} - "
-        target = f"{panel_label}[{self._active_slot_ref.slot_idx + 1}] {slot.label}"
-        self._selected_slot_lbl.setText(tr("Selected target: {target}", self._language, target=target))
-        self._update_roi_step_visibility()
-
     def _update_roi_step_visibility(self) -> None:
         has_structured_slot = (
             self._active_slot_ref is not None
@@ -1511,7 +1551,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         if ref.panel_idx is None or ref.slot_idx is None:
             return
         self._active_slot_ref = ref
-        self._refresh_selected_slot_label()
+        self._update_roi_step_visibility()
         self._on_canvas_selection_changed()
         if self._current_step == 1:
             # Picking a frame is the start of filling it.
@@ -1519,7 +1559,7 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
 
     def _on_canvas_blot_selection_cleared(self) -> None:
         self._active_slot_ref = None
-        self._refresh_selected_slot_label()
+        self._update_roi_step_visibility()
         self._on_canvas_selection_changed()
 
     def _on_add_blot_frame(self) -> None:
@@ -1538,7 +1578,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         item = self._canvas.add_overlay_blot_frame(lane_count)
         item.setFocus()
         self._active_slot_ref = None
-        self._selected_slot_lbl.setText(tr("Selected target: added blot frame", self._language))
         self._update_roi_step_visibility()
         self._on_canvas_selection_changed()
 
@@ -1665,7 +1704,8 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
                 image_height=image_height,
                 horizontal_margin_px=self._auto_fit_h_margin.value(),
                 vertical_margin_px=self._auto_fit_v_margin.value(),
-                alignment=str(self._auto_fit_alignment.currentData() or "auto"),
+                # The more stable band edge is used where one side trails.
+                alignment="auto",
                 expected_lane_count=expected_lane_count,
             )
         except (TypeError, ValueError) as exc:

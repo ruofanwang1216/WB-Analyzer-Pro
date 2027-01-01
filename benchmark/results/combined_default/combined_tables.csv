@@ -1,0 +1,122 @@
+234 real boxes: boxes per method
+,R1,R2,R3
+profile,170,1,74
+strips,64,233,160
+
+60 real band rows: rows per method under R3
+R3_method,rows
+strips,37
+profile,23
+
+234 real boxes: R1 by what the two methods found (rows: lane profile ends; columns: strips)
+p_from,both strips,cleaner strip (the other touches signal),no strip,one strip (the other side is not free)
+"box edge above, foot below",0,2,0,0
+"foot above, foot below",44,30,1,0
+"foot above, foot below (two bands)",4,0,0,0
+"foot above, valley below",30,2,0,3
+"valley above, foot below",34,4,0,0
+"valley above, valley below",64,6,0,5
+"valley above, valley below (two bands)",5,0,0,0
+
+234 real boxes: R1 value against lane profile alone and strips alone, % difference, median / 90th percentile of |difference|
+,vs lane profile,vs strips
+median,0.0,9.4
+p90,6.9,40.8
+
+Set E (1,152 bands on 10 real blots): signed error %, median per step
+step,peak / noise,lane profile alone,strips alone,combined R1,combined R2,combined R3,R1 share strips %,R3 share strips %
+0,64.0,0.4,0.0,0.2,0.0,0.0,85.0,100.0
+1,32.0,0.7,-0.0,0.1,-0.0,-0.0,88.0,100.0
+2,16.0,1.7,0.6,0.9,0.6,0.6,86.0,100.0
+3,8.0,2.5,-0.2,-0.2,-0.2,-0.2,90.0,100.0
+4,4.0,5.5,0.9,1.0,0.9,0.9,92.0,100.0
+5,2.0,9.8,1.1,3.7,1.1,1.1,81.0,100.0
+6,1.0,23.4,0.3,12.8,0.3,0.3,56.0,100.0
+7,0.5,58.0,7.6,56.5,7.6,7.6,22.0,100.0
+
+Set E: absolute error %, median per step
+step,lane profile alone,strips alone,combined R1,combined R2,combined R3
+0,0.6,0.4,0.5,0.4,0.4
+1,1.1,1.0,1.1,1.0,1.0
+2,2.1,1.8,2.1,1.8,1.8
+3,4.2,4.0,4.0,4.0,4.0
+4,7.0,6.3,6.1,6.3,6.3
+5,12.4,17.0,17.1,17.0,17.0
+6,26.6,29.1,29.5,29.1,29.1
+7,58.0,64.5,69.0,64.5,64.5
+
+Set E: signed error %, mean per step
+step,lane profile alone,strips alone,combined R1,combined R2,combined R3
+0,0.5,0.1,0.2,0.1,0.1
+1,0.8,0.2,0.1,0.2,0.2
+2,2.0,0.8,1.1,0.8,0.8
+3,3.0,0.7,0.2,0.7,0.7
+4,7.4,2.0,2.0,2.0,2.0
+5,15.3,3.2,7.2,3.2,3.2
+6,38.5,7.9,24.2,7.9,7.9
+7,91.5,19.2,78.1,19.2,19.2
+
+under_between: signed error % of the weak band, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3,R1 share strips %,R3 share strips %,boxes with no strips value
+10,-33.0,,-33.0,-33.0,-33.0,0.0,0.0,80
+12,-25.0,,-25.0,-25.0,-25.0,0.0,0.0,80
+15,-5.0,,-5.0,-5.0,-5.0,0.0,0.0,80
+
+under_between: absolute error % of the weak band, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3
+10,39.0,,39.0,39.0,39.0
+12,25.0,,25.0,25.0,25.0
+15,5.0,,5.0,5.0,5.0
+
+under_between: error of weak/loading against lane 1 %, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3
+10,29.1,,30.9,29.1,29.1
+12,11.9,,12.1,12.0,11.9
+15,2.1,,2.3,2.0,2.1
+
+under_open: signed error % of the weak band, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3,R1 share strips %,R3 share strips %,boxes with no strips value
+10,20.0,10.0,20.0,10.0,11.0,0.0,80.0,0
+12,-22.0,-8.0,-22.0,-8.0,-8.0,0.0,100.0,0
+15,-4.0,-11.0,-4.0,-11.0,-4.0,0.0,0.0,0
+
+under_open: absolute error % of the weak band, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3
+10,39.0,10.0,39.0,10.0,21.0
+12,22.0,8.0,22.0,8.0,8.0
+15,4.0,11.0,4.0,11.0,4.0
+
+under_open: error of weak/loading against lane 1 %, median by distance
+distance,lane profile alone,strips alone,combined R1,combined R2,combined R3
+10,87.6,22.0,89.8,22.0,24.2
+12,10.1,2.4,9.9,2.4,2.3
+15,1.1,3.3,2.2,3.3,1.1
+
+MAP3K2me2 9 s: method and value per lane
+lane,R1_method,R1,R2_method,R2,R3_method,R3,q,profile,strips,ImageJ area,R1 % of max,R2 % of max,R3 % of max,ImageJ % of max
+1,profile,137950.0,strips,12076.0,profile,137950.0,-0.0,137950.0,12076.0,1678.0,18.0,10.0,18.0,16.0
+2,profile,478248.0,strips,-128236.0,profile,478248.0,1.0,478248.0,-128236.0,5983.0,61.0,-102.0,61.0,57.0
+3,profile,540637.0,strips,-156416.0,profile,540637.0,2.0,540637.0,-156416.0,6773.0,69.0,-124.0,69.0,65.0
+4,profile,785208.0,strips,-37000.0,profile,785208.0,2.0,785208.0,-37000.0,10450.0,100.0,-29.0,100.0,100.0
+5,profile,546413.0,strips,-78432.0,profile,546413.0,3.0,546413.0,-78432.0,8224.0,70.0,-62.0,70.0,79.0
+6,profile,644351.0,strips,111744.0,profile,644351.0,2.0,644351.0,111744.0,9097.0,82.0,89.0,82.0,87.0
+7,profile,762936.0,strips,39208.0,profile,762936.0,3.0,762936.0,39208.0,10312.0,97.0,31.0,97.0,99.0
+8,profile,498638.0,strips,-33400.0,profile,498638.0,2.0,498638.0,-33400.0,7419.0,64.0,-27.0,64.0,71.0
+9,profile,346624.0,strips,125724.0,profile,346624.0,0.0,346624.0,125724.0,2674.0,44.0,100.0,44.0,26.0
+
+MAP3K2me2 9 s: correlation with ImageJ (r)
+,lane profile alone,strips alone,combined R1,combined R2,combined R3
+r,0.97,-0.13,0.97,-0.13,0.97
+
+Blank boxes on the 24 samples (6302 boxes, up to 150 per band row): share above zero
+,lane profile alone,strips alone,combined R1,combined R2,combined R3
+share above zero %,93.3,46.8,88.2,46.8,47.8
+lowest image %,87.8,30.9,81.2,30.9,35.5
+highest image %,100.0,100.0,94.7,100.0,100.0
+"median, in units of the lane-profile blank median",1.0,-0.1,1.0,-0.1,-0.1
+
+Blank boxes: boxes per method
+,R1,R2,R3
+profile,5547,0,67
+strips,755,6302,6235
+

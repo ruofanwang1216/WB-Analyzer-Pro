@@ -1,0 +1,53 @@
+234 234 234 same boxes: True
+boxes changed: 229 of 234
+count    234.0
+mean      -8.9
+std       10.5
+min      -50.4
+10%      -24.0
+25%      -12.8
+50%       -5.1
+75%       -2.2
+90%       -0.2
+max       12.5
+by image median change:
+                                     median   min   max
+Image                                                  
+01_clean_single_row_6lanes.scn         -5.7  -7.3  -2.3
+02_clean_two_rows_with_gap.scn        -24.3 -30.5 -20.4
+03_vinculin_hires_two_groups.scn       -0.8  -4.6  -0.3
+04_MEK_vinculin_two_strips.scn         -2.7  -4.7  -2.2
+05_doublets_8lanes_two_strips.scn     -10.7 -26.3   1.3
+06_four_groups_faint_lane.scn          -1.7  -5.4  -0.0
+07_strong_vs_faint.scn                 -4.6  -8.5  -0.2
+08_IP_strong_input_weak.scn            -9.4 -26.6   0.2
+09_saturated_blowout.scn               -5.8 -12.9  -1.9
+10_high_background_two_rows.scn        -1.2  -6.1   0.4
+12_smile_curved_band.scn              -12.6 -24.9  11.1
+13_tilted_noisy_pERK.scn               -0.3  -5.9  12.5
+14_stitched_membranes_uneven.scn       -3.4 -17.0   0.0
+15_smear_heavy_chain_IP.scn           -13.1 -38.3   0.8
+16_fuzzy_wide_bands.scn                -6.9 -32.9   9.5
+17_ladder_many_bands.scn              -32.2 -44.6  -1.9
+18_many_lanes_many_bands.scn           -6.1 -25.7   0.1
+19_methyl_K_screening_multiband.scn    -8.1 -21.1  -2.4
+20_four_quadrants_tags.scn             -5.2 -22.0   9.6
+23_auto_exposure_hires_doublet.scn    -17.8 -50.4  -3.0
+24_merged_chemi_with_marker.scn        -5.3  -8.1  -4.2
+ratios lane/first lane: n 174 median change 2.4  p90 13.8 max 38.8
+range: median a 20.2 b 21.2 ; 20 or more: a 118 b 122
+                                  Image  Row  Lane  Box height_a         ch
+220  23_auto_exposure_hires_doublet.scn    2     2          19.0 -50.429591
+163            17_ladder_many_bands.scn    1     3           5.0 -44.575888
+162            17_ladder_many_bands.scn    1     2           5.0 -43.638214
+219  23_auto_exposure_hires_doublet.scn    2     1          19.0 -41.059614
+221  23_auto_exposure_hires_doublet.scn    2     3          19.0 -40.994919
+147         15_smear_heavy_chain_IP.scn    3     2          10.0 -38.270309
+148         15_smear_heavy_chain_IP.scn    3     3          10.0 -37.282688
+217  23_auto_exposure_hires_doublet.scn    1     2          21.0 -35.073386
+                                 Image  Row  Lane  Box height_a         ch
+53   05_doublets_8lanes_two_strips.scn    2     7           9.0   1.306744
+154            16_fuzzy_wide_bands.scn    2     3          12.0   9.512334
+211         20_four_quadrants_tags.scn    3     2           7.0   9.608703
+104           12_smile_curved_band.scn    1     5          13.0  11.096442
+118           13_tilted_noisy_pERK.scn    3     5          18.0  12.476925

@@ -1,0 +1,32 @@
+signed error %, median, per 2-fold step
+step,peak / pixel noise,"no value (B, D) %",profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+0,64.0,0.0,0.4,-0.1,0.4,0.0,2.6,4.1
+1,32.0,0.0,0.7,-0.2,0.6,-0.0,5.5,8.5
+2,16.0,0.0,1.7,0.2,1.5,0.6,10.6,17.3
+3,8.0,0.0,2.5,-1.1,1.7,-0.2,21.2,35.2
+4,4.0,3.0,5.5,-0.7,4.0,0.9,41.0,72.9
+5,2.0,12.0,9.8,-3.5,4.8,1.1,82.5,152.5
+6,1.0,18.0,23.4,3.0,12.6,0.3,168.0,306.8
+7,0.5,35.0,58.0,26.8,44.8,7.6,360.0,602.3
+
+absolute error %, median
+step,profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+0,0.6,0.5,0.5,0.4,2.6,4.1
+1,1.1,1.1,1.2,1.0,5.5,8.5
+2,2.1,2.0,2.2,1.8,10.6,17.3
+3,4.2,3.8,3.9,4.0,21.7,35.2
+4,7.0,5.8,6.9,6.3,41.3,72.9
+5,12.4,14.7,12.5,17.0,82.5,152.5
+6,26.6,18.8,23.6,29.1,168.0,306.8
+7,58.0,39.9,46.3,64.5,360.0,602.3
+
+error of band / strongest band of its row %, median
+step,profile uncorrected,profile now (B),profile shrinking (D),strips (version 1.0),ImageJ straight baseline,ImageJ rolling ball
+1,0.9,0.9,0.9,1.0,2.9,4.1
+2,1.8,2.0,1.9,1.9,7.4,12.8
+3,3.7,3.7,3.8,3.8,18.8,29.6
+4,7.0,5.5,7.0,6.1,37.9,66.9
+5,12.3,14.2,12.3,15.9,78.3,143.0
+6,26.5,19.1,23.5,29.5,164.3,293.0
+7,57.7,40.2,46.5,64.1,350.0,576.4
+

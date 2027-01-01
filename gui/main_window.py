@@ -7,8 +7,11 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QObject, QThread, QRectF, QSize, QEvent, QTimer
+from core.measure import BACKGROUND_METHODS, METHOD_PROFILE
+from core.quant_session import BACKGROUND_METHOD_NAME
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QCloseEvent,
     QFont,
     QFontMetrics,
@@ -56,6 +59,7 @@ from gui import theming
 from gui.icons import (
     _folder_open_icon,
     _panel_arrow_icon,
+    _about_icon,
     _theme_toggle_icon,
 )
 from gui.workers import UploadConversionWorker
@@ -68,6 +72,7 @@ from gui.main_window_image_ops import ImageOperationsMixin
 from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
 from gui.main_window_experiment import ExperimentMixin
+from gui.main_window_densitometry import DensitometryMixin
 from core import experiment_file
 from gui.localization import MessageBox, set_dialog_language
 
@@ -77,7 +82,8 @@ _MAX_IMAGE_PANELS = 4
 
 
 class MainWindow(
-    QuantifyMixin, ExportMixin, ExperimentMixin, ImageOperationsMixin, UploadMixin, QMainWindow
+    QuantifyMixin, ExportMixin, ExperimentMixin, DensitometryMixin, ImageOperationsMixin,
+    UploadMixin, QMainWindow
 ):
     def __init__(self) -> None:
         super().__init__()
@@ -119,6 +125,9 @@ class MainWindow(
         self._direct_tiff_exts: set[str] = {".tif", ".tiff"}
         self._conversion_cache_dir = Path(tempfile.mkdtemp(prefix="wb_analyzer_tiff_cache_"))
         self._converted_documents: dict[str, dict] = {}
+        # Taken off Uploaded Files: a figure strip or an open window may still
+        # show one, and Export then needs the file it was imported from.
+        self._unlisted_documents: dict[str, dict] = {}
         self._main_splitter: QSplitter | None = None
         self._viewer_splitters: list[QSplitter] = []
         self._files_panel_collapsed = False
@@ -235,7 +244,7 @@ class MainWindow(
                 background-color: {COLOR_ACCENT_DARK};
                 border-color: {COLOR_ACCENT_DARK};
             }}
-            QPushButton#tutorial_btn {{
+            QPushButton#tutorial_btn, QPushButton#reset_all_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 15px; /* exact */
@@ -243,7 +252,7 @@ class MainWindow(
                 padding: 0px 14px;
                 font-size: 13px;
             }}
-            QPushButton#tutorial_btn:hover {{
+            QPushButton#tutorial_btn:hover, QPushButton#reset_all_btn:hover {{
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
@@ -262,13 +271,13 @@ class MainWindow(
             QToolBar QToolButton#experiment_btn::menu-indicator {{
                 image: none;
             }}
-            QToolBar QToolButton#theme_toggle_btn {{
+            QToolBar QToolButton#theme_toggle_btn, QToolBar QToolButton#about_btn {{
                 background-color: {COLOR_SURFACE};
                 border: 1px solid {COLOR_BORDER};
                 border-radius: 15px; /* exact */
                 padding: 0px;
             }}
-            QToolBar QToolButton#theme_toggle_btn:hover {{
+            QToolBar QToolButton#theme_toggle_btn:hover, QToolBar QToolButton#about_btn:hover {{
                 background-color: {COLOR_ACCENT_LIGHT};
                 border-color: {COLOR_ACCENT};
             }}
@@ -306,6 +315,23 @@ class MainWindow(
         self._experiment_menu.addSeparator()
         self._experiment_menu.addAction(self._act_save_experiment)
         self._experiment_menu.addAction(self._act_save_experiment_as)
+        # How the background under each band is found.  The lane profile is
+        # the default; the strips are kept so that results of version 1.0
+        # can be repeated.
+        self._experiment_menu.addSeparator()
+        self._background_menu = self._experiment_menu.addMenu("Background method")
+        self._background_method_group = QActionGroup(self)
+        self._background_method_actions: dict[str, QAction] = {}
+        for method in BACKGROUND_METHODS:
+            action = QAction(BACKGROUND_METHOD_NAME[method], self)
+            action.setCheckable(True)
+            action.setChecked(method == METHOD_PROFILE)
+            action.triggered.connect(
+                lambda _checked=False, chosen=method: self._set_background_method(chosen)
+            )
+            self._background_method_group.addAction(action)
+            self._background_menu.addAction(action)
+            self._background_method_actions[method] = action
         self._experiment_btn = QToolButton()
         self._experiment_btn.setObjectName("experiment_btn")
         self._experiment_btn.setText("Experiment")
@@ -349,17 +375,27 @@ class MainWindow(
         stretch.setStyleSheet("background: transparent;")
         tb.addWidget(stretch)
 
-        # One export for both workspaces: data, chart, figure, uncropped blots, methods.
+        # One export for both workspaces: data, chart, figure, uncropped blots, original files, methods.
         self._export_btn = QPushButton("Export")
         self._export_btn.setObjectName("export_btn")
         self._export_btn.setFixedHeight(30)
         self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._export_btn.setToolTip(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record."
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record."
         )
         self._export_btn.clicked.connect(self._on_export_requested)
         self._export_toolbar_action = tb.addWidget(self._export_btn)
+
+        # Ends this experiment and starts the next with an empty app.  "All"
+        # tells it from the Reset of the figure in Figure Layout.
+        self._reset_all_btn = QPushButton("Reset All")
+        self._reset_all_btn.setObjectName("reset_all_btn")
+        self._reset_all_btn.setFixedHeight(30)
+        self._reset_all_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._reset_all_btn.clicked.connect(lambda _checked=False: self._on_reset_all())
+        self._reset_all_toolbar_action = tb.addWidget(self._reset_all_btn)
 
         # Sun while dark (click for light), moon while light (click for dark).
         self._theme_toggle_btn = QToolButton()
@@ -375,6 +411,16 @@ class MainWindow(
         self._tutorial_btn.setObjectName("tutorial_btn")
         self._tutorial_btn.setFixedHeight(30)
         self._tutorial_toolbar_action = tb.addWidget(self._tutorial_btn)
+
+        # Which version is running, how to cite it, where newer versions are.
+        self._about_btn = QToolButton()
+        self._about_btn.setObjectName("about_btn")
+        self._about_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._about_btn.setIconSize(QSize(16, 16))
+        self._about_btn.setFixedSize(30, 30)
+        self._about_btn.clicked.connect(self._show_about)
+        self._about_toolbar_action = tb.addWidget(self._about_btn)
+        self._refresh_about_button()
 
         self._language_combo = QComboBox()
         self._language_combo.setObjectName("language_selector")
@@ -863,6 +909,19 @@ class MainWindow(
         )
         self._theme_toggle_btn.setAccessibleName(self._theme_toggle_btn.toolTip())
 
+    def _refresh_about_button(self) -> None:
+        language = getattr(self, "_language", LANG_EN)
+        self._about_btn.setIcon(_about_icon())
+        self._about_btn.setToolTip(
+            tr("About this app: version, how to cite, newer versions", language)
+        )
+        self._about_btn.setAccessibleName(self._about_btn.toolTip())
+
+    def _show_about(self) -> None:
+        from gui.about_dialog import AboutDialog
+
+        AboutDialog(self, self._language).exec()
+
     def _toggle_theme(self) -> None:
         self._set_theme(
             theming.THEME_LIGHT if self._theme == theming.THEME_DARK else theming.THEME_DARK
@@ -873,6 +932,7 @@ class MainWindow(
         self._theme = theming.set_theme(theme)
         self._act_open.setIcon(_folder_open_icon())
         self._refresh_theme_toggle()
+        self._refresh_about_button()
         self._refresh_empty_state_text()
         if hasattr(self, "_files_toggle_btn"):
             self._set_files_toggle_arrow(self._files_toggle_btn.property("arrow") or "left")
@@ -893,6 +953,7 @@ class MainWindow(
 
         self._language_combo.setToolTip(tr("Language", language))
         self._refresh_theme_toggle()
+        self._refresh_about_button()
         self._act_open.setText(tr("Import Images", language))
         self._experiment_btn.setText(tr("Experiment", language) + " ▾")
         self._experiment_btn.setToolTip(tr(
@@ -902,6 +963,15 @@ class MainWindow(
         ))
         self._act_open_experiment.setText(tr("Open Experiment…", language))
         self._act_recent_experiments.setText(tr("Recent Experiments…", language))
+        self._background_menu.setTitle(tr("Background method", language))
+        self._background_menu.setToolTip(tr(
+            "How the background under each band is found. Lane profile: a baseline drawn "
+            "under the band, as in gel analysis by lane plots. Strips: the way of version 1.0, "
+            "kept so that older results can be repeated.",
+            language,
+        ))
+        for method, action in self._background_method_actions.items():
+            action.setText(tr(BACKGROUND_METHOD_NAME[method], language))
         self._act_save_experiment.setText(tr("Save Experiment", language))
         self._act_save_experiment_as.setText(tr("Save Experiment As…", language))
         # "&&" shows a literal ampersand instead of a keyboard mnemonic.
@@ -916,7 +986,14 @@ class MainWindow(
         self._export_btn.setText(tr("Export", language))
         self._export_btn.setToolTip(tr(
             "Save everything for the paper into one folder: results workbook, chart, "
-            "blot figure, uncropped blots, methods text and the analysis record.",
+            "blot figure, uncropped blots, original image files, methods text and the "
+            "analysis record.",
+            language,
+        ))
+        self._reset_all_btn.setText(tr("Reset All", language))
+        self._reset_all_btn.setToolTip(tr(
+            "Clear everything and start a new experiment, as if the app was just opened. "
+            "Asks to save first if something is not saved.",
             language,
         ))
         if self._video_tutorial_window is not None:
@@ -1219,7 +1296,10 @@ class MainWindow(
         # come back to the measurements kept here.
         table_window.metricChanged.connect(self._on_quant_metric_changed)
         table_window.proteinChanged.connect(lambda _protein: self._refresh_quant_results())
+        # "Divide by" under the data table is the choice of the Band rows list.
+        table_window.referenceChanged.connect(self._on_quant_reference_changed)
         table_window.set_export_sheets_provider(self._quant_export_sheets)
+        table_window.set_densitometry_provider(self._workbook_densitometries)
         self._embedded_column_table = table_window
         table_window.set_language(self._language)
         table_window._show_chart_placeholder()
@@ -1467,6 +1547,9 @@ class MainWindow(
         was_active = self._active_slot_index == slot_index
         if was_active:
             self._save_active_slot_state()
+        # Its boxes, roles and names come back when the blot is opened again.
+        self._keep_closed_blot(slot_index)
+        if was_active:
             self._active_slot_index = None
             self._image_path = None
             self._auto_detections = []
@@ -2090,6 +2173,10 @@ class MainWindow(
             ]
             if not boxes:
                 continue
+            # Where a band goes on past the side of its box, the strip takes it in.
+            sides = [
+                tuple(m.get("Band wider") or (0, 0)) for m in row.measurements if m.get("box_width")
+            ]
             if slot_index not in pixels:
                 pixels[slot_index] = self._quant_pixels(slot_index)
             rows.append({
@@ -2100,6 +2187,7 @@ class MainWindow(
                 "replicate": row.replicate,
                 "name": row.name,
                 "boxes": boxes,
+                "band_sides": sides,
                 "band_spans": self._band_spans(pixels[slot_index], boxes, slot_index),
                 "image_size": canvas.image_scene_size(),
                 "image_transform": image_transform_to_dict(canvas.get_image_transform_params()),

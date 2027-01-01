@@ -24,7 +24,7 @@ from core.figure_project import FigureProject, SourceRef
 # ── Coordinate-system constants ───────────────────────────────────────────────
 
 SCREEN_DPI: float = 96.0      # logical screen resolution
-EXPORT_DPI: float = 300.0     # PDF/image export resolution
+EXPORT_DPI: float = 1200.0    # resolution of the figure exported as a picture (TIFF)
 EMU_PER_PT: int = 12700       # PPTX English Metric Units per typographic point
 
 # SCREEN_SCALE converts PT → scene units used by QGraphicsScene.
@@ -143,7 +143,7 @@ class LayoutEngine:
 
     All positions are in PT.  The same LayoutResult is used by:
       • FigureCanvas   (screen rendering — converts PT → scene via pt_to_scene)
-      • PDFExporter    (export — converts PT → px at EXPORT_DPI via pt_to_px)
+      • PDFExporter    (export — the canvas paints the page: text, lines, blot pictures)
       • PPTXExporter   (export — converts PT → EMU via pt_to_emu)
     """
 

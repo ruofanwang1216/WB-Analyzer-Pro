@@ -9,6 +9,13 @@ is summed along lines of that angle.  When the lines run parallel to the
 bands, every band collapses into a tall narrow peak, so the profile is at its
 "sharpest".  The angle with the sharpest profile is the band tilt.
 
+Long straight lines that are not bands (the edge of the membrane, the tray of
+the imager, the frame of a merged chemi + colorimetric picture) collapse into
+even taller peaks than the bands do, and they need not run parallel to the
+bands.  So where such lines are found, the angle is measured a second time
+without them, and that second measurement is the one returned when it is
+clear enough (see ``_frame_lines``).
+
 Nothing in this module modifies pixels.  The result is only an angle, which
 the caller stores as non-destructive ``GeometryTransform`` metadata.
 """
@@ -40,6 +47,19 @@ _FINE_STEP_DEG = 0.05
 _FINE_HALF_WINDOW_DEG = 1.5
 _PEAK_TOP_FRACTION = 0.8
 
+# Frame lines: an edge is "strong" above the median edge strength plus this
+# many robust standard deviations, and a connected run of strong edges is a
+# frame line when it reaches across this share of the picture's width or
+# height and is nowhere thick (a block of smeared bands is thick).
+_LINE_EDGE_SIGMAS = 6.0
+_LINE_MIN_SPAN = 0.6
+_LINE_MAX_HALF_THICKNESS = 4
+_LINE_MAX_THICK_SHARE = 0.05
+_LINE_GROW = 2
+# Areas smaller than this share of the picture, cut off by frame lines, are
+# left out of the second measurement.
+_AREA_MIN_SHARE = 0.005
+
 
 @dataclass(frozen=True)
 class TiltEstimate:
@@ -69,8 +89,8 @@ def _to_luminance(pixels: np.ndarray) -> np.ndarray:
     return source.astype(np.float64, copy=False)
 
 
-def _prepare(pixels: np.ndarray) -> np.ndarray:
-    """Downsample, clip outliers and remove the slowly varying background."""
+def _normalised(pixels: np.ndarray) -> np.ndarray | None:
+    """Downsample and clip outliers; ``None`` for a picture of one grey."""
     image = _to_luminance(pixels)
     step = max(1, int(math.ceil(max(image.shape) / _ANALYSIS_MAX_SIDE)))
     if step > 1:
@@ -81,10 +101,74 @@ def _prepare(pixels: np.ndarray) -> np.ndarray:
         ).mean(axis=(1, 3))
     low, high = np.percentile(image, (1.0, 99.5))
     if not high > low:
-        return np.zeros_like(image)
-    image = (np.clip(image, low, high) - low) / (high - low)
+        return None
+    return (np.clip(image, low, high) - low) / (high - low)
+
+
+def _prepare(image: np.ndarray) -> np.ndarray:
+    """Remove the slowly varying background of a normalised picture."""
     image = image - ndi.gaussian_filter(image, max(image.shape) / 12.0, mode="nearest")
     return ndi.gaussian_filter(image, 0.7)
+
+
+def _frame_lines(image: np.ndarray) -> np.ndarray:
+    """Mask of long thin lines in a normalised picture that are not bands.
+
+    The edge of a membrane, the tray under it and the frame of a merged
+    picture are strong edges that run on, unbroken, across most of the
+    picture.  A band row does not: its bands are a lane wide and have gaps
+    between them, and where they touch they make a thick block, not a line.
+    """
+    smooth = ndi.gaussian_filter(image, 1.0)
+    edges = np.hypot(ndi.sobel(smooth, axis=0), ndi.sobel(smooth, axis=1))
+    median = float(np.median(edges))
+    spread = 1.4826 * float(np.median(np.abs(edges - median)))
+    mask = np.zeros(image.shape, dtype=bool)
+    if not spread > 0.0:
+        return mask
+    strong = edges > median + _LINE_EDGE_SIGMAS * spread
+    eight = np.ones((3, 3), dtype=bool)
+    labels, _count = ndi.label(strong, structure=eight)
+    thick = ndi.binary_erosion(strong, structure=eight, iterations=_LINE_MAX_HALF_THICKNESS)
+    height, width = image.shape
+    for number, where in enumerate(ndi.find_objects(labels), start=1):
+        tall = where[0].stop - where[0].start
+        wide = where[1].stop - where[1].start
+        if wide < _LINE_MIN_SPAN * width and tall < _LINE_MIN_SPAN * height:
+            continue
+        piece = labels[where] == number
+        if np.count_nonzero(thick[where] & piece) > _LINE_MAX_THICK_SHARE * np.count_nonzero(piece):
+            continue
+        mask[where] |= piece
+    if mask.any():
+        mask = ndi.binary_dilation(mask, structure=eight, iterations=_LINE_GROW)
+    return mask
+
+
+def _prepare_without_lines(image: np.ndarray, lines: np.ndarray) -> np.ndarray:
+    """Like ``_prepare``, with the frame lines and the steps across them gone.
+
+    Each area the lines cut the picture into (inside the membrane, outside
+    it) gets its own background, taken from that area alone, so the step in
+    brightness from one area to the next leaves nothing behind.  The lines
+    themselves count as nothing.
+    """
+    sigma = max(image.shape) / 12.0
+    result = np.zeros_like(image)
+    labels, count = ndi.label(~lines)
+    if count == 0:
+        return result
+    sizes = np.bincount(labels.ravel(), minlength=count + 1)
+    for number in range(1, count + 1):
+        if sizes[number] < _AREA_MIN_SHARE * image.size:
+            continue
+        inside = labels == number
+        weight = inside.astype(np.float64)
+        background = ndi.gaussian_filter(image * weight, sigma, mode="constant") / np.maximum(
+            ndi.gaussian_filter(weight, sigma, mode="constant"), 1e-6
+        )
+        result[inside] = image[inside] - background[inside]
+    return ndi.gaussian_filter(result, 0.7)
 
 
 class _ProfileScorer:
@@ -142,7 +226,21 @@ def estimate_band_tilt(
     source = np.asarray(pixels)
     if source.size == 0 or min(source.shape[:2]) < 16:
         return TiltEstimate(0.0, 0.0, False)
-    scorer = _ProfileScorer(_prepare(source))
+    image = _normalised(source)
+    if image is None:
+        return TiltEstimate(0.0, 0.0, False)
+    whole = _tilt_of(_prepare(image), max_tilt_deg)
+    lines = _frame_lines(image)
+    if not lines.any():
+        return whole
+    # The bands decide, not the frame, wherever the bands alone are clear.
+    bands_only = _tilt_of(_prepare_without_lines(image, lines), max_tilt_deg)
+    return bands_only if bands_only.reliable else whole
+
+
+def _tilt_of(prepared: np.ndarray, max_tilt_deg: float) -> TiltEstimate:
+    """The angle at which ``prepared`` projects most sharply."""
+    scorer = _ProfileScorer(prepared)
 
     limit = max(1.0, float(max_tilt_deg))
     coarse = np.arange(-limit, limit + 1e-9, _COARSE_STEP_DEG)

@@ -1,0 +1,123 @@
+Signed error %, median; bands with peak >= 8 x noise (n per cell 324)
+reach,8,10,14,20
+now (half the box),-29.2,-22.2,-16.4,-10.7
+half + 8 rows,-14.8,-14.0,-13.4,-10.4
+half + 1.5 widths,-14.7,-13.7,-13.3,-10.4
+half + 2 widths,-13.7,-13.7,-13.4,-10.4
+3 widths from the middle,-14.8,-14.1,-13.7,-10.5
+3.5 widths from the middle,-13.9,-13.9,-13.7,-10.4
+4 widths from the middle,-13.7,-13.7,-13.5,-10.4
+
+Absolute error %, median; same bands
+reach,8,10,14,20
+now (half the box),29.2,22.2,16.4,10.7
+half + 8 rows,14.8,14.0,13.4,10.5
+half + 1.5 widths,14.7,13.7,13.3,10.5
+half + 2 widths,13.7,13.7,13.4,10.5
+3 widths from the middle,14.8,14.1,13.7,10.5
+3.5 widths from the middle,13.9,13.9,13.7,10.5
+4 widths from the middle,13.7,13.7,13.5,10.5
+
+Error %: spread across box heights is in the columns; 90th percentile of |error|
+reach,8,10,14,20
+now (half the box),48.0,41.2,35.2,24.6
+half + 8 rows,30.6,29.6,29.3,24.6
+half + 1.5 widths,30.2,29.3,29.3,24.6
+half + 2 widths,29.3,29.3,29.3,24.6
+3 widths from the middle,29.7,29.7,29.6,24.6
+3.5 widths from the middle,29.6,29.3,29.3,24.6
+4 widths from the middle,29.3,29.3,29.3,24.5
+
+Signed error %, median; weak bands, peak 2 to 8 x noise
+reach,8,10,14,20
+now (half the box),-27.7,-19.8,-14.4,-5.9
+half + 8 rows,-17.7,-17.5,-14.4,-5.9
+half + 1.5 widths,-17.7,-17.5,-14.4,-5.9
+half + 2 widths,-17.7,-17.5,-14.4,-5.9
+3 widths from the middle,-17.7,-17.5,-14.4,-5.9
+3.5 widths from the middle,-17.7,-17.5,-14.4,-5.9
+4 widths from the middle,-17.7,-17.5,-14.4,-5.9
+
+Absolute error %, median; weak bands, peak 2 to 8 x noise
+reach,8,10,14,20
+now (half the box),27.7,20.1,15.7,11.9
+half + 8 rows,18.2,17.9,15.7,11.9
+half + 1.5 widths,18.0,17.9,15.7,11.9
+half + 2 widths,18.2,17.9,15.7,11.9
+3 widths from the middle,18.2,17.9,15.7,11.9
+3.5 widths from the middle,18.2,17.9,15.7,11.9
+4 widths from the middle,18.2,17.9,15.7,11.9
+
+Signed error %, median; rows where strong bands are taller (assumed), peak >= 8 x noise
+reach,8,10,14,20
+now (half the box),-34.4,-26.7,-17.9,-12.1
+half + 8 rows,-16.2,-15.4,-14.2,-11.8
+half + 1.5 widths,-16.0,-14.5,-14.2,-11.8
+half + 2 widths,-14.5,-14.6,-14.2,-11.8
+3 widths from the middle,-16.3,-15.3,-15.0,-11.8
+3.5 widths from the middle,-15.0,-15.0,-14.7,-11.8
+4 widths from the middle,-14.7,-14.6,-14.2,-11.8
+
+Robustness range (+-%), median; peak >= 8 x noise
+reach,8,10,14,20
+now (half the box),28.9,16.7,8.2,7.2
+half + 8 rows,22.2,5.0,5.1,6.7
+half + 1.5 widths,22.1,4.7,4.9,6.7
+half + 2 widths,22.0,4.1,4.7,6.7
+3 widths from the middle,22.1,5.7,5.7,7.2
+3.5 widths from the middle,22.0,4.5,5.3,7.0
+4 widths from the middle,21.9,4.0,4.8,6.9
+
+strips signed error % median, peak >= 8 x noise
+box_h,serr
+8,-44.0
+10,-34.7
+14,-24.3
+20,-17.4
+
+dependence on box height, % of truth
+reach,median,90th pct
+now (half the box),15.9,34.2
+half + 8 rows,1.7,11.8
+half + 1.5 widths,1.4,11.5
+half + 2 widths,0.4,9.3
+3 widths from the middle,1.3,11.1
+3.5 widths from the middle,0.5,8.9
+4 widths from the middle,0.0,8.4
+
+8-fold step (strongest against 1/8): measured ratio against true, % off, median; strong bands taller: False
+reach,8,10,14,20
+now (half the box),-0.5,-2.9,1.3,0.9
+half + 8 rows,2.6,2.6,2.7,0.7
+half + 1.5 widths,2.5,2.6,2.7,0.7
+half + 2 widths,3.2,3.0,2.7,0.7
+3 widths from the middle,1.5,2.0,1.5,0.9
+3.5 widths from the middle,2.6,2.6,2.6,0.7
+4 widths from the middle,3.0,3.0,2.7,0.7
+
+8-fold step (strongest against 1/8): measured ratio against true, % off, median; strong bands taller: True
+reach,8,10,14,20
+now (half the box),-14.3,-10.9,-3.8,-3.2
+half + 8 rows,-0.1,1.3,2.7,-2.5
+half + 1.5 widths,-0.4,2.0,2.8,-2.5
+half + 2 widths,2.0,3.2,3.5,-2.5
+3 widths from the middle,-0.1,-0.1,-0.3,-2.5
+3.5 widths from the middle,1.3,2.5,0.6,-2.5
+4 widths from the middle,3.1,3.2,1.9,-2.0
+
+dependence on box height, boxes of 10 px and more, % of truth
+reach,median,90th pct
+now (half the box),8.2,24.5
+half + 8 rows,0.8,10.7
+half + 1.5 widths,0.4,9.6
+half + 2 widths,0.0,8.4
+3 widths from the middle,1.1,11.0
+3.5 widths from the middle,0.2,8.9
+4 widths from the middle,0.0,8.4
+
+row width at half height, rows, by box height
+box_h,min,50%,max
+8,3.6,4.9,7.5
+10,3.7,5.2,7.8
+14,3.7,5.3,8.0
+20,3.8,5.3,8.2

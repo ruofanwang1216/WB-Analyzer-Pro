@@ -37,7 +37,7 @@ from core.quant_session import (
 from gui import theming
 from gui.icons import _remove_circle_icon
 from utils.i18n import LANG_EN, tr
-from core.notice_text import notice_lines
+from core.notice_text import notice_lines, to_decide
 
 _ROLE_LABELS = (
     (ROLE_TARGET, "Target"),
@@ -52,14 +52,10 @@ _REFERENCE_COLUMN = 4
 _REPLICATE_COLUMN = 5
 _BAND_COLUMN = 6
 # What was measured in each box: column title, and its key in a measurement.
+# One value, as the Gel Analyzer of ImageJ gives one: the rest of what was
+# measured (area, mean, min, max, raw volume, background) is in the export.
 _VALUE_COLUMNS = (
-    ("Area (px)", "Area"),
-    ("Mean", "Mean"),
-    ("Min", "Min"),
-    ("Max", "Max"),
-    ("Raw volume", "IntDen"),
-    ("Background", "Background"),
-    ("Net volume", "Net IntDen"),
+    ("Band intensity", "Net IntDen"),
     ("Saturated pixels", "Saturated"),
 )
 _FIRST_VALUE_COLUMN = _BAND_COLUMN + 1
@@ -270,7 +266,9 @@ class ResultsPanel(QWidget):
         self._session = session
         rows = session.rows()
         self._records = session.records()
-        self._warnings = session.warnings()
+        # Only what is left for the user to decide or to put right: the export
+        # writes every notice (``core.notice_text.TO_DECIDE``).
+        self._warnings = to_decide(session.warnings())
         self._row_keys = [row.key for row in rows]
         self._row_proteins = [row.protein for row in rows]
         self._first_lines = []
@@ -515,14 +513,25 @@ class ResultsPanel(QWidget):
         """The notices under the list: a count to click, and one numbered line each."""
         # File names are long and sit in the middle of a sentence: in quotes,
         # italic and underlined they are seen at a glance.
+        # Each notice in a few words and the place; the whole sentence, with
+        # what to do about it, is the tooltip (and what the export writes).
         lines = notice_lines(
-            self._warnings, self._language, name=lambda text: f"\x02{text}\x03",
+            self._warnings, self._language, name=lambda text: f"\x02{text}\x03", short=True,
         )
         self._notice_count = len(lines)
+
+        def shown(line: str) -> str:
+            text = html.escape(line, quote=False)
+            head, colon, rest = text.partition(": ")
+            if colon:
+                text = f"<b>{head}</b>{colon}{rest}"
+            return text.replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
+
         self._warning_label.setText("<br>".join(
-            f"{number}. " + html.escape(line, quote=False)
-            .replace("\x02", "\u201c<i><u>").replace("\x03", "</u></i>\u201d")
-            for number, line in enumerate(lines, start=1)
+            f"{number}. " + shown(line) for number, line in enumerate(lines, start=1)
+        ))
+        self._warning_label.setToolTip("\n\n".join(
+            f"{number}. {line}" for number, line in enumerate(self.notice_lines(), start=1)
         ))
         self._refresh_notice_header()
         self._notice_header.setVisible(bool(lines))
@@ -536,8 +545,9 @@ class ResultsPanel(QWidget):
         arrow = "▾" if self._notice_header.isChecked() else "▸"
         self._notice_header.setText(f"{arrow} {text}")
         self._notice_header.setToolTip(tr(
-            "What to check before trusting the numbers. Click to fold or unfold. "
-            "The same lines go into the export.", self._language,
+            "What is left for you to decide or to put right. Click to fold or unfold. "
+            "The export lists these lines and what is only good to know (saturated "
+            "pixels, a box without a band).", self._language,
         ))
 
     def _on_notices_toggled(self, shown: bool) -> None:
@@ -545,7 +555,7 @@ class ResultsPanel(QWidget):
         self._warning_label.setVisible(shown and getattr(self, "_notice_count", 0) > 0)
 
     def notice_lines(self) -> list[str]:
-        """The notices as shown, without their numbers."""
+        """The notices that are listed, as whole sentences (the tooltip), without their numbers."""
         return notice_lines(self._warnings, self._language)
 
     def _delete_button(self, index: int) -> QToolButton | None:

@@ -1,0 +1,75 @@
+the two high-resolution samples (03, 23) (n 18)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,1.8,94.6,2.8,6
+half + 8 rows,0.0,-0 to 95,0.5,6.4,2.5,0
+half + 1.5 widths,0.0,-0 to 107,0.0,3.6,1.8,0
+half + 2 widths,0.0,-0 to 102,0.0,5.3,2.4,0
+3 widths from the middle,0.0,0 to 107,0.0,2.3,2.1,0
+3.5 widths from the middle,0.0,0 to 100,0.0,2.3,2.2,0
+4 widths from the middle,0.0,-0 to 100,0.0,2.3,1.8,0
+taller box,1.8,0 to 95,0.1,6.4,2.7,0
+
+the other samples (n 205)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,9.9,40.3,18.1,99
+half + 8 rows,1.1,0 to 31,0.6,26.4,18.8,97
+half + 1.5 widths,1.0,0 to 31,0.9,26.8,18.1,98
+half + 2 widths,1.0,0 to 37,0.2,25.0,18.1,98
+3 widths from the middle,0.0,0 to 28,1.8,25.0,18.1,97
+3.5 widths from the middle,0.7,0 to 33,0.0,25.0,17.9,97
+4 widths from the middle,1.0,0 to 38,0.0,25.0,18.1,98
+taller box,6.9,0 to 38,3.5,25.4,8.7,48
+
+all 223 boxes with a band (n 223)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,9.4,41.9,16.9,105
+half + 8 rows,0.9,0 to 35,0.6,24.5,13.4,97
+half + 1.5 widths,0.7,0 to 36,0.8,24.5,13.5,98
+half + 2 widths,0.7,0 to 41,0.1,23.7,14.7,98
+3 widths from the middle,0.0,0 to 31,1.4,24.0,15.5,97
+3.5 widths from the middle,0.7,0 to 37,0.0,22.8,14.5,97
+4 widths from the middle,0.7,0 to 42,0.0,22.8,14.8,98
+taller box,6.5,0 to 40,2.8,25.1,8.5,48
+
+boxes without a stronger band nearby (n 221)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,9.4,41.9,16.9,104
+half + 8 rows,1.0,0 to 35,0.6,24.0,13.4,96
+half + 1.5 widths,0.9,0 to 36,0.8,24.0,13.5,97
+half + 2 widths,0.9,0 to 42,0.1,22.4,14.7,97
+3 widths from the middle,0.0,0 to 31,1.4,24.0,15.5,96
+3.5 widths from the middle,0.7,0 to 38,0.0,17.9,14.5,96
+4 widths from the middle,0.7,0 to 42,0.0,17.9,14.8,97
+taller box,6.5,0 to 40,2.8,24.4,8.5,47
+
+the 80 boxes of the SR-002 rule (n 80)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,28.6,93.7,31.5,76
+half + 8 rows,21.0,0 to 52,2.6,35.1,28.2,66
+half + 1.5 widths,20.9,0 to 49,2.9,35.1,28.2,66
+half + 2 widths,21.8,0 to 55,1.3,35.1,27.8,67
+3 widths from the middle,20.5,0 to 48,1.4,35.1,29.2,66
+3.5 widths from the middle,20.6,0 to 55,0.0,35.1,28.3,66
+4 widths from the middle,21.2,0 to 59,0.0,35.1,27.8,66
+taller box,25.0,0 to 94,4.7,37.7,8.4,12
+
+the other 143 (n 143)
+direction,"net changes by, median %",10th-90th,"8 px taller box moves it by, median %",90th pct,"range +-%, median",boxes with range >= 20%
+now,0.0,0 to 0,4.0,20.9,8.2,29
+half + 8 rows,0.0,-0 to 13,0.0,17.3,7.4,31
+half + 1.5 widths,0.0,-0 to 13,0.0,17.3,7.5,32
+half + 2 widths,0.0,-0 to 13,0.0,17.3,7.3,31
+3 widths from the middle,0.0,0 to 4,1.6,19.3,7.7,31
+3.5 widths from the middle,0.0,0 to 6,0.6,17.3,7.7,31
+4 widths from the middle,0.0,-0 to 9,0.3,17.3,7.8,32
+taller box,3.1,0 to 20,1.8,22.8,8.5,36
+
+ratios against now
+,"lane / lane-1 ratio changes by, median %",90th pct
+half + 8 rows,2.1,18.5
+half + 1.5 widths,2.1,18.5
+half + 2 widths,2.1,19.8
+3 widths from the middle,0.7,16.9
+3.5 widths from the middle,1.7,18.5
+4 widths from the middle,2.1,20.0
+taller box,4.7,24.5

@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QImage,
+    QPaintEngine,
     QPainter,
     QPainterPath,
     QPainterPathStroker,
@@ -35,6 +36,62 @@ from config.settings import (
 )
 from core.export_engine import _crop_qimage
 from gui.layout_editor_commands import ResizeItemCommand
+
+
+def paints_a_vector_page(painter: QPainter) -> bool:
+    """True when ``painter`` writes a page that keeps text and lines as such (PDF)."""
+    engine = painter.paintEngine()
+    return engine is not None and engine.type() == QPaintEngine.Type.Pdf
+
+
+# A blot strip on a PDF page has at least this many dots per inch of paper
+# (journals ask for 500 to 600 dpi for a figure that mixes a picture with text).
+VECTOR_PAGE_PICTURE_DPI = 600.0
+
+
+def picture_for_vector_page(
+    painter: QPainter, image: QImage, target: QRectF, source: QRectF | None = None,
+) -> QImage | None:
+    """The picture to put on a PDF page where ``source`` of ``image`` fills ``target``.
+
+    None when the pixels of ``image`` are fine enough and go on the page as they are.
+
+    A blot strip has few pixels (a lane is often 50 wide).  On screen and in
+    the TIFF they are shown smoothed; a PDF reader shows them as it likes,
+    some smoothed and some as squares, and a journal's check counts their
+    dots per inch.  So a strip coarser than VECTOR_PAGE_PICTURE_DPI on the
+    page is smoothed here, the way the screen does it.
+    """
+    source = QRectF(source) if source is not None else QRectF(
+        0.0, 0.0, float(image.width()), float(image.height())
+    )
+    transform = painter.deviceTransform()
+    device_scale = math.sqrt(abs(
+        transform.m11() * transform.m22() - transform.m12() * transform.m21()
+    ))
+    page_dpi = float(painter.device().logicalDpiY() or 0.0)
+    wanted = 0.0
+    if page_dpi > 0.0 and math.isfinite(device_scale) and source.width() > 0.0:
+        inches_wide = target.width() * device_scale / page_dpi
+        wanted = inches_wide * VECTOR_PAGE_PICTURE_DPI / source.width()
+    if wanted <= 1.0:
+        return None
+    width = max(1, int(math.ceil(source.width() * wanted)))
+    height = max(1, int(math.ceil(source.height() * wanted)))
+    fine = QImage(width, height, QImage.Format.Format_RGB32)
+    fine.fill(QColor("#FFFFFF"))
+    fine_painter = QPainter(fine)
+    try:
+        fine_painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        fine_painter.drawImage(QRectF(0.0, 0.0, float(width), float(height)), image, source)
+    finally:
+        fine_painter.end()
+    return fine
+
+
+def _screen_dots_per_inch() -> int:
+    """The dots per inch a picture made in memory counts (those of the screen)."""
+    return QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied).logicalDpiY()
 
 
 _HANDLE_SIZE = 8.0
@@ -313,6 +370,8 @@ class EditableTextItem(GroupDragMixin, ResizableItemMixin, QGraphicsTextItem):
     # Letting QPainter rasterize glyphs after applying an arbitrary rotation
     # switches antialiasing modes on macOS and makes identical fonts look thin.
     _TEXT_LAYER_SCALE = 4.0
+    # The finest picture of a text that is ever made (a 1200 dpi figure needs 12).
+    _TEXT_LAYER_SCALE_MAX = 16.0
     _DRAG_THRESHOLD = 2.0
     _ROTATION_HANDLE_GAP = 20.0
     _ROTATION_SNAP_TOLERANCE = 4.0
@@ -390,13 +449,60 @@ class EditableTextItem(GroupDragMixin, ResizableItemMixin, QGraphicsTextItem):
             flags |= Qt.AlignmentFlag.AlignVCenter | Qt.TextFlag.TextWordWrap
             rect = self.editor_rect()
             painter.setOpacity(1.0)
+            if paints_a_vector_page(painter):
+                self._paint_real_text(painter, rect, flags)
+                return
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            painter.drawImage(rect, self._stable_text_layer(rect, flags))
+            painter.drawImage(
+                rect, self._stable_text_layer(rect, flags, self._layer_scale_for(painter, widget))
+            )
         finally:
             painter.restore()
 
-    def _stable_text_layer(self, rect: QRectF, flags) -> QImage:
+    def _paint_real_text(self, painter: QPainter, rect: QRectF, flags) -> None:
+        """Draw the letters themselves, for a page that keeps text as text (PDF).
+
+        A font size in points is turned into dots with the dots per inch of
+        the thing painted on.  The picture of the text counts the dots per
+        inch of the screen, so the letters are drawn at that size here too:
+        the text then has the same size and the same line breaks as on screen.
+        """
+        on_screen = float(_screen_dots_per_inch())
+        on_page = float(painter.device().logicalDpiY() or on_screen)
+        factor = on_screen / on_page if on_page > 0.0 else 1.0
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        painter.translate(rect.topLeft())
+        painter.scale(factor, factor)
+        painter.setFont(self.font())
+        painter.setPen(self.defaultTextColor())
+        painter.drawText(
+            QRectF(0.0, 0.0, rect.width() / factor, rect.height() / factor),
+            flags,
+            self.toPlainText(),
+        )
+
+    def _layer_scale_for(self, painter: QPainter, widget) -> float:
+        """How many dots of the text picture go into one unit of the figure.
+
+        On screen the picture is made once (four times the size of the text)
+        and kept.  A picture of the whole figure that is finer than that (the
+        1200 dpi TIFF) gets its text at its own fineness, so the letters are
+        as sharp as the lines beside them.
+        """
+        if widget is not None:
+            return self._TEXT_LAYER_SCALE
+        transform = painter.deviceTransform()
+        device_scale = math.sqrt(abs(
+            transform.m11() * transform.m22() - transform.m12() * transform.m21()
+        ))
+        if not math.isfinite(device_scale) or device_scale <= self._TEXT_LAYER_SCALE:
+            return self._TEXT_LAYER_SCALE
+        return float(min(math.ceil(device_scale), self._TEXT_LAYER_SCALE_MAX))
+
+    def _stable_text_layer(self, rect: QRectF, flags, scale: float | None = None) -> QImage:
         """Return one angle-independent glyph raster for consistent weight."""
+        scale = self._TEXT_LAYER_SCALE if scale is None else float(scale)
+        kept = scale == self._TEXT_LAYER_SCALE
         font = self.font()
         color = self.defaultTextColor()
         key = (
@@ -417,10 +523,9 @@ class EditableTextItem(GroupDragMixin, ResizableItemMixin, QGraphicsTextItem):
             self._text_align,
             color.rgba(),
         )
-        if key == self._text_layer_cache_key and not self._text_layer_cache.isNull():
+        if kept and key == self._text_layer_cache_key and not self._text_layer_cache.isNull():
             return self._text_layer_cache
 
-        scale = self._TEXT_LAYER_SCALE
         width = max(1, int(math.ceil(rect.width() * scale)))
         height = max(1, int(math.ceil(rect.height() * scale)))
         layer = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
@@ -441,8 +546,11 @@ class EditableTextItem(GroupDragMixin, ResizableItemMixin, QGraphicsTextItem):
         finally:
             layer_painter.end()
 
-        self._text_layer_cache_key = key
-        self._text_layer_cache = layer
+        if kept:
+            # Only the picture for the screen is kept: a finer one is made
+            # for one export and would only take memory afterwards.
+            self._text_layer_cache_key = key
+            self._text_layer_cache = layer
         return layer
 
     def mouseDoubleClickEvent(self, event) -> None:
@@ -1175,9 +1283,13 @@ class BlotPlaceholderItem(GroupDragMixin, ResizableItemMixin, QGraphicsRectItem)
                 target_width,
                 target_height,
             )
-            painter.drawImage(target, preview)
         else:
-            painter.drawImage(rect, preview)
+            target = rect
+        fine = (
+            picture_for_vector_page(painter, preview, target)
+            if paints_a_vector_page(painter) else None
+        )
+        painter.drawImage(target, fine if fine is not None else preview)
         painter.setPen(self._frame_pen())
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(self.rect())

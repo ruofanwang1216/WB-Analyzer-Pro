@@ -24,7 +24,7 @@ class ChineseLocalizationTests(unittest.TestCase):
         self.assertEqual(tr("Target", LANG_ZH_CN), "目的蛋白")
         self.assertEqual(tr("Loading", LANG_ZH_CN), "内参")
         self.assertEqual(tr("Detect Band", LANG_ZH_CN), "识别条带")
-        self.assertEqual(tr("Net volume", LANG_ZH_CN), "净体积")
+        self.assertEqual(tr("Band intensity", LANG_ZH_CN), "条带强度")
         self.assertEqual(tr("Band boxes", LANG_EN), "Band boxes")
 
     def test_core_panels_refresh_in_place(self) -> None:
@@ -45,7 +45,7 @@ class ChineseLocalizationTests(unittest.TestCase):
             for column in range(results._rows_table.columnCount())
         ]
         self.assertEqual(headers[1:7], ["所在行", "蛋白", "角色", "除以", "重复", "条带"])
-        self.assertEqual(headers[-3:], ["局部背景（每像素）", "净体积", "饱和像素"])
+        self.assertEqual(headers[-3:], ["条带", "条带强度", "饱和像素"])
         self.assertEqual(dialog.windowTitle(), "图像显示调整")
         self.assertFalse(hasattr(dialog, "_note"))
         self.assertEqual(dialog._low_slider.minimum(), MIN_TONE_VALUE)
@@ -108,10 +108,10 @@ class ChineseLocalizationTests(unittest.TestCase):
         QTimer.singleShot(0, inspect_dialog)
         workspace._on_create_template()
 
-        self.assertEqual(inspected[0], "创建印迹图框模板")
-        self.assertIn("创建新布局", inspected[1])
+        self.assertEqual(inspected[0], "新建印迹图框")
+        self.assertIn("版面、图框和泳道", inspected[1])
         self.assertIn("印迹图框数：", inspected[1])
-        self.assertIn("应用图框", inspected[2])
+        self.assertIn("创建", inspected[2])
         self.assertIn("取消", inspected[2])
 
     def test_densitometry_table_workflow_refreshes_in_place(self) -> None:

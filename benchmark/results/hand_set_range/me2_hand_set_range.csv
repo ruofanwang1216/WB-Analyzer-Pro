@@ -1,0 +1,19 @@
+lane,edges,top_row,bottom_row,net_hand_set,full_low_pct,full_high_pct,sides_low_pct,sides_high_pct,background_from,baseline_rows,net_detect_box,detect_box_rows
+1,profile low points,170,191,-4168,7405.9,-3500.5,1212.8,0.0,"lane profile: box edge above, valley below","[170, 190]",137950,168-177
+1,Science rows,170,185,99940,-220.6,127.0,-15.9,2.9,"lane profile: box edge above, box edge below","[170, 185]",137950,168-177
+2,profile low points,169,190,588784,-100.2,40.4,-2.1,1.1,"lane profile: box edge above, box edge below","[169, 190]",478248,168-177
+2,Science rows,167,183,536692,-60.1,13.7,-3.4,0.0,"lane profile: box edge above, box edge below","[167, 183]",478248,168-177
+3,profile low points,168,190,851961,-100.6,13.0,-2.6,3.2,"lane profile: box edge above, box edge below","[168, 190]",540637,168-177
+3,Science rows,168,183,589508,-69.3,35.5,-0.6,0.6,"lane profile: box edge above, box edge below","[168, 183]",540637,168-177
+4,profile low points,167,191,1607018,-54.5,5.7,-3.6,1.1,"lane profile: box edge above, box edge below","[167, 191]",785208,168-177
+4,Science rows,167,182,817736,-38.7,58.9,-3.3,0.0,"lane profile: box edge above, box edge below","[167, 182]",785208,168-177
+5,profile low points,169,191,937362,-107.3,18.5,-0.7,0.6,"lane profile: box edge above, box edge below","[169, 191]",546413,168-177
+5,Science rows,168,183,573005,-44.2,68.7,-0.5,11.2,"lane profile: valley above, box edge below","[169, 183]",546413,168-177
+6,profile low points,168,191,1056332,-98.7,24.6,-1.6,0.1,"lane profile: box edge above, box edge below","[168, 191]",644351,168-177
+6,Science rows,168,182,689501,-63.2,55.1,-0.6,0.0,"lane profile: box edge above, box edge below","[168, 182]",644351,168-177
+7,profile low points,168,191,1541096,-74.3,11.0,-2.0,0.0,"lane profile: box edge above, box edge below","[168, 191]",762936,168-177
+7,Science rows,168,182,763436,-62.2,65.8,-3.2,0.0,"lane profile: box edge above, box edge below","[168, 182]",762936,168-177
+8,profile low points,168,176,225019,-93.2,53.6,-6.3,1.9,"lane profile: box edge above, box edge below","[168, 176]",498638,168-177
+8,Science rows,169,182,454261,-96.8,88.9,-2.4,0.0,"lane profile: box edge above, box edge below","[169, 182]",498638,168-177
+9,profile low points,168,175,226624,-109.8,3.8,-6.0,0.0,"lane profile: box edge above, box edge below","[168, 175]",346624,168-177
+9,Science rows,168,180,346624,-95.0,0.0,-9.4,0.0,"lane profile: box edge above, box edge below","[168, 180]",346624,168-177

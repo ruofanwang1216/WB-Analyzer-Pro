@@ -1,2 +1,1 @@
-boxes: .scn 234, raw TIFF 234; differing fields (excluding file path/name): 0
-statuses equal: True
+boxes: .scn 234, raw TIFF 234; differing fields (excluding file path/name): 0 (rerun Dec 11 2026, lane profile with blank correction)

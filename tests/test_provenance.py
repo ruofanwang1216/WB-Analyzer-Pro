@@ -85,6 +85,9 @@ def _info(**extra):
 def test_methods_name_the_build_and_the_sloped_background():
     text = report_text.methods_paragraph(_info())
     assert "WB Analyzer Pro 1.0.0 (build abc1234def)" in text
+    assert "baseline was drawn under the band between the valleys" in text
+    # The way of version 1.0 is still described when an experiment uses it.
+    text = report_text.methods_paragraph(_info(background_method="strips"))
     assert "the strip with less signal was used alone" in text
     assert "slope across the box" in text
 

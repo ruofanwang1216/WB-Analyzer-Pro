@@ -76,7 +76,7 @@ def measured(image, boxes, *, light_on_dark=True):
 
 
 def accuracy(repeats=10, typical=False, **blot):
-    """Measured ÷ true net volume per band over several noise draws.
+    """Measured ÷ true band intensity per band over several noise draws.
 
     The mean by default; ``typical`` gives the median, which one unlucky draw
     does not move.
@@ -89,7 +89,7 @@ def accuracy(repeats=10, typical=False, **blot):
     return np.median(ratios, axis=0) if typical else np.mean(ratios, axis=0)
 
 
-# ── Net volume against the truth ─────────────────────────────────────────────
+# ── Band intensity against the truth ─────────────────────────────────────────────
 
 
 def test_net_volume_on_a_flat_membrane_is_within_three_percent():
@@ -232,6 +232,51 @@ def test_strips_beyond_lie_directly_outside_the_strips_at_the_box():
 
 
 # ── A band taller than its box ───────────────────────────────────────────────
+
+
+def test_the_lane_curve_shows_what_was_measured():
+    image, boxes, _truth = known_blot()
+    spec = {"rect": tuple(float(value) for value in boxes[0])}
+    found = measure.profile_background(image, spec)
+    curve = measure.lane_curve(image, spec)
+    assert curve["ends"] == found["rows"]
+    assert curve["line"] == found["line"]
+    assert curve["box"] == (int(boxes[0][1]), int(boxes[0][1] + boxes[0][3]) - 1)
+    # Some rows are shown beyond both ends of the baseline.
+    assert curve["first_row"] < curve["ends"][0]
+    assert curve["first_row"] + len(curve["values"]) - 1 > curve["ends"][1]
+    # What stands above the baseline inside the box is the band intensity.
+    values = np.array(curve["values"], dtype=float)
+    rows = curve["first_row"] + np.arange(len(values))
+    baseline = np.interp(rows, curve["ends"], curve["line"])
+    inside = (rows >= curve["box"][0]) & (rows <= curve["box"][1])
+    assert float((values - baseline)[inside].sum() * boxes[0][2]) == pytest.approx(found["net"], rel=1e-9)
+    # Dark bands on a light ground: the band points up all the same.
+    top = int(np.iinfo(image.dtype).max)
+    dark = measure.lane_curve((top - image).astype(image.dtype), spec, light_on_dark=False)
+    assert np.argmax(dark["values"]) == np.argmax(curve["values"])
+    assert dark["ends"] == curve["ends"]
+    # A box outside the image has no curve.
+    assert measure.lane_curve(image, {"rect": (5000.0, 5000.0, 20.0, 10.0)}) is None
+
+
+def test_the_lane_curve_shows_no_more_beside_the_band_than_its_margin():
+    # A box on the upper flank of its band: the baseline begins far above the
+    # box and ends at its last row.
+    image, boxes, _truth = known_blot(band_sigma=4.0, noise=20.0)
+    x, y, width, _height = boxes[-1]
+    spec = {"rect": (x, y - 2.0, width, 8.0), "reach": 16}
+    curve = measure.lane_curve(image, spec)
+    (box_first, box_last), (end_above, end_below) = curve["box"], curve["ends"]
+    assert box_first - end_above > 10 and end_below == box_last
+    # Four rows (half the box) beyond the box and the baseline on either
+    # side, and not as many rows below the box as the baseline reaches above.
+    first, last = curve["first_row"], curve["first_row"] + len(curve["values"]) - 1
+    assert (first, last) == (end_above - 4, box_last + 4)
+    wider = measure.lane_curve(image, spec, margin=6)
+    assert (wider["first_row"], wider["first_row"] + len(wider["values"]) - 1) == (first - 2, last + 2)
+    # The values are those of the same rows.
+    assert wider["values"][2:-2] == curve["values"]
 
 
 def test_a_band_that_fits_its_box_is_not_flagged():
@@ -395,8 +440,17 @@ class KnownAnswerInTheWindow(FlowCase):
         self.assertEqual(len(measurements), 6)
         net = np.array([m["Net IntDen"] for m in measurements])
         np.testing.assert_allclose(net / truth, 1.0, atol=0.06)
-        self.assertIn(BACKGROUND_SLOPE, {m["Background from"] for m in measurements})
+        self.assertTrue(all(m["Background from"].startswith("lane profile") for m in measurements))
         self.assertFalse(any(m["Cuts band"] for m in measurements))
+
+    def test_the_strips_of_version_one_still_find_the_slope(self) -> None:
+        image, truth = self._blot(slope=25.0)
+        window = self._open(image)
+        window._set_background_method("strips")
+        measurements = self._net(window)
+        net = np.array([m["Net IntDen"] for m in measurements])
+        np.testing.assert_allclose(net / truth, 1.0, atol=0.06)
+        self.assertIn(BACKGROUND_SLOPE, {m["Background from"] for m in measurements})
 
     def test_flat_and_sloped_membranes_give_the_same_fold_change(self) -> None:
         flat, _truth = self._blot()

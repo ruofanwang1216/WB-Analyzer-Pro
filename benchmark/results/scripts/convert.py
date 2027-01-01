@@ -65,7 +65,8 @@ def app_boxes(batch):
     for r in csv.DictReader(open(batch, newline="", encoding="utf-8-sig")):
         x, y, w, h = (float(r[k]) for k in ("Box x", "Box y", "Box width", "Box height"))
         out.append(dict(image=Path(r["Image"]).stem, row=int(r["Row"]), x=x, y=y, w=w, h=h,
-                        net=r["Net volume (Net IntDen)"], raw=r["Raw volume (IntDen)"]))
+                        net=r["Net volume (Net IntDen)"], raw=r["Raw volume (IntDen)"],
+                        unc=r.get("Net volume uncorrected") or r["Net volume (Net IntDen)"]))
     return out
 
 
@@ -82,7 +83,11 @@ for kind, batch in (("syn", work / "app_syn" / "batch_bands.csv"), ("real", work
     fcsv = work / ("fiji_syn.csv" if kind == "syn" else "fiji_real.csv")
     for r in csv.DictReader(open(fcsv)):
         fiji[(Path(r["image"]).stem, int(r["row"]), int(r["lane"]))] = r
-    out = {"app": [], "fiji_gel": [], "fiji_rb": [], "fiji_raw": []}
+    out = {"app": [], "app_uncorr": [], "app_strips": [], "fiji_gel": [], "fiji_rb": [], "fiji_raw": []}
+    # the same boxes measured with the strips of version 1.0 (python main.py --batch --background strips)
+    strips = {(b["image"], b["row"], b["x"]): b["net"] for b in app_boxes(batch.parent.with_name(batch.parent.name + "_strips") / "batch_bands.csv")}
+    for b in boxes:
+        b["strips"] = strips[(b["image"], b["row"], b["x"])]
     if kind == "syn":
         per_img = defaultdict(lambda: defaultdict(list))
         for b in boxes:
@@ -90,6 +95,8 @@ for kind, batch in (("syn", work / "app_syn" / "batch_bands.csv"), ("real", work
             f = fiji[(b["image"], b["row"], lane)]
             c = (b["x"] + b["w"] / 2, b["y"] + b["h"] / 2)
             per_img[b["image"]]["app"].append((*c, b["net"]))
+            per_img[b["image"]]["app_uncorr"].append((*c, b["unc"]))
+            per_img[b["image"]]["app_strips"].append((*c, b["strips"]))
             per_img[b["image"]]["fiji_gel"].append((*c, f["gel_area"]))
             per_img[b["image"]]["fiji_rb"].append((*c, f["rb_intden"]))
             per_img[b["image"]]["fiji_raw"].append((*c, f["rawintden"]))
@@ -101,6 +108,8 @@ for kind, batch in (("syn", work / "app_syn" / "batch_bands.csv"), ("real", work
             lane = lane_of[(b["image"], b["row"], b["x"])]
             f = fiji[(b["image"], b["row"], lane)]
             out["app"].append([b["image"], b["row"], lane, b["net"]])
+            out["app_uncorr"].append([b["image"], b["row"], lane, b["unc"]])
+            out["app_strips"].append([b["image"], b["row"], lane, b["strips"]])
             out["fiji_gel"].append([b["image"], b["row"], lane, f["gel_area"]])
             out["fiji_rb"].append([b["image"], b["row"], lane, f["rb_intden"]])
             out["fiji_raw"].append([b["image"], b["row"], lane, f["rawintden"]])

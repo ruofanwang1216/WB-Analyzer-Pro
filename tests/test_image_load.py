@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import gc
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QEventLoop, QThread, QTimer
+from PySide6.QtCore import QEventLoop, Qt, QThread, QTimer
 from PySide6.QtWidgets import QApplication
 
 from core.image_transform import (
@@ -93,6 +95,37 @@ class AsyncImageLoadTests(unittest.TestCase):
             np.testing.assert_array_equal(canvas.current_analysis_pixels(), expected)
             canvas.cancel_image_load(wait=True)
             self._app.processEvents()
+
+    def test_a_loader_is_let_go_in_the_thread_of_the_window(self) -> None:
+        """Deleted in its own thread, a loader could leave the app standing still.
+
+        In its last moment it held one of Qt's signal locks and waited for
+        Python's lock; the window, holding Python's lock, waited for the same
+        signal lock when it happened to need it (a whole test run stopped at
+        an import that way).
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "blot.tif"
+            Image.fromarray(np.full((12, 20), 900, dtype=np.uint16)).save(path, compression="tiff_lzw")
+            canvas = ImageCanvas()
+            let_go_in: list[int] = []
+
+            for _again in range(3):
+                request = canvas.load_image(path)
+                canvas._image_load_jobs[request][1].destroyed.connect(
+                    lambda *_gone: let_go_in.append(threading.get_ident()),
+                    Qt.ConnectionType.DirectConnection,
+                )
+                self._wait_for_load(canvas)
+                deadline = time.time() + 5
+                while canvas._image_load_jobs and time.time() < deadline:
+                    self._app.processEvents()
+                    time.sleep(0.005)
+                gc.collect()
+
+            self.assertEqual(canvas._image_load_jobs, {})
+            self.assertEqual(let_go_in, [threading.get_ident()] * 3)
+            self.assertEqual(threading.get_ident(), threading.main_thread().ident)
 
     def test_big_endian_uint16_is_not_treated_as_8bit_display_data(self) -> None:
         pixels = np.array([[1, 256, 4096, 65535]], dtype=">u2")

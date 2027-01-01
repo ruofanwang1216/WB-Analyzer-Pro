@@ -3,10 +3,29 @@ from config.paths import APP_FOLDER_NAME, app_data_dir
 APP_NAME = "WB Analyzer Pro"
 # Single source of truth for the version: pyinstaller.spec and the Windows
 # installer build both read it from here.
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 # Where the source code and the installers are published; written into the
 # methods text and the analysis record of every export.
 APP_URL = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
+# Where newer versions are listed (the About window opens it in the browser).
+RELEASES_URL = APP_URL + "/releases"
+APP_LICENSE = "MIT License"
+# The release to cite.  The About window, CITATION.cff and "How to cite" in
+# the README say the same (tests/test_about_dialog.py compares them): change
+# them together at a release, by the steps at the end of CHANGELOG.md.
+# CITED_YEAR is the year in which that release is published.
+# CITED_DOI is the DOI that stands for all versions of the app on Zenodo and
+# opens the newest one; the citation names the version in words.  The DOI of
+# one version alone is issued only when that version is published, so a build
+# cannot hold its own (CHANGELOG.md lists them), and the DOI of one version is
+# never given for another, because their numbers can differ.
+CITED_VERSION = "1.1.0"
+CITED_YEAR = "2027"
+CITED_DOI = "10.5281/zenodo.24988537"
+CITATION = (
+    f"Wang, R. ({CITED_YEAR}). {APP_NAME} (v{CITED_VERSION}). Zenodo. "
+    f"https://doi.org/{CITED_DOI}"
+)
 
 PROJECT_FOLDER_NAME = APP_FOLDER_NAME
 # App-managed settings belong in the platform's per-user application-data

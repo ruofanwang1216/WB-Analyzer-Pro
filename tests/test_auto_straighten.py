@@ -14,6 +14,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core.auto_straighten import (  # noqa: E402
     MIN_USEFUL_TILT_DEG,
+    _frame_lines,
+    _normalised,
     estimate_band_tilt,
     straightened_geometry,
 )
@@ -108,6 +110,81 @@ class EstimateBandTiltTests(unittest.TestCase):
         blot.setflags(write=False)
         estimate_band_tilt(blot)
         np.testing.assert_array_equal(blot, before)
+
+
+def framed_blot(
+    tilt_deg: float,
+    *,
+    height: int = 260,
+    width: int = 348,
+    noise: float = 0.02,
+    seed: int = 0,
+    inverted: bool = False,
+) -> np.ndarray:
+    """A cut membrane lying crooked on a level tray, as an imager's merged
+    picture shows it: a light ground, a dark tray line right across it, two
+    upright frame lines, a darker membrane rotated by ``tilt_deg`` and on it
+    one row of six dark bands that is rotated with the membrane."""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float64)
+    theta = np.radians(tilt_deg)
+    cx, cy = width / 2.0, height * 0.62
+    along = (xx - cx) * np.cos(theta) + (yy - cy) * np.sin(theta)
+    across = -(xx - cx) * np.sin(theta) + (yy - cy) * np.cos(theta)
+    image = np.full((height, width), 0.9)
+    membrane = (np.abs(along) < width * 0.44) & (np.abs(across) < height * 0.13)
+    image[membrane] = 0.6
+    for lane in range(6):
+        centre = (lane - 2.5) * 34.0
+        image -= 0.4 * np.exp(-((across - 6.0) / 2.5) ** 2) * (np.abs(along - centre) < 12.0)
+    tray_row = int(height * 0.82)
+    image[tray_row : tray_row + 3, :] = 0.05
+    image[:tray_row, 6:8] = 0.2
+    image[:tray_row, width - 8 : width - 6] = 0.2
+    image = ndi.gaussian_filter(image, 0.8) + noise * rng.standard_normal(image.shape)
+    image = np.clip(image, 0.0, 1.0)
+    if inverted:
+        image = 1.0 - image
+    return (image * 60000.0).astype(np.uint16)
+
+
+class FrameLinesTests(unittest.TestCase):
+    """The tray, the frame and the edge of the membrane do not set the angle."""
+
+    def test_bands_decide_on_a_crooked_membrane_in_a_level_frame(self) -> None:
+        for tilt in (-4.0, -1.5, 2.0, 5.0):
+            for inverted in (False, True):
+                with self.subTest(tilt=tilt, inverted=inverted):
+                    estimate = estimate_band_tilt(framed_blot(tilt, inverted=inverted))
+                    self.assertTrue(estimate.reliable)
+                    self.assertAlmostEqual(estimate.angle_deg, tilt, delta=0.4)
+
+    def test_frame_lines_are_found_and_the_bands_are_not_among_them(self) -> None:
+        blot = framed_blot(-1.5)
+        lines = _frame_lines(_normalised(blot))
+        tray_row = int(260 * 0.82) + 1
+        self.assertGreater(np.count_nonzero(lines[tray_row]), 0.9 * 348)
+        # The middle of every band is left alone.
+        theta = np.radians(-1.5)
+        for lane in range(6):
+            along, across = (lane - 2.5) * 34.0, 6.0
+            x = 348 / 2.0 + along * np.cos(theta) - across * np.sin(theta)
+            y = 260 * 0.62 + along * np.sin(theta) + across * np.cos(theta)
+            self.assertFalse(lines[int(round(y)), int(round(x))])
+
+    def test_a_blot_without_a_frame_has_no_frame_lines(self) -> None:
+        for tilt in (0.0, 3.0, -8.4):
+            with self.subTest(tilt=tilt):
+                self.assertFalse(_frame_lines(_normalised(synthetic_blot(tilt))).any())
+
+    def test_a_frame_with_nothing_clear_inside_falls_back_to_the_whole_picture(self) -> None:
+        # No bands: what is left without the lines is noise, so the picture
+        # as a whole answers, as it did before.
+        rng = np.random.default_rng(2)
+        image = np.full((260, 348), 0.8) + 0.02 * rng.standard_normal((260, 348))
+        image[200:203, :] = 0.05
+        estimate = estimate_band_tilt((np.clip(image, 0, 1) * 60000).astype(np.uint16))
+        self.assertAlmostEqual(estimate.angle_deg, 0.0, delta=0.2)
 
 
 class StraightenedGeometryTests(unittest.TestCase):

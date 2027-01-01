@@ -37,6 +37,7 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(session.table(), {
             "lanes": 3, "replicates": 1,
             "target": [[10.0, 20.0, 30.0]], "loading": [[5.0, 5.0, 5.0]],
+            "below_blank": [[False, False, False]],
         })
 
     def test_target_image_followed_by_loading_image_pairs_up(self) -> None:
@@ -90,6 +91,7 @@ class QuantSessionTests(unittest.TestCase):
             "lanes": 3, "replicates": 2,
             "target": [[10.0, 20.0, 30.0], [11.0, 21.0, 31.0]],
             "loading": [[5.0, 5.0, 5.0], [6.0, 6.0, 6.0]],
+            "below_blank": [[False, False, False], [False, False, False]],
         })
 
         # The second group can still be given another job: a loading control.
@@ -108,6 +110,29 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(table["target"], [[1.0, 2.0, 3.0]])
         self.assertEqual(table["loading"], [None])
 
+    def test_box_values_follow_the_rows_of_the_table(self) -> None:
+        session = QuantSession()
+        dark = _row([4, 5, 6])
+        for box in dark:
+            box["light_on_dark"] = False
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
+
+        values = session.box_values()
+        boxes = values["box_values"]
+
+        # One line per replicate of table(): the band intensity of every target
+        # box, and no other kind of value.
+        self.assertEqual(boxes, {"net": [[10.0, 20.0, 30.0]]})
+        self.assertFalse(values["dark_bands"])
+
+        # A second target row, on an image with dark bands; a missing box has no value.
+        session.set_image_rows("b.tif", "b.tif", [dark[:2]])
+        values = session.box_values()
+        boxes = values["box_values"]
+        self.assertEqual(boxes["net"], [[10.0, 20.0, 30.0], [4.0, 5.0, None]])
+        self.assertTrue(values["dark_bands"])
+        self.assertEqual(len(session.table()["target"]), len(boxes["net"]))
+
     def test_net_volume_is_the_default_and_raw_is_a_choice(self) -> None:
         session = QuantSession()
         session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100)])
@@ -115,6 +140,16 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual(session.table()["target"], [[10.0, 20.0]])
         session.metric = METRIC_RAW
         self.assertEqual(session.table()["target"], [[110.0, 120.0]])
+
+    def test_a_file_saved_with_raw_volume_or_mean_opens_with_the_band_intensity(self) -> None:
+        for saved in ("raw", "mean"):
+            session = QuantSession()
+            session.set_image_rows("a.tif", "a.tif", [_row([10, 20], raw_extra=100)])
+
+            session.import_state({"metric": saved})
+
+            self.assertEqual(session.metric, "net")
+            self.assertEqual(session.table()["target"], [[10.0, 20.0]])
 
     def test_deleted_box_leaves_a_gap_instead_of_shifting_lanes(self) -> None:
         session = QuantSession()
@@ -149,7 +184,7 @@ class QuantSessionTests(unittest.TestCase):
         self.assertEqual((first["Row"], first["Protein"], first["Role"], first["Replicate"], first["Lane"]),
                          (1, "pERK", "Target", 1, 1))
         self.assertEqual((first["Box x"], first["Box y"], first["Box width"], first["Box height"]), (10, 5, 10, 5))
-        self.assertEqual(first["Net volume (Net IntDen)"], 10)
+        self.assertEqual(first["Band intensity (net volume)"], 10)
         self.assertEqual(first["Raw volume (IntDen)"], 110)
         self.assertEqual(records[2]["Role"], "Loading control")
 
@@ -322,10 +357,12 @@ class ProteinTests(unittest.TestCase):
         self.assertEqual(session.table(protein_id(ROLE_TARGET, "pERK")), {
             "lanes": 3, "replicates": 1,
             "target": [[10.0, 20.0, 30.0]], "loading": [[4.0, 4.0, 4.0]],
+            "below_blank": [[False, False, False]],
         })
         self.assertEqual(session.table(protein_id(ROLE_TARGET, "ERK")), {
             "lanes": 3, "replicates": 1,
             "target": [[8.0, 8.0, 8.0]], "loading": [[4.0, 4.0, 4.0]],
+            "below_blank": [[False, False, False]],
         })
         self.assertEqual(session.warnings(), [])
 
@@ -349,6 +386,54 @@ class ProteinTests(unittest.TestCase):
 
         session.set_reference(perk, None)
         self.assertEqual(session.describe(perk)["reference_name"], "Vinculin")
+
+    def test_a_target_row_alone_is_not_divided_and_has_nothing_to_choose_from(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30])])
+
+        alone = session.describe()
+
+        # One target row and nothing else: shown as measured, and nothing is missing.
+        self.assertIsNone(alone["reference"])
+        self.assertFalse(alone["divided"])
+        self.assertFalse(alone["unnormalized"])          # not a choice of the user
+        self.assertEqual(alone["choices"], [])
+        self.assertEqual(session.table()["target"], [[10.0, 20.0, 30.0]])
+        self.assertEqual(session.table()["loading"], [None])
+        self.assertEqual(session.warnings(), [])
+
+    def test_describe_says_what_a_target_is_divided_by_and_what_it_can_be(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30]), _row([5, 5, 5])])
+        loading = protein_id(ROLE_LOADING, "")
+
+        paired = session.describe()
+
+        self.assertEqual(paired["reference"], loading)
+        self.assertTrue(paired["divided"])
+        self.assertEqual(paired["choices"], [(loading, ROLE_LOADING, "")])
+
+        # "Divide by: Nothing": not divided by choice, and the loading control stays on offer.
+        session.set_reference(paired["id"], REFERENCE_NONE)
+        chosen = session.describe()
+        self.assertFalse(chosen["divided"])
+        self.assertTrue(chosen["unnormalized"])
+        self.assertEqual(chosen["choices"], [(loading, ROLE_LOADING, "")])
+        self.assertEqual(session.table()["loading"], [None])
+
+        session.set_reference(paired["id"], loading)
+        self.assertTrue(session.describe()["divided"])
+        self.assertEqual(session.table()["loading"], [[5.0, 5.0, 5.0]])
+
+    def test_describe_without_a_target_offers_nothing(self) -> None:
+        session = QuantSession()
+        session.set_image_rows("a.tif", "a.tif", [_row([10, 20, 30])])
+        session.set_role("a.tif", 1, ROLE_LOADING)
+
+        described = session.describe()
+
+        self.assertIsNone(described["id"])
+        self.assertEqual(described["choices"], [])
 
     def test_rows_with_one_name_are_replicates_each_with_its_own_blot(self) -> None:
         session = QuantSession()

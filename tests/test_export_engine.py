@@ -211,7 +211,7 @@ class PPTXExporterTests(unittest.TestCase):
                 int(placement.y(56.0) * EMU_PER_PT),
             )
 
-    def test_new_slide_uses_widescreen_and_keeps_natural_size_near_upper_left(self) -> None:
+    def test_new_slide_is_widescreen_and_the_figure_covers_half_of_it(self) -> None:
         with TemporaryDirectory() as tmp:
             path = f"{tmp}/centred.pptx"
             layout = self._layout()
@@ -245,7 +245,9 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(prs.slide_width, int(_PPTX_SLIDE_WIDTH_PT * EMU_PER_PT))
             self.assertEqual(prs.slide_height, int(_PPTX_SLIDE_HEIGHT_PT * EMU_PER_PT))
             placement = _fit_layout_to_slide(layout, 960.0, 540.0)
-            self.assertEqual(placement.scale, 1.0)
+            self.assertGreater(placement.scale, 1.0)
+            covered = (right - left) * (bottom - top) / (prs.slide_width * prs.slide_height)
+            self.assertAlmostEqual(covered, 0.5, places=2)
             self.assertAlmostEqual(left, 36.0 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
             self.assertAlmostEqual(top, 54.0 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
 
@@ -315,7 +317,7 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(result.slide_width, int(720.0 * EMU_PER_PT))
             self.assertEqual(result.slide_height, int(405.0 * EMU_PER_PT))
 
-    def test_append_slide_keeps_natural_size_near_upper_left(self) -> None:
+    def test_the_figure_of_an_appended_slide_is_sized_by_that_slide(self) -> None:
         with TemporaryDirectory() as tmp:
             path = f"{tmp}/existing-wide.pptx"
             prs = Presentation()
@@ -339,13 +341,11 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertLessEqual(right, result.slide_width)
             self.assertLessEqual(bottom, result.slide_height)
             placement = _fit_layout_to_slide(layout, 720.0, 405.0)
-            self.assertLess(placement.scale, 1.0)
+            covered = (right - left) * (bottom - top) / (result.slide_width * result.slide_height)
+            self.assertAlmostEqual(covered, 0.5, places=2)
+            self.assertGreater(placement.scale, 1.0)
             self.assertAlmostEqual(left, 28.8 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
             self.assertAlmostEqual(top, 40.5 * EMU_PER_PT, delta=2.0 * EMU_PER_PT)
-            self.assertLessEqual(
-                right - left,
-                720.0 * 0.36 * EMU_PER_PT + 2.0 * EMU_PER_PT,
-            )
 
     def test_export_image_writes_single_exact_snapshot_picture(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -371,31 +371,91 @@ class PPTXExporterTests(unittest.TestCase):
             self.assertEqual(shapes[0].width, int(width * EMU_PER_PT))
             self.assertEqual(shapes[0].height, int(height * EMU_PER_PT))
             self.assertAlmostEqual(
-                shapes[0].width / prs.slide_width,
-                0.36,
+                shapes[0].width * shapes[0].height / (prs.slide_width * prs.slide_height),
+                0.5,
                 places=3,
             )
 
+    def test_a_long_flat_figure_goes_from_margin_to_margin(self) -> None:
+        """Skye, Dec 31 2026: five time points side by side took a third of the slide's width."""
+        left, _top, width, height = _fit_rect_to_slide(620.0, 95.0, 960.0, 540.0)
+        self.assertAlmostEqual(left, 960.0 - left - width)
+        self.assertGreater(width / 960.0, 0.9)
+        self.assertAlmostEqual(width / height, 620.0 / 95.0)
+
+    def test_a_figure_larger_than_the_slide_is_reduced_to_its_margins(self) -> None:
+        _left, top, _width, height = _fit_rect_to_slide(500.0, 1500.0, 960.0, 540.0)
+        self.assertLess(top + height, 540.0)
+        self.assertGreater(height / 540.0, 0.8)
+
 
 class PDFExporterTests(unittest.TestCase):
-    def test_export_image_writes_pdf_snapshot(self) -> None:
-        with TemporaryDirectory() as tmp:
-            path = f"{tmp}/snapshot.pdf"
-            image = QImage(200, 100, QImage.Format.Format_ARGB32)
-            image.fill(QColor("#FFFFFF"))
+    def test_the_page_is_painted_with_text_and_lines_and_has_the_size_of_the_figure(self) -> None:
+        from PySide6.QtCore import QLineF, QRectF
+        from PySide6.QtGui import QGuiApplication, QPen
 
-            PDFExporter().export_image(image, 456.0, 220.0, path)
+        _app = QGuiApplication.instance() or QGuiApplication([])
+        seen = {}
+
+        def paint(painter, target):
+            seen["target"] = QRectF(target)
+            seen["pdf"] = painter.paintEngine().type().name
+            painter.setPen(QPen(QColor("#000000"), 2.0))
+            painter.drawLine(QLineF(target.topLeft(), target.bottomRight()))
+            painter.drawText(target, "Vinculin")
+
+        with TemporaryDirectory() as tmp:
+            path = f"{tmp}/figure.pdf"
+            PDFExporter().export_painted(paint, 456.0, 220.0, path)
 
             with open(path, "rb") as handle:
-                self.assertEqual(handle.read(5), b"%PDF-")
+                data = handle.read()
+            self.assertEqual(os.listdir(tmp), ["figure.pdf"])
+        self.assertEqual(data[:5], b"%PDF-")
+        self.assertEqual(seen["pdf"], "Pdf")
+        # The whole page, whatever dots per inch the page counts.
+        self.assertAlmostEqual(seen["target"].width() / seen["target"].height(), 456.0 / 220.0)
+        self.assertIn(b"/MediaBox [0 0 456", data)
+        # A font is in the file (the text is text), and no picture is.
+        self.assertIn(b"/Font", data)
+        self.assertNotIn(b"/Subtype /Image", data)
+
+    def test_a_picture_on_the_page_is_never_stored_as_jpeg(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+
+        _app = QGuiApplication.instance() or QGuiApplication([])
+        picture = QImage(64, 32, QImage.Format.Format_RGB32)
+        picture.fill(QColor("#7A7A7A"))
+
+        with TemporaryDirectory() as tmp:
+            path = f"{tmp}/figure.pdf"
+            PDFExporter().export_painted(
+                lambda painter, target: painter.drawImage(target, picture), 200.0, 100.0, path,
+            )
+            with open(path, "rb") as handle:
+                data = handle.read()
+        self.assertIn(b"/Subtype /Image", data)
+        self.assertNotIn(b"DCTDecode", data)
+
+    def test_nothing_to_paint_is_an_error_and_leaves_no_file(self) -> None:
+        from PySide6.QtGui import QGuiApplication
+
+        _app = QGuiApplication.instance() or QGuiApplication([])
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(RuntimeError):
+                PDFExporter().export_painted(
+                    lambda painter, target: False, 200.0, 100.0, f"{tmp}/figure.pdf",
+                )
+            self.assertEqual(os.listdir(tmp), [])
 
 
 class TIFFExporterTests(unittest.TestCase):
-    def test_export_image_writes_lossless_300_dpi_tiff(self) -> None:
+    def test_export_image_writes_lossless_1200_dpi_tiff(self) -> None:
         with TemporaryDirectory() as tmp:
             path = f"{tmp}/figure.tiff"
             image = QImage(200, 100, QImage.Format.Format_ARGB32)
             image.fill(QColor("#F4F4F4"))
+            image.setPixelColor(3, 2, QColor(10, 120, 230))
 
             TIFFExporter().export_image(image, path)
 
@@ -405,15 +465,50 @@ class TIFFExporterTests(unittest.TestCase):
                 self.assertEqual(exported.mode, "RGB")
                 self.assertEqual(exported.size, (200, 100))
                 self.assertEqual(exported.tag_v2.get(259), 5)  # LZW
-                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 300.0)
-                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 300.0)
+                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 1200.0)
+                self.assertAlmostEqual(float(exported.tag_v2.get(283)), 1200.0)
                 self.assertEqual(exported.tag_v2.get(296), 2)  # inches
+                # Every dot as it was painted, in the right place and colour.
+                self.assertEqual(exported.getpixel((3, 2)), (10, 120, 230))
+                self.assertEqual(exported.getpixel((0, 0)), (244, 244, 244))
+                self.assertEqual(exported.getpixel((199, 99)), (244, 244, 244))
+
+    def test_a_picture_without_alpha_and_with_an_odd_width_is_written_dot_for_dot(self) -> None:
+        # Three bytes a dot: a line of 201 dots is padded in memory, not in the file.
+        with TemporaryDirectory() as tmp:
+            path = f"{tmp}/figure.tiff"
+            image = QImage(201, 3, QImage.Format.Format_RGB888)
+            image.fill(QColor("#FFFFFF"))
+            image.setPixelColor(200, 0, QColor(1, 2, 3))
+            image.setPixelColor(0, 1, QColor(4, 5, 6))
+
+            TIFFExporter().export_image(image, path, dpi=600.0)
+
+            with Image.open(path) as exported:
+                self.assertEqual(exported.size, (201, 3))
+                self.assertAlmostEqual(float(exported.tag_v2.get(282)), 600.0)
+                self.assertEqual(exported.getpixel((200, 0)), (1, 2, 3))
+                self.assertEqual(exported.getpixel((0, 1)), (4, 5, 6))
+                self.assertEqual(exported.getpixel((1, 1)), (255, 255, 255))
 
     def test_render_scale_matches_figure_canvas_scene_units(self) -> None:
         self.assertAlmostEqual(
             TIFFExporter.render_scale_for_dpi(300.0),
             300.0 / (72.0 * SCREEN_SCALE),
         )
+        self.assertAlmostEqual(
+            TIFFExporter.render_scale_for_dpi(), 1200.0 / (72.0 * SCREEN_SCALE)
+        )
+
+    def test_a_figure_is_1200_dpi_unless_it_is_too_large_for_that(self) -> None:
+        inch = 72.0
+        # The usual figure, and a figure as wide and as tall as a text column is wide.
+        self.assertEqual(TIFFExporter.dpi_for_size(6.5 * inch, 2.8 * inch), 1200.0)
+        self.assertEqual(TIFFExporter.dpi_for_size(7.0 * inch, 7.0 * inch), 1200.0)
+        # A whole letter page would be 135 million dots at 1200 dpi.
+        self.assertEqual(TIFFExporter.dpi_for_size(8.5 * inch, 11.0 * inch), 600.0)
+        self.assertEqual(TIFFExporter.dpi_for_size(30.0 * inch, 30.0 * inch), 300.0)
+        self.assertEqual(TIFFExporter.dpi_for_size(100.0 * inch, 100.0 * inch), 300.0)
 
     def test_export_rejects_null_image(self) -> None:
         with TemporaryDirectory() as tmp:

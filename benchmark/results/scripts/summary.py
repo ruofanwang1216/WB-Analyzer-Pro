@@ -19,7 +19,9 @@ truth_all = load(work / "synthetic" / "truth.csv", "true_signal")
 run_imgs = {l.strip().split("/")[-1][:-4] for l in open(work / "syn_list.txt") if l.strip()}
 truth26 = {k: v for k, v in truth_all.items() if k[0] in run_imgs}
 
-TOOLS = [("WB Analyzer Pro (net volume)", "app"), ("Fiji Gel-Analyzer style (straight baseline)", "fiji_gel"),
+TOOLS = [("WB Analyzer Pro 1.1 (lane profile, blank subtracted)", "app"),
+         ("WB Analyzer Pro 1.1, lane profile before the blank correction", "app_uncorr"),
+         ("WB Analyzer Pro, strips (version 1.0 method)", "app_strips"), ("Fiji Gel-Analyzer style (straight baseline)", "fiji_gel"),
          ("Fiji rolling ball 50 + RawIntDen", "fiji_rb"), ("Fiji RawIntDen, no background", "fiji_raw"),
          ("WispLab (auto, dark background)", "wisplab"), ("BandQuant, raw input (Guest Mode)", "bandquant"),
          ("BandQuant, inverted input (Guest Mode)", "bandquant_inv")]
@@ -57,6 +59,11 @@ def cv_table(val):
 
 
 L = ["# Benchmark numbers", "",
+     "Rerun on Dec 11 2026 for version 1.1 (lane-profile baseline with the blank correction): the app on all 50 "
+     "synthetic images and the 24 real samples with both background methods (`--background profile`, the default, "
+     "and `--background strips`, the method of version 1.0), and ImageJ 1.54p on the app's present boxes "
+     "(22 boxes sit elsewhere than in the first run: 19 on S08, 3 on sample 23; on the other 972 boxes ImageJ "
+     "gave the stored numbers again). WispLab and BandQuant were not run again; their rows are the Dec 5-6 values.", "",
      "Synthetic blots: 10 base images + noisy shifted copies _r1.._r4 of S01, S03, S04, S08 (26 images, 412 bands) "
      "were run in every tool. `band err` = mean |error| of each band relative to lane 1 of its row; "
      "`norm err` = |error| of (target/loading) relative to lane 1; `missing` = bands the tool gave no value for.", "",
@@ -87,7 +94,7 @@ for im in sorted(i for i in run_imgs if not re.search(r"_r\d$", i)):
 
 L += ["", "## App and Fiji on all 50 synthetic images (every base image × 5)", "",
       "| Tool | band err % | norm err median % | norm err mean % | norm err max % | missing of 760 |", "|---|---|---|---|---|---|"]
-for label, key in TOOLS[:4]:
+for label, key in TOOLS[:6]:
     per, tot = score(truth_all, tool(T / f"{key}_syn.csv"))
     L.append(f"| {label} | {tot[0]:.1f} | {tot[1]:.1f} | {tot[2]:.1f} | {tot[3]:.1f} | {tot[4]} |")
 
@@ -142,8 +149,8 @@ for label, key in TOOLS:
     L.append(f"| {label} | {len(ims)} | {len(rows)} | {note} |")
 
 # Fiji vs app on real: agreement of within-row relative values (lane / lane 1)
-app = tool(T / "app_real.csv")
-for key in ("fiji_gel", "fiji_rb", "bandquant", "bandquant_inv"):
+for appkey, key in [(a, k) for a in ("app", "app_uncorr", "app_strips") for k in ("fiji_gel", "fiji_rb", "bandquant", "bandquant_inv")]:
+    app = tool(T / f"{appkey}_real.csv")
     f = tool(T / f"{key}_real.csv")
     d = []
     for (im, row, lane), v in app.items():
@@ -155,7 +162,7 @@ for key in ("fiji_gel", "fiji_rb", "bandquant", "bandquant_inv"):
         if np.isfinite(a) and np.isfinite(b) and a > 0:
             d.append(abs(b / a - 1) * 100)
     if d:
-        L.append(f"- {key} vs app, lane/lane-1 ratios{' on the same boxes' if key.startswith('fiji') else ''}: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
+        L.append(f"- {key} vs {appkey}, lane/lane-1 ratios{' on the same boxes' if key.startswith('fiji') else ''}: median difference {np.median(d):.1f}%, 90th percentile {np.percentile(d, 90):.1f}% ({len(d)} lanes)")
 
 # box source for BandQuant: AI Auto Box or hand-drawn
 L += ["", "## BandQuant: where its boxes came from", ""]

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QMessageBox
 import batch
 from gui.localization import MessageBox
 from gui.main_window import MainWindow
+from test_densitometry_workbook import sheet_table
 from test_quantify_flow import FlowCase
 
 
@@ -108,9 +109,10 @@ class BatchRunTests(FlowCase):
         )
         export = Path(line["Export folder"])
         self.assertEqual(export, self.out / "blot")
-        for name in ("results.xlsx", "chart.pdf", "figure.pdf", "uncropped_blots.pdf",
-                     "analysis_record.json", "methods.txt"):
-            self.assertTrue((export / name).is_file(), name)
+        for name in ("densitometry_results.xlsx", "densitometry_figures/",
+                     "figure.pdf", "uncropped_blots_labeled.pdf", "analysis_record.json",
+                     "methods.txt"):
+            self.assertTrue((export / name).exists(), name)
             self.assertIn(name, line["Files"])
         bands = _table(self.out / batch.BANDS_FILE)
         self.assertEqual(len(bands), 12)
@@ -118,8 +120,8 @@ class BatchRunTests(FlowCase):
         self.assertEqual([record["Lane"] for record in bands[:6]], list("123456"))
         # The same numbers as the window shows for this blot.
         window = self._open(self._two_row_blot())
-        shown = [record["Net volume (Net IntDen)"] for record in window._quant_session.records()]
-        self.assertEqual([float(record["Net volume (Net IntDen)"]) for record in bands], shown)
+        shown = [record["Band intensity (net volume)"] for record in window._quant_session.records()]
+        self.assertEqual([float(record["Band intensity (net volume)"]) for record in bands], shown)
 
     def test_a_saved_experiment_is_repeated_with_its_names_and_boxes(self) -> None:
         window = self._open(self._two_row_blot())
@@ -130,7 +132,7 @@ class BatchRunTests(FlowCase):
         self._pump()
         saved = window.save_experiment(self.folder / "run one.wbexp")
         expected = [
-            (record["Protein"], record["Lane"], record["Net volume (Net IntDen)"])
+            (record["Protein"], record["Lane"], record["Band intensity (net volume)"])
             for record in window._quant_session.records()
         ]
 
@@ -141,12 +143,58 @@ class BatchRunTests(FlowCase):
         self.assertEqual((line["Kind"], line["Status"]), ("experiment", "exported"))
         bands = _table(self.out / batch.BANDS_FILE)
         self.assertEqual(
-            [(r["Protein"], int(r["Lane"]), float(r["Net volume (Net IntDen)"])) for r in bands],
+            [(r["Protein"], int(r["Lane"]), float(r["Band intensity (net volume)"])) for r in bands],
             expected,
         )
         self.assertNotIn("Size (kDa)", bands[0])
         record = json.loads((self.out / "run one" / "analysis_record.json").read_text("utf-8"))
         self.assertEqual(record["experiment_file"], str(saved))
+
+    def test_one_input_leaves_nothing_in_the_data_table_for_the_next(self) -> None:
+        # An experiment with its own group names and control group, saved by a build
+        # that still offered raw volumes and with them chosen,
+        # then a plain blot: the blot is worked out as if it had been run alone.
+        from core.quant_session import METRIC_RAW
+        from gui.figure_generation import CONTROL_AUTOMATIC, CONTROL_CHOSEN
+
+        window = self._open(self._two_row_blot())
+        table = window._embedded_column_table
+        table._group_names[2] = "Rescue"
+        table._negative_btn.click()
+        table._on_group_header_clicked(2)
+        window._on_quant_metric_changed(METRIC_RAW)
+        self._pump()
+        saved = window.save_experiment(self.folder / "with choices.wbexp")
+        blot = self._blot_file()
+
+        self.assertEqual(self._run(saved, blot), 0)
+
+        def chart(folder: str) -> dict:
+            record = json.loads((self.out / folder / "analysis_record.json").read_text("utf-8"))
+            return record | {"values": sheet_table(
+                self.out / folder / "densitometry_results.xlsx", "Chart values"
+            )}
+
+        first, second = chart("with choices"), chart("blot")
+        self.assertEqual(first["chart"][0]["control_group"], "Rescue")
+        self.assertEqual(first["chart"][0]["control_group_is"], CONTROL_CHOSEN)
+        # Raw volumes are no longer offered: the file opens with the band intensity.
+        self.assertEqual(first["value_used"], "net_volume")
+        # The blot after it: default names, the first group as control group, band intensities.
+        self.assertEqual(second["chart"][0]["control_group"], "Group A")
+        self.assertEqual(second["chart"][0]["control_group_is"], CONTROL_AUTOMATIC)
+        self.assertEqual(second["chart"][0]["groups"][2], "Group C")
+        self.assertEqual(second["value_used"], "net_volume")
+        self.assertIn("Rescue", first["values"].columns)
+        self.assertEqual(list(second["values"].columns)[1:4],
+                         ["Lane 1 (Group A)", "Lane 2 (Group B)", "Lane 3 (Group C)"])
+        self.assertEqual(float(second["values"].iloc[0, 1]), 1.0)
+        # ... and the same numbers as when it is the only input.
+        self.out = self.folder / "alone"
+        self.assertEqual(self._run(blot), 0)
+        alone = chart("blot")
+        self.assertEqual(second["chart"], alone["chart"])
+        self.assertEqual(second["data_table"], alone["data_table"])
 
     def test_lanes_are_used_for_detect_band(self) -> None:
         blot = self._blot_file()

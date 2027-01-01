@@ -5,8 +5,12 @@ title: "WB Analyzer Pro"
 authors:
   - family-names: Wang
     given-names: Ruofan
-version: 1.0.0
-date-released: 2026-12-08
-doi: 10.5281/zenodo.24988538
+version: 1.1.0
+# This DOI stands for all versions of WB Analyzer Pro on Zenodo and opens the
+# newest one.  The DOI of one version alone is issued when that version is
+# published; CHANGELOG.md lists them (1.0.0: 10.5281/zenodo.24988538).
+doi: 10.5281/zenodo.24988537
+# "date-released:" of version 1.1.0 is left out on purpose: the day is not
+# known until the release is published (steps at the end of CHANGELOG.md).
 license: MIT
 repository-code: "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
