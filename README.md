@@ -1291,6 +1291,21 @@ data: the methods text of the export says so when one was measured.
 Measurements are always taken from the unmodified image file. Contrast,
 rotation and flips change the display only.
 
+**Export Display TIFFs** (under Uploaded Files) is the one place where the
+display is written into pixels. It writes a copy of each converted `.scn`,
+named `..._display.tif`, with the Low, High and Gamma the document was saved
+with in Image Lab applied: the window is stretched to 0–65535 and everything
+outside it is clipped. Changes made with Image Transform in the app are not in
+the copy. The copies are for slides and for programs that would show the raw
+data almost blank. **Do not measure them, in this app or in any other:**
+measure the `.scn`. The app does not recognise such a copy when it is imported,
+and the `methods.txt` of that analysis would still say that the image file was
+unmodified. Checked with version 1.1.0 on the 24 sample scans: 23 of the 24
+copies differ from the raw pixels; measured on the same boxes, 6 to 7% of the
+ratios between bands of a row moved by more than 10% (on 4 of 21 scans, by up
+to 74%), and every single value was on another scale (1.8 times the raw value
+in the median); Detect Band drew other boxes on 9 of the 24 copies.
+
 ### ② Figure Layout
 
 The figure is there when the workspace opens: it is built from the rows
