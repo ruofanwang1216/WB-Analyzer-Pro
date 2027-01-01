@@ -280,7 +280,14 @@ class ExportPackageTests(FlowCase):
                  "analysis_record.json", "methods.txt"],
             )
             for name in names:
-                self.assertGreater((folder / name).stat().st_size, 0, name)
+                if name.endswith("/"):
+                    # A folder: Windows gives it the size 0, so its files are looked at.
+                    held = [path for path in (folder / name).iterdir() if path.is_file()]
+                    self.assertTrue(held, name)
+                    for path in held:
+                        self.assertGreater(path.stat().st_size, 0, f"{name}{path.name}")
+                else:
+                    self.assertGreater((folder / name).stat().st_size, 0, name)
             self.assertEqual(len(skipped), 1)
             self.assertIn("Blot figure", skipped[0])
 
