@@ -63,7 +63,8 @@ def images(work: Path) -> list[dict]:
         out.append({"set": "added", "image": name, "cluster": scan[:2],
                     "tif": work / "added" / f"{name}.tif", "open": work / "added" / f"{name}.tif",
                     "rows": {"1": [(int(b.lane), int(b.x), int(b.y), int(b.w), int(b.h), float(b.true)) for b in row.itertuples()]},
-                    "others": others, "peak/noise": dict(zip(row["lane"], row["peak / noise"]))})
+                    "others": others, "peak/noise": dict(zip(row["lane"], row["peak / noise"])),
+                    "step": dict(zip(row["lane"], row["step"]))})
     for name, blot in real.groupby("image", sort=True):
         rows = {}
         for key, row in blot.groupby("row"):
@@ -152,6 +153,12 @@ def route_a(work: Path, part: int, parts: int) -> None:
         for number, entry in enumerate(chosen):
             if number % parts != part:
                 continue
+            # one file per image, so that a stopped run goes on where it stopped (same draws)
+            kept = work / "out" / "A_images" / f"{subset.replace(' ', '_')}__{entry['image']}.csv.gz"
+            if kept.exists():
+                lines.extend(pd.read_csv(kept, dtype={"row": str}).to_dict("records"))
+                continue
+            first = len(lines)
             high, wide = np.array(Image.open(entry["tif"])).shape
             regions = reference_regions(entry, (high, wide))
             moves = shifts[entry["image"]]
@@ -174,6 +181,9 @@ def route_a(work: Path, part: int, parts: int) -> None:
                     got = run(moved)
                 for box in got:
                     lines.append({"image": entry["image"], "draw": draw, **box})
+            kept.parent.mkdir(exist_ok=True)
+            pd.DataFrame(lines[first:]).to_csv(kept.with_suffix(".tmp.gz"), index=False)
+            kept.with_suffix(".tmp.gz").rename(kept)
             print(subset, entry["image"], len(ref), "boxes", flush=True)
         pd.DataFrame(lines).to_csv(target, index=False)
 
@@ -260,7 +270,11 @@ def route_c(work: Path, part: int, parts: int) -> None:
                         for i, (lane, x, y, w, h, _true) in enumerate(row):
                             lines.append({"image": file, "row": f"{k}|{draw}|{key}", "lane": lane,
                                           "x": x + k * moves[draw, i], "y": y, "w": max(2, w + k * widths[draw]), "h": h})
-            got = run_macro(pd.DataFrame(lines), entry["tif"].parent, scratch / f"{subset[:3]}_{entry['image']}_{part}")
+            # The macro builds its output as one string: calls of at most 600 boxes keep that quick.
+            listing = pd.DataFrame(lines)
+            got = pd.concat([run_macro(listing.iloc[start:start + 600], entry["tif"].parent,
+                                       scratch / f"{subset[:3]}_{entry['image']}_{part}_{start}")
+                             for start in range(0, len(listing), 600)], ignore_index=True)
             parts_of = got["row"].str.split("|", expand=True)
             got["k"], got["draw"], got["row"] = parts_of[0].astype(int), parts_of[1].astype(int), parts_of[2]
             got["image"] = entry["image"]
