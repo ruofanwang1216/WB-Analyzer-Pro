@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--scans", type=Path, required=True)
     parser.add_argument("--marks", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--rois", type=Path, help="folder of regions drawn by the user (draw_roi.py); replaces the rule")
     args = parser.parse_args()
     sys.path.insert(0, str(args.repo / "benchmark" / "box_placement"))
     from app_window import AppWindow
@@ -74,6 +75,13 @@ def main() -> None:
         for path in sorted(args.scans.glob("*.scn")):
             data = marks[path.stem]
             regions = regions_of(data, int(data["image_width"]), int(data["image_height"]))
+            if args.rois:
+                drawn = json.loads((args.rois / f"{data['id']}.json").read_text(encoding="utf-8")) if (args.rois / f"{data['id']}.json").exists() else {"rois": []}
+                assert drawn.get("scan_sha256", data["scan_sha256"]) == data["scan_sha256"], path.stem
+                lanes = {region["mrow"]: region["lanes"] for region in regions}
+                assert sorted(lanes) == sorted(q["row"] for q in drawn["rois"]), path.stem
+                regions = [{"mrow": q["row"], "lanes": lanes[q["row"]], "x0": q["x0"], "y0": q["y0"], "x1": q["x1"], "y1": q["y1"]}
+                           for q in sorted(drawn["rois"], key=lambda q: q["row"])]
             if not regions:
                 print(path.stem, "no row", flush=True)
                 continue
