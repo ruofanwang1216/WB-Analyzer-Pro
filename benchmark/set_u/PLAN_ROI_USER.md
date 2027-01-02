@@ -47,6 +47,29 @@ no region has an extra box or a box holding a band of another marked row. The sc
 changed for this and gives the same row results as before on the second run (99 rows, checked). Tried
 on the three development samples with one row drawn as two regions: 4 of 4 rows All boxed in Final.
 
+### Lane numbers and rows set aside by the user (added 2 January 2027, 13:45, after the regions were locked and before any run on them)
+
+The regions were locked at 13:24 (99 rows, 138 regions, 39 scans). Before the run Skye asked for two
+things, both done with `review_roi.py` (shows the scan, her marks and her regions; nothing of the
+application) and locked (`review/LOCKED.json`) before the run:
+
+1. **Lane number per region.** For each region she states the number she would type in Lanes (empty
+   lanes count). Final uses this number in place of the count of marks; First is unchanged (the app
+   counts). Where she states more lanes than the region holds marks, that many boxes on no band are
+   expected and are not counted as extra boxes.
+2. **Scans and rows set aside.** She may set a scan or a marked row aside. A list of reasons was
+   offered first (the blot would not be used for densitometry; she cannot tell the bands herself; not
+   a band; repeat exposure); at 13:31 she chose to give no reasons, so the tool records only which
+   scans and rows were set aside (tool 1.1). **She had seen where the two earlier runs failed, so this
+   choice is not blind and its grounds are not recorded**; for that reason every region is run whatever
+   was set aside, and the result with nothing set aside is kept beside the main result, with the number
+   of scans and rows set aside.
+
+**Primary outcome now: share of the rows not flagged doubtful and not set aside that are All boxed in
+Final.** The scoring script was changed for this and still reproduces the tables of the second run
+exactly. Tried on the three development samples (one set aside): 3 of 3 rows, and 4 of 4 with nothing
+set aside.
+
 ## Regions
 
 - Drawn by Skye with `draw_roi.py` (on the SSD beside the marking tool; copy of the code in

@@ -54,6 +54,7 @@ def main() -> None:
     parser.add_argument("--scans", type=Path, required=True)
     parser.add_argument("--marks", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--review", type=Path, help="folder of the user's review (review_roi.py): the lane number she states for each region")
     parser.add_argument("--rois", type=Path, help="folder of regions drawn by the user (draw_roi.py); replaces the rule")
     args = parser.parse_args()
     sys.path.insert(0, str(args.repo / "benchmark" / "box_placement"))
@@ -70,7 +71,7 @@ def main() -> None:
             open(args.out / "roi_boxes.csv", "w", newline="", encoding="utf-8") as bf:
         regions_out = csv.writer(rf)
         boxes_out = csv.writer(bf)
-        regions_out.writerow(["scan", "marked row", "lanes marked", "x0", "y0", "x1", "y1", "boxes step 1", "lanes typed", "boxes step 2", "piece", "rotation"])
+        regions_out.writerow(["scan", "marked row", "lanes marked", "x0", "y0", "x1", "y1", "boxes step 1", "lanes typed", "boxes step 2", "piece", "rotation", "lanes by user"])
         boxes_out.writerow(["scan", "marked row", "step", "Row", "Box x", "Box y", "Box width", "Box height", "lanes from", "piece"])
         for path in sorted(args.scans.glob("*.scn")):
             data = marks[path.stem]
@@ -131,19 +132,25 @@ def main() -> None:
                         moved["rows"].append({"row": -int(region["mrow"]), "uncertain": False, "points": apart})
                     moved["rotation"] = geometry.rotation
                     (args.out / "marks_levelled" / f"{data['id']}__row{region['mrow']}__p{region['piece']}.json").write_text(json.dumps(moved, indent=1), encoding="utf-8")
+                region["typed"] = region["lanes"]
+                if args.review:
+                    stated = json.loads((args.review / f"{data['id']}.json").read_text(encoding="utf-8"))["regions"][f"{region['mrow']}:{region['piece']}"]
+                    assert [stated[k] for k in ("x0", "y0", "x1", "y1")] == [region[k] for k in ("x0", "y0", "x1", "y1")], path.stem
+                    assert stated["marks_inside"] == region["lanes"], (path.stem, region["mrow"], region["piece"])
+                    region["typed"] = int(stated["lanes"])
                 win.clear()
                 win.drag(region["x0"], region["y0"], region["x1"], region["y1"])
                 first = win.boxes()
                 second = None
-                if len(first) != region["lanes"]:
-                    win.type_lanes(region["lanes"])
+                if len(first) != region["typed"]:
+                    win.type_lanes(region["typed"])
                     second = win.boxes()
                 for step, boxes in ((1, first), (2, second)):
                     for box in boxes or []:
                         boxes_out.writerow([path.stem, region["mrow"], step, box["row"], box["x"], box["y"], box["w"], box["h"], box["lanes_from"], region.get("piece", 1)])
                 regions_out.writerow([path.stem, region["mrow"], region["lanes"], region["x0"], region["y0"], region["x1"], region["y1"],
                                       len(first), "yes" if second is not None else "no", len(second) if second is not None else "", region.get("piece", 1),
-                                      region.get("rotation", 0.0)])
+                                      region.get("rotation", 0.0), region["typed"]])
             rf.flush()
             bf.flush()
             print(path.stem, len(regions), "rows", flush=True)

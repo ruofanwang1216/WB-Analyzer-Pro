@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +33,7 @@ def score_row(points: list, mrow: int, boxes: pd.DataFrame, tolerance: float) ->
         result = "Failed"
     else:
         result = "Part"
-    return {"bands": len(visible), "not visible": len(mine) - len(visible), "own box": own, "shares a box": shared,
+    return {"boxes on no band": sum(b["status"] == "on no band" for b in box_rows), "bands": len(visible), "not visible": len(mine) - len(visible), "own box": own, "shares a box": shared,
             "no box": len(visible) - own - shared, "extra boxes": extra, "boxes reaching another marked row": other_row,
             "boxes": len(box_rows), "not visible in a box": sum(m["not_visible"] and m["box"] >= 0 for m in mine),
             "result": result}
@@ -44,6 +45,7 @@ def main() -> None:
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--sources", type=Path)
+    parser.add_argument("--review", type=Path, help="review/ of review_roi.py: lane number stated per region, scans and rows set aside")
     parser.add_argument("--by-row", type=Path, help="marks_levelled/ of a run with drawn regions: the marks in the picture as levelled for each row")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -55,6 +57,16 @@ def main() -> None:
         listing = pd.read_csv(args.sources, encoding="utf-8-sig")
         source = dict(zip(listing["ID"], listing["Source"]))
 
+    aside = {}
+    if args.review:
+        for path in sorted(args.review.glob("*.json")):
+            if path.name != "LOCKED.json":
+                one = json.loads(path.read_text(encoding="utf-8"))
+                for row, state in one["rows"].items():
+                    if not one["scan"]["use"]:
+                        aside[(one["id"], int(row))] = "scan: " + one["scan"]["reason"][:1]
+                    elif not state["use"]:
+                        aside[(one["id"], int(row))] = "row: " + state["reason"][:1]
     tables = {}
     for tolerance in (TOLERANCE, *SENSITIVITY):
         rows = []
@@ -65,6 +77,7 @@ def main() -> None:
             entry = marks[scan]
             doubtful = next(p["doubtful"] for p in entry["points"] if p["mrow"] == mrow)
             parts = {"first": [], "final": []}
+            stated = 0
             for region in pieces.itertuples(index=False):
                 piece = int(region.piece)
                 points = entry["points"]
@@ -75,9 +88,18 @@ def main() -> None:
                         shutil.copy(args.by_row / f"{entry['id']}__row{mrow}__p{piece}.json", Path(one) / "m.json")
                         points = load_marks(Path(one))[entry["id"]]["points"]
                 mine = boxes[(boxes["scan"] == scan) & (boxes["marked row"] == mrow) & (boxes["piece"] == piece)]
-                first = score_row(points, mrow, mine[mine["step"] == 1], tolerance)
+                # A region the user states more lanes for than it holds marks has empty lanes: that many
+                # boxes on no band are as they should be, and are not counted as extra.
+                empty = max(0, int(region[12]) - int(region[2])) if len(region) > 12 else 0
+                stated += int(region[12]) if len(region) > 12 else int(region[2])
+
+                def scored(step: int) -> dict:
+                    out = score_row(points, mrow, mine[mine["step"] == step], tolerance)
+                    out["extra boxes"] -= min(empty, out["boxes on no band"])
+                    return out
+                first = scored(1)
                 parts["first"].append(first)
-                parts["final"].append(score_row(points, mrow, mine[mine["step"] == 2], tolerance) if region[8] == "yes" else first)
+                parts["final"].append(scored(2) if region[8] == "yes" else first)
             # A row drawn as several regions is one row: its counts are added, and marks of the row that
             # lie in none of its regions count as bands with no box.
             visible = sum(p["mrow"] == mrow and not p["not_visible"] for p in entry["points"])
@@ -95,7 +117,8 @@ def main() -> None:
                     total["result"] = "Part"
                 joined[step] = total
             base = {"scan": scan, "id": entry["id"], "source": source.get(entry["id"], ""), "marked row": mrow,
-                    "doubtful": doubtful, "lanes marked": visible + hidden, "regions": len(pieces),
+                    "doubtful": doubtful, "lanes marked": stated if "lanes by user" in regions else visible + hidden, "regions": len(pieces),
+                    "set aside": aside.get((entry["id"], mrow), ""),
                     "lanes typed": bool((pieces.iloc[:, 8] == "yes").any())}
             rows.append({**base, **{f"first: {k}": v for k, v in joined["first"].items()}, **{f"final: {k}": v for k, v in joined["final"].items()}})
         tables[tolerance] = pd.DataFrame(rows)
@@ -138,8 +161,14 @@ def main() -> None:
         lines.append(f"| Rows with no box | {int((frame['first: boxes'] == 0).sum())} | {int((frame['final: boxes'] == 0).sum())} |")
         lines.append("")
 
-    main_rows = table[~table["doubtful"]]
-    block("Main result: rows not flagged doubtful", main_rows)
+    main_rows = table[~table["doubtful"] & (table["set aside"] == "")]
+    block("Main result: rows not flagged doubtful" + (" and not set aside" if args.review else ""), main_rows)
+    if args.review:
+        out = table[table["set aside"] != ""]
+        lines += ["## Set aside by the user before the run", "",
+                  f"Scans with every row set aside: {out[out['set aside'].str.startswith('scan')]['id'].nunique()}; rows set aside in all: {len(out)} "
+                  f"(of them {int(out['set aside'].str.startswith('row').sum())} on scans that were kept).", ""]
+        block("Sensitivity: nothing set aside (all rows not flagged doubtful)", table[~table["doubtful"]])
     groups = sorted(set(main_rows["source"]) - {""})
     for group in groups if len(groups) > 1 else []:
         block(f"By source: {group}", main_rows[main_rows["source"] == group])
@@ -147,7 +176,7 @@ def main() -> None:
     lines += ["## Sensitivity to the tolerance (rows not flagged doubtful, All boxed)", "", "| Tolerance (px) | First | Final |", "|---|---|---|"]
     for tolerance in sorted(tables):
         frame = tables[tolerance]
-        frame = frame[~frame["doubtful"]]
+        frame = frame[~frame["doubtful"] & (frame["set aside"] == "")]
         lines.append(f"| {tolerance:g}{' (rule)' if tolerance == TOLERANCE else ''} | {(frame['first: result'] == 'All boxed').sum()} of {len(frame)} | "
                      f"{(frame['final: result'] == 'All boxed').sum()} of {len(frame)} |")
     (args.out / "roi_tables.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
