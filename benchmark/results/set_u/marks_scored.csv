@@ -1,0 +1,594 @@
+scan,mrow,doubtful,x,y,not_visible,status,box,app row
+U01,1,False,103.33,113.6,False,no box,-1,-1
+U01,1,False,129.95,113.6,False,no box,-1,-1
+U01,1,False,160.76,113.98,False,no box,-1,-1
+U01,1,False,188.9,115.5,False,no box,-1,-1
+U01,1,False,215.91,115.12,False,no box,-1,-1
+U01,1,False,246.71,115.88,False,no box,-1,-1
+U01,2,True,103.33,121.2,False,no box,-1,-1
+U01,2,True,131.85,121.59,False,no box,-1,-1
+U01,2,True,162.66,121.59,False,no box,-1,-1
+U01,2,True,187.76,123.11,False,no box,-1,-1
+U01,2,True,217.81,125.01,False,no box,-1,-1
+U01,2,True,247.09,125.01,False,no box,-1,-1
+U01,3,False,103.33,131.47,False,shares a box,1,1
+U01,3,False,132.23,132.61,False,shares a box,1,1
+U01,3,False,161.52,133.38,False,shares a box,1,1
+U01,3,False,188.52,134.14,False,shares a box,2,1
+U01,3,False,219.71,136.42,False,shares a box,2,1
+U01,3,False,247.85,136.8,False,shares a box,2,1
+U02,1,False,85.83,101.81,False,shares a box,0,1
+U02,1,False,115.5,101.05,False,shares a box,1,1
+U02,1,False,142.12,100.67,False,shares a box,1,1
+U02,1,False,198.03,99.91,False,shares a box,2,1
+U02,1,False,227.32,100.67,False,shares a box,2,1
+U02,1,False,253.94,101.43,False,shares a box,3,1
+U02,2,False,86.98,110.94,False,shares a box,0,1
+U02,2,False,115.88,110.18,False,shares a box,1,1
+U02,2,False,142.12,110.18,False,shares a box,1,1
+U02,2,False,198.41,108.27,False,shares a box,2,1
+U02,2,False,227.7,108.27,False,shares a box,2,1
+U02,2,False,253.56,109.41,False,shares a box,3,1
+U02,3,False,84.31,128.05,False,no box,-1,-1
+U02,3,False,112.46,127.67,False,no box,-1,-1
+U02,3,False,143.26,127.67,False,no box,-1,-1
+U02,3,False,198.41,125.77,False,no box,-1,-1
+U02,3,False,224.65,125.77,False,no box,-1,-1
+U02,3,False,255.84,126.53,False,no box,-1,-1
+U02,4,False,85.07,139.08,False,no box,-1,-1
+U02,4,False,114.36,138.32,False,no box,-1,-1
+U02,4,False,144.4,138.7,False,no box,-1,-1
+U02,4,False,199.55,137.56,False,no box,-1,-1
+U02,4,False,228.08,139.08,False,no box,-1,-1
+U02,4,False,255.46,138.7,False,no box,-1,-1
+U03,1,False,175.97,137.94,False,shares a box,3,1
+U03,1,False,204.5,135.28,False,shares a box,3,1
+U03,1,False,234.16,132.61,False,shares a box,4,1
+U03,1,False,262.69,132.23,False,shares a box,4,1
+U03,2,False,177.11,153.91,False,no box,-1,-1
+U03,2,False,205.64,152.39,False,no box,-1,-1
+U03,2,False,233.02,149.35,False,no box,-1,-1
+U03,2,False,260.4,148.59,False,no box,-1,-1
+U03,3,True,176.35,165.7,False,own box,7,2
+U03,3,True,205.64,163.04,False,shares a box,8,2
+U03,3,True,231.88,159.24,False,shares a box,8,2
+U03,3,True,257.36,158.48,False,no box,-1,-1
+U04,1,False,95.34,94.58,False,no box,-1,-1
+U04,1,False,123.49,96.48,False,no box,-1,-1
+U04,1,False,151.63,95.72,False,no box,-1,-1
+U04,1,False,208.68,96.48,False,no box,-1,-1
+U04,1,False,234.92,96.1,False,no box,-1,-1
+U04,1,False,265.42,97.44,True,no box,-1,-1
+U04,2,False,95.25,102.92,False,own box,2,1
+U04,2,False,124.25,104.01,False,own box,3,1
+U04,2,False,151.61,104.01,False,own box,4,1
+U04,2,False,209.07,105.1,False,own box,5,1
+U04,2,False,235.88,105.1,False,own box,6,1
+U04,2,False,265.42,105.1,False,own box,7,1
+U04,3,False,94.16,182.8,False,own box,11,2
+U04,3,False,122.07,182.25,False,own box,12,2
+U04,3,False,152.71,183.9,False,own box,13,2
+U04,3,False,204.14,182.8,False,own box,15,2
+U04,3,False,233.14,182.25,False,own box,16,2
+U04,3,False,263.24,184.99,False,own box,17,2
+U05,1,False,67.02,126.19,False,shares a box,0,1
+U05,1,False,86.17,125.15,False,shares a box,0,1
+U05,1,False,106.01,124.45,False,shares a box,1,1
+U05,1,False,123.76,123.06,False,shares a box,1,1
+U05,1,False,142.55,121.67,False,shares a box,1,1
+U05,1,False,163.09,121.67,False,shares a box,1,1
+U05,1,False,181.88,120.62,False,own box,2,1
+U05,1,False,215.99,119.23,False,shares a box,3,1
+U05,1,False,235.48,117.49,False,shares a box,3,1
+U05,1,False,256.72,116.45,False,no box,-1,-1
+U05,2,False,55.89,177.01,False,shares a box,4,2
+U05,2,False,75.03,175.97,False,shares a box,4,2
+U05,2,False,95.56,174.57,False,shares a box,4,2
+U05,2,False,115.75,174.57,False,shares a box,4,2
+U05,2,False,135.94,173.88,False,shares a box,5,2
+U05,2,False,153.34,172.83,False,shares a box,5,2
+U05,2,False,174.57,172.49,False,shares a box,5,2
+U05,2,False,206.25,170.74,False,shares a box,6,2
+U05,2,False,228.52,170.74,False,shares a box,6,2
+U05,2,False,249.06,170.4,False,shares a box,6,2
+U07,1,False,78.16,123.06,False,own box,0,1
+U07,1,False,106.35,122.71,False,own box,1,1
+U07,1,False,135.24,123.76,False,own box,2,1
+U07,1,False,191.63,124.8,False,own box,4,1
+U07,1,False,219.13,125.5,False,own box,5,1
+U07,1,False,249.41,124.11,False,own box,6,1
+U07,2,False,77.81,143.6,False,no box,-1,-1
+U07,2,False,106.01,143.25,True,no box,-1,-1
+U07,2,False,132.11,143.25,True,no box,-1,-1
+U07,2,False,190.93,143.6,True,no box,-1,-1
+U07,2,False,219.13,144.99,True,no box,-1,-1
+U07,2,False,247.67,144.64,False,no box,-1,-1
+U10,1,False,79.55,130.72,False,shares a box,1,1
+U10,1,False,108.09,130.72,False,shares a box,1,1
+U10,1,False,145.34,130.02,False,own box,2,1
+U10,1,False,184.32,129.33,False,own box,3,1
+U10,1,False,214.95,127.59,False,own box,4,1
+U11,1,False,82.69,181.19,False,shares a box,1,1
+U11,1,False,112.62,181.19,False,shares a box,1,1
+U11,1,False,139.77,179.45,False,own box,2,1
+U11,1,False,195.46,177.01,False,own box,3,1
+U11,1,False,223.65,176.66,False,own box,4,1
+U11,1,False,251.84,174.23,False,own box,5,1
+U11,2,False,83.03,200.33,False,no box,-1,-1
+U11,2,False,111.92,198.94,False,no box,-1,-1
+U11,2,False,141.16,197.55,False,no box,-1,-1
+U11,2,False,196.5,196.15,False,no box,-1,-1
+U11,2,False,224.0,194.41,False,no box,-1,-1
+U11,2,False,254.63,194.06,False,no box,-1,-1
+U12,1,False,75.38,87.21,False,own box,0,1
+U12,1,False,105.31,86.17,False,own box,1,1
+U12,1,False,133.15,86.86,False,own box,2,1
+U12,1,False,193.02,88.6,False,own box,3,2
+U12,1,False,222.26,88.6,False,own box,4,2
+U12,1,False,246.27,86.17,False,own box,5,2
+U12,2,False,69.81,149.51,False,own box,6,3
+U12,2,False,97.3,148.47,False,own box,7,3
+U12,2,False,124.8,148.47,False,own box,8,3
+U12,2,False,182.23,148.82,False,own box,9,4
+U12,2,False,208.68,148.12,False,own box,10,4
+U12,2,False,236.88,148.12,False,own box,11,4
+U15,1,False,56.23,148.47,False,no box,-1,-1
+U15,1,False,85.12,148.47,False,no box,-1,-1
+U15,1,False,113.32,147.77,False,no box,-1,-1
+U15,1,False,197.89,147.08,False,no box,-1,-1
+U15,1,False,224.35,144.99,False,no box,-1,-1
+U15,1,False,250.8,143.6,False,no box,-1,-1
+U15,2,False,56.58,158.56,False,own box,0,1
+U15,2,False,85.47,157.87,False,own box,1,1
+U15,2,False,113.66,157.17,False,own box,2,1
+U15,2,False,198.59,155.43,False,own box,3,2
+U15,2,False,225.74,154.39,False,own box,4,2
+U15,2,False,253.23,152.65,False,own box,5,2
+U15,3,True,56.23,166.22,False,no box,-1,-1
+U15,3,True,86.51,165.87,False,no box,-1,-1
+U15,3,True,114.01,165.52,False,no box,-1,-1
+U15,3,True,198.94,163.44,False,no box,-1,-1
+U15,3,True,226.43,161.35,False,no box,-1,-1
+U15,3,True,253.93,161.35,False,no box,-1,-1
+U15,4,False,57.97,182.93,False,no box,-1,-1
+U15,4,False,86.51,183.28,False,no box,-1,-1
+U15,4,False,114.36,182.93,False,no box,-1,-1
+U15,4,False,198.94,180.49,False,no box,-1,-1
+U15,4,False,228.17,179.45,False,no box,-1,-1
+U15,4,False,254.63,178.4,False,no box,-1,-1
+U15,5,True,60.76,228.17,False,no box,-1,-1
+U15,5,True,89.65,227.48,False,no box,-1,-1
+U15,5,True,117.49,227.13,False,no box,-1,-1
+U15,5,True,201.03,223.3,False,no box,-1,-1
+U15,5,True,226.78,222.26,False,no box,-1,-1
+U15,5,True,254.63,220.87,False,no box,-1,-1
+U15,6,False,61.8,235.83,False,no box,-1,-1
+U15,6,False,90.0,234.79,False,no box,-1,-1
+U15,6,False,116.8,234.79,False,no box,-1,-1
+U15,6,False,199.98,231.31,False,no box,-1,-1
+U15,6,False,227.48,229.57,False,no box,-1,-1
+U15,6,False,254.98,228.87,False,no box,-1,-1
+U16,1,False,84.77,102.18,False,own box,1,1
+U16,1,False,114.01,101.83,False,own box,2,1
+U16,1,False,142.9,101.13,False,no box,-1,-1
+U16,1,False,169.35,103.22,False,own box,3,1
+U16,1,False,197.2,102.53,False,own box,4,1
+U16,1,False,225.04,101.13,False,own box,5,1
+U16,2,False,117.84,155.78,False,own box,10,2
+U16,2,False,146.03,156.13,False,own box,11,2
+U16,2,False,174.23,154.39,False,own box,12,2
+U16,2,False,201.37,154.39,False,no box,-1,-1
+U16,2,False,228.87,155.08,False,no box,-1,-1
+U16,2,False,257.41,156.13,False,own box,13,2
+U17,1,False,54.84,65.98,False,own box,0,1
+U17,1,False,86.86,65.63,False,own box,1,1
+U17,1,False,118.19,66.68,False,own box,2,1
+U17,1,False,146.38,67.02,False,no box,-1,-1
+U17,1,False,172.83,67.02,False,own box,3,1
+U17,1,False,199.98,67.02,False,own box,4,1
+U17,1,False,227.13,66.68,False,own box,5,1
+U17,1,False,255.32,65.98,False,own box,6,1
+U17,1,False,282.82,64.24,False,own box,7,1
+U17,2,False,60.41,171.44,False,own box,8,2
+U17,2,False,90.0,173.18,False,own box,9,2
+U17,2,False,119.23,171.79,False,own box,10,2
+U17,2,False,151.6,171.79,False,own box,11,2
+U17,2,False,177.01,171.09,False,own box,12,2
+U17,2,False,204.85,170.05,False,no box,-1,-1
+U17,2,False,232.7,171.44,False,own box,13,2
+U17,2,False,257.41,170.05,False,own box,14,2
+U17,2,False,288.04,169.0,False,own box,15,2
+U18,1,False,124.11,102.53,False,own box,1,1
+U18,1,False,152.99,102.53,False,own box,2,1
+U18,1,False,183.97,102.87,False,own box,3,1
+U18,2,False,124.45,133.15,False,no box,-1,-1
+U18,2,False,153.69,133.15,False,no box,-1,-1
+U18,2,False,183.97,133.5,False,no box,-1,-1
+U18,3,False,124.11,167.26,False,own box,6,2
+U18,3,False,155.08,166.57,False,own box,7,2
+U18,3,False,186.41,166.57,False,own box,8,2
+U19,1,False,91.39,37.79,False,shares a box,0,1
+U19,1,False,120.28,37.44,False,shares a box,0,1
+U19,1,False,149.17,37.09,False,shares a box,0,1
+U20,1,False,59.37,44.75,False,own box,0,1
+U20,1,False,90.0,45.1,False,own box,1,1
+U20,1,False,118.88,44.75,False,own box,2,1
+U20,1,False,145.68,45.79,False,own box,3,1
+U20,1,False,174.92,45.44,False,own box,4,1
+U20,1,False,203.46,45.79,False,own box,5,1
+U20,1,False,233.4,45.44,False,own box,6,1
+U20,2,False,64.24,141.51,False,own box,7,2
+U20,2,False,92.08,140.46,False,no box,-1,-1
+U20,2,False,119.93,140.12,False,own box,8,2
+U20,2,False,148.12,139.77,False,own box,9,2
+U20,2,False,177.01,139.77,False,own box,10,2
+U20,2,False,205.55,139.42,False,own box,11,2
+U20,2,False,233.05,138.38,False,own box,12,2
+U21,1,False,86.86,173.53,False,no box,-1,-1
+U21,1,False,116.1,170.74,False,no box,-1,-1
+U21,1,False,144.99,170.4,False,no box,-1,-1
+U21,1,False,202.07,171.79,False,no box,-1,-1
+U21,1,False,229.22,170.74,False,no box,-1,-1
+U21,1,False,258.11,170.74,False,no box,-1,-1
+U21,1,False,286.65,170.74,False,no box,-1,-1
+U21,2,False,87.21,185.02,False,own box,1,1
+U21,2,False,116.1,184.32,False,own box,2,1
+U21,2,False,145.34,183.28,False,own box,3,1
+U21,2,False,202.42,184.67,False,own box,4,1
+U21,2,False,229.91,183.28,False,own box,5,1
+U21,2,False,257.76,183.28,False,own box,6,1
+U21,2,False,286.3,183.28,False,own box,7,1
+U22,1,False,70.85,40.22,False,own box,1,1
+U22,1,False,100.44,38.83,False,own box,2,1
+U22,1,False,128.28,37.09,False,own box,3,1
+U22,1,False,157.87,37.79,False,own box,4,1
+U22,1,False,185.71,35.7,False,no box,-1,-1
+U22,1,False,212.86,35.0,False,no box,-1,-1
+U22,1,False,241.75,34.31,False,own box,5,1
+U22,2,False,56.23,159.26,False,own box,8,2
+U22,2,False,85.12,158.21,False,own box,9,2
+U22,2,False,114.71,157.87,False,own box,10,2
+U22,2,False,143.6,156.82,False,no box,-1,-1
+U22,2,False,171.79,155.08,False,no box,-1,-1
+U22,2,False,197.55,156.13,False,own box,11,2
+U22,2,False,225.74,156.47,False,own box,12,2
+U24,1,False,177.01,178.4,False,no box,-1,-1
+U24,1,False,194.76,177.36,False,no box,-1,-1
+U24,1,False,212.86,178.05,False,no box,-1,-1
+U24,2,False,99.74,186.76,False,no box,-1,-1
+U24,2,False,117.49,186.76,False,no box,-1,-1
+U24,2,False,137.68,187.45,False,no box,-1,-1
+U24,2,False,158.91,188.5,False,no box,-1,-1
+U24,2,False,176.66,188.15,False,no box,-1,-1
+U24,2,False,194.06,188.15,False,no box,-1,-1
+U24,2,False,212.51,188.84,False,no box,-1,-1
+U24,2,False,248.36,189.89,False,no box,-1,-1
+U24,2,False,270.29,189.19,False,no box,-1,-1
+U24,2,False,288.04,189.89,False,no box,-1,-1
+U24,3,False,182.58,217.04,False,no box,-1,-1
+U24,3,False,197.89,216.34,False,no box,-1,-1
+U24,3,False,218.43,215.3,False,no box,-1,-1
+U24,4,False,102.53,226.78,False,no box,-1,-1
+U24,4,False,123.41,225.74,False,no box,-1,-1
+U24,4,False,144.29,226.09,False,no box,-1,-1
+U24,4,False,161.7,227.13,False,no box,-1,-1
+U24,4,False,182.23,225.74,False,no box,-1,-1
+U24,4,False,202.42,225.04,False,no box,-1,-1
+U24,4,False,219.47,223.65,False,no box,-1,-1
+U24,4,False,253.93,223.65,False,no box,-1,-1
+U24,4,False,274.81,222.95,False,no box,-1,-1
+U24,4,False,293.61,222.61,False,no box,-1,-1
+U25,1,False,70.85,118.88,False,own box,0,1
+U25,1,False,97.3,115.4,False,own box,1,1
+U25,1,False,125.15,113.32,False,own box,2,1
+U25,1,False,156.13,112.27,False,own box,3,1
+U25,1,False,208.34,111.92,False,own box,4,2
+U25,1,False,236.53,109.83,False,own box,5,2
+U25,1,False,264.37,109.14,False,own box,6,2
+U25,1,False,290.13,108.44,False,own box,7,2
+U26,1,False,70.5,126.54,False,own box,0,1
+U26,1,False,100.79,125.85,False,own box,1,1
+U26,1,False,131.07,124.45,False,own box,2,1
+U26,1,False,158.21,126.19,False,own box,3,1
+U26,1,False,186.06,124.45,False,own box,4,1
+U26,1,False,219.47,125.15,False,own box,5,1
+U26,2,False,159.26,142.55,False,no box,-1,-1
+U26,2,False,183.97,143.6,False,no box,-1,-1
+U26,2,False,215.99,143.94,True,no box,-1,-1
+U27,1,False,78.86,47.88,False,own box,0,1
+U27,1,False,106.35,47.53,False,own box,1,1
+U27,1,False,133.85,46.14,False,own box,2,1
+U27,1,False,164.13,46.49,False,own box,3,1
+U27,1,False,192.67,44.4,False,own box,4,1
+U27,1,False,218.78,42.66,False,own box,5,1
+U27,2,False,61.8,145.34,False,own box,6,2
+U27,2,False,91.39,143.25,False,own box,7,2
+U27,2,False,118.19,141.86,False,own box,8,2
+U27,2,False,147.08,141.16,False,own box,9,2
+U27,2,False,178.4,138.38,False,own box,10,2
+U27,2,False,203.11,136.64,False,own box,11,2
+U28,1,False,73.98,46.84,False,own box,0,1
+U28,1,False,104.61,45.44,False,own box,1,1
+U28,1,False,135.59,46.14,False,own box,2,1
+U28,1,False,186.06,46.14,False,own box,3,2
+U28,1,False,219.47,45.79,False,own box,4,2
+U28,1,False,251.15,45.44,False,own box,5,2
+U29,1,False,93.13,101.48,False,shares a box,1,1
+U29,1,False,120.62,101.48,False,shares a box,1,1
+U29,1,False,150.91,101.13,False,no box,-1,-1
+U29,1,False,178.4,102.53,False,shares a box,2,1
+U29,1,False,207.29,101.83,False,shares a box,2,1
+U29,1,False,234.79,101.13,False,no box,-1,-1
+U29,1,False,267.85,99.74,False,own box,3,1
+U29,2,True,90.0,185.71,False,no box,-1,-1
+U29,2,True,117.14,183.97,False,no box,-1,-1
+U29,2,True,146.03,185.36,False,no box,-1,-1
+U29,2,True,174.57,185.02,False,no box,-1,-1
+U29,2,True,203.46,186.41,False,no box,-1,-1
+U29,2,True,229.22,183.97,False,no box,-1,-1
+U29,2,True,261.24,185.71,False,no box,-1,-1
+U29,3,False,90.0,205.2,False,shares a box,6,2
+U29,3,False,117.49,204.85,False,shares a box,6,2
+U29,3,False,146.38,204.16,False,shares a box,6,2
+U29,3,False,173.53,204.85,False,shares a box,7,2
+U29,3,False,203.46,204.51,False,shares a box,7,2
+U29,3,False,229.22,203.46,False,shares a box,8,2
+U29,3,False,259.5,204.51,False,shares a box,8,2
+U30,1,False,108.09,41.62,False,shares a box,0,1
+U30,1,False,125.5,40.92,False,shares a box,0,1
+U30,1,False,145.34,41.62,False,shares a box,0,1
+U30,1,False,163.78,41.62,False,shares a box,0,1
+U30,1,False,184.32,40.92,False,shares a box,0,1
+U30,1,False,203.11,41.27,False,shares a box,1,1
+U30,1,False,222.26,41.62,False,shares a box,1,1
+U30,1,False,241.05,41.62,False,shares a box,1,1
+U30,1,False,257.41,41.62,False,shares a box,1,1
+U30,1,False,278.64,39.87,False,shares a box,1,1
+U30,1,False,298.13,38.13,False,shares a box,1,1
+U30,1,False,320.76,37.79,False,shares a box,1,1
+U30,2,False,107.75,55.19,False,no box,-1,-1
+U30,2,False,126.54,54.84,False,no box,-1,-1
+U30,2,False,145.68,54.84,False,no box,-1,-1
+U30,2,False,163.78,54.84,False,no box,-1,-1
+U30,2,False,182.23,54.15,False,no box,-1,-1
+U30,2,False,201.72,55.54,False,no box,-1,-1
+U30,2,False,222.26,55.19,False,no box,-1,-1
+U30,2,False,238.96,55.54,True,no box,-1,-1
+U30,2,False,256.37,54.15,False,no box,-1,-1
+U30,2,False,275.86,53.1,False,no box,-1,-1
+U30,2,False,299.53,53.1,False,no box,-1,-1
+U30,2,False,321.8,53.8,True,no box,-1,-1
+U30,3,False,97.3,96.61,False,shares a box,2,2
+U30,3,False,117.49,95.22,False,shares a box,2,2
+U30,3,False,135.59,94.52,False,shares a box,2,2
+U30,3,False,157.17,94.52,False,shares a box,2,2
+U30,3,False,172.49,93.48,False,shares a box,2,2
+U30,3,False,191.98,92.43,False,shares a box,2,2
+U30,3,False,213.21,91.39,False,shares a box,3,2
+U30,3,False,231.31,92.08,False,shares a box,3,2
+U30,3,False,244.53,91.39,False,shares a box,3,2
+U30,3,False,265.42,91.74,False,shares a box,3,2
+U30,3,False,285.26,90.69,False,shares a box,3,2
+U30,3,False,298.83,91.04,False,shares a box,3,2
+U30,3,False,313.1,92.43,False,shares a box,3,2
+U30,4,True,98.0,109.83,False,no box,-1,-1
+U30,4,True,114.36,108.09,False,no box,-1,-1
+U30,4,True,135.94,107.4,False,no box,-1,-1
+U30,4,True,156.82,106.35,False,no box,-1,-1
+U30,4,True,171.79,105.66,False,no box,-1,-1
+U30,4,True,191.63,104.96,False,no box,-1,-1
+U30,4,True,211.47,105.31,False,no box,-1,-1
+U30,4,True,230.61,106.01,False,no box,-1,-1
+U30,4,True,244.19,105.66,False,no box,-1,-1
+U30,4,True,263.68,104.61,False,no box,-1,-1
+U30,4,True,283.52,104.96,False,no box,-1,-1
+U30,4,True,297.09,106.35,False,no box,-1,-1
+U30,4,True,313.1,106.7,False,no box,-1,-1
+U31,1,False,54.15,137.68,False,own box,0,1
+U31,1,False,74.33,136.64,False,own box,1,1
+U31,1,False,93.48,134.89,False,own box,2,1
+U31,1,False,114.71,136.29,False,own box,3,1
+U31,1,False,131.76,134.2,False,own box,4,1
+U31,1,False,150.91,134.2,False,own box,5,1
+U31,1,False,170.74,134.55,False,own box,6,1
+U31,1,False,190.24,134.89,False,own box,7,1
+U31,1,False,209.03,134.55,False,own box,8,1
+U31,1,False,228.17,134.55,False,own box,9,1
+U31,1,False,247.32,134.55,False,own box,10,1
+U31,1,False,266.81,134.2,False,own box,11,1
+U32,1,False,86.17,66.33,False,own box,0,1
+U32,1,False,114.01,68.42,False,own box,1,1
+U32,1,False,142.9,68.76,False,own box,2,1
+U32,1,False,171.44,69.81,False,own box,3,1
+U32,1,False,199.63,70.16,False,own box,4,1
+U32,1,False,228.17,69.46,False,own box,5,1
+U33,1,False,92.78,161.35,False,shares a box,0,1
+U33,1,False,121.32,160.65,False,shares a box,0,1
+U33,1,False,151.25,161.7,False,shares a box,1,1
+U33,1,False,204.85,162.39,False,shares a box,1,1
+U33,1,False,234.09,162.74,False,shares a box,1,1
+U33,1,False,261.94,162.04,False,shares a box,2,1
+U33,1,False,290.83,162.74,False,shares a box,2,1
+U33,2,False,93.48,176.66,False,shares a box,0,1
+U33,2,False,122.36,177.71,False,shares a box,0,1
+U33,2,False,150.56,177.36,False,shares a box,1,1
+U33,2,False,206.6,179.1,False,shares a box,1,1
+U33,2,False,233.4,178.4,False,shares a box,1,1
+U33,2,False,261.59,178.05,False,shares a box,2,1
+U33,2,False,290.83,178.4,False,shares a box,2,1
+U34,1,False,74.33,78.16,False,own box,0,1
+U34,1,False,103.22,78.51,False,shares a box,1,1
+U34,1,False,131.76,78.51,False,shares a box,1,1
+U34,2,False,73.29,85.12,False,no box,-1,-1
+U34,2,False,102.87,84.43,False,no box,-1,-1
+U34,2,False,132.11,85.12,False,no box,-1,-1
+U36,1,False,55.54,43.7,False,shares a box,1,1
+U36,1,False,84.08,43.7,False,no box,-1,-1
+U36,1,False,111.92,43.7,False,shares a box,2,1
+U36,2,False,54.49,49.62,False,shares a box,1,1
+U36,2,False,83.73,49.97,False,no box,-1,-1
+U36,2,False,111.57,49.62,False,shares a box,2,1
+U36,3,False,45.44,84.77,False,own box,3,2
+U36,3,False,75.38,83.73,False,shares a box,4,2
+U36,3,False,104.61,83.73,False,shares a box,4,2
+U36,4,False,45.79,91.04,False,no box,-1,-1
+U36,4,False,75.38,89.65,False,no box,-1,-1
+U36,4,False,104.61,90.0,False,no box,-1,-1
+U37,1,False,76.42,126.54,True,own box,3,2
+U37,1,False,106.7,126.19,False,own box,4,2
+U37,1,False,134.2,125.5,True,no box,-1,-1
+U37,1,False,161.35,123.06,False,no box,-1,-1
+U37,1,False,190.24,120.97,False,no box,-1,-1
+U37,1,False,220.17,120.62,False,no box,-1,-1
+U37,2,False,164.13,164.48,False,own box,6,3
+U37,2,False,190.58,162.04,False,own box,7,3
+U37,2,False,220.87,164.48,False,own box,8,3
+U38,1,False,90.69,151.25,False,shares a box,1,1
+U38,1,False,118.54,151.25,False,shares a box,1,1
+U38,1,False,147.43,151.25,False,own box,2,1
+U38,1,False,204.16,151.25,False,shares a box,3,1
+U38,1,False,232.0,152.65,False,shares a box,3,1
+U38,1,False,260.54,152.3,False,no box,-1,-1
+U39,1,False,104.96,106.01,False,shares a box,1,1
+U39,1,False,134.89,105.31,False,shares a box,2,1
+U39,1,False,163.09,104.96,False,shares a box,2,1
+U39,1,False,219.47,103.57,False,shares a box,3,1
+U39,1,False,250.1,102.18,False,shares a box,3,1
+U39,1,False,277.25,103.22,False,shares a box,4,1
+U39,2,False,104.27,114.01,False,shares a box,1,1
+U39,2,False,134.2,114.36,False,shares a box,2,1
+U39,2,False,163.09,114.36,False,shares a box,2,1
+U39,2,False,220.52,112.62,False,shares a box,3,1
+U39,2,False,249.41,113.32,False,shares a box,3,1
+U39,2,False,277.25,113.32,False,shares a box,4,1
+U40,1,False,64.24,132.81,False,shares a box,1,1
+U40,1,False,93.48,131.76,False,shares a box,1,1
+U40,1,False,123.76,132.46,False,shares a box,2,1
+U40,1,False,178.05,130.02,False,shares a box,3,1
+U40,1,False,206.94,129.67,False,shares a box,3,1
+U40,1,False,238.96,129.67,False,shares a box,4,1
+U40,1,False,270.64,128.98,False,shares a box,4,1
+U40,2,False,65.28,141.16,False,shares a box,1,1
+U40,2,False,93.48,140.46,False,shares a box,1,1
+U40,2,False,124.11,139.07,False,shares a box,2,1
+U40,2,False,177.71,138.72,False,shares a box,3,1
+U40,2,False,207.29,138.03,False,shares a box,3,1
+U40,2,False,234.44,138.38,False,shares a box,4,1
+U40,2,False,267.51,138.38,False,shares a box,4,1
+U40,3,False,55.54,162.04,False,shares a box,7,2
+U40,3,False,82.69,161.35,False,no box,-1,-1
+U40,3,False,111.23,159.61,False,shares a box,8,2
+U40,3,False,166.57,158.21,False,shares a box,9,2
+U40,3,False,194.06,156.82,False,shares a box,10,2
+U40,3,False,224.35,156.13,False,shares a box,10,2
+U40,3,False,255.32,155.78,False,shares a box,11,2
+U40,4,False,54.15,171.09,False,shares a box,7,2
+U40,4,False,80.95,168.31,False,no box,-1,-1
+U40,4,False,111.92,166.57,False,shares a box,8,2
+U40,4,False,166.22,168.31,False,shares a box,9,2
+U40,4,False,195.11,165.52,False,shares a box,10,2
+U40,4,False,225.39,164.13,False,shares a box,10,2
+U40,4,False,256.02,163.78,False,shares a box,11,2
+UR01,1,False,76.77,98.7,False,own box,0,1
+UR01,1,False,104.96,99.04,False,no box,-1,-1
+UR01,1,False,134.2,98.7,False,own box,1,1
+UR01,1,False,218.08,100.09,False,own box,2,2
+UR01,1,False,247.67,99.74,False,own box,3,2
+UR01,1,False,277.95,99.74,False,no box,-1,-1
+UR01,2,False,77.12,116.8,False,no box,-1,-1
+UR01,2,False,104.96,116.45,False,no box,-1,-1
+UR01,2,False,135.24,116.45,False,no box,-1,-1
+UR01,2,False,217.04,117.14,False,no box,-1,-1
+UR01,2,False,246.62,117.84,False,no box,-1,-1
+UR01,2,False,276.9,118.19,False,no box,-1,-1
+UR01,3,False,62.85,195.11,False,own box,4,3
+UR01,3,False,93.13,193.37,False,no box,-1,-1
+UR01,3,False,123.06,193.02,False,own box,5,3
+UR01,3,False,209.03,191.28,False,own box,6,4
+UR01,3,False,237.92,191.28,False,shares a box,7,4
+UR01,3,False,265.77,190.58,False,shares a box,7,4
+UR02,1,False,48.58,15.51,False,own box,0,1
+UR02,1,False,77.47,15.16,False,own box,1,1
+UR02,1,False,104.96,14.81,False,own box,2,1
+UR02,1,False,135.59,12.38,False,own box,3,1
+UR02,1,False,161.7,13.07,False,own box,4,1
+UR02,1,False,194.41,11.68,False,own box,5,1
+UR03,1,False,108.44,59.37,False,no box,-1,-1
+UR03,1,False,140.12,59.02,True,no box,-1,-1
+UR03,1,False,168.66,58.32,False,no box,-1,-1
+UR03,2,False,110.18,72.59,False,no box,-1,-1
+UR03,2,False,138.38,73.98,False,no box,-1,-1
+UR03,2,False,169.35,73.64,False,no box,-1,-1
+UR03,3,False,108.44,87.21,False,no box,-1,-1
+UR03,3,False,139.07,86.51,False,no box,-1,-1
+UR03,3,False,169.0,87.21,False,no box,-1,-1
+UR03,4,False,112.27,103.57,False,no box,-1,-1
+UR03,4,False,138.38,103.57,False,no box,-1,-1
+UR03,4,False,168.66,103.57,False,shares a box,1,1
+UR03,5,False,108.09,113.66,False,no box,-1,-1
+UR03,5,False,135.94,112.97,False,no box,-1,-1
+UR03,5,False,171.09,111.92,False,shares a box,1,1
+UR03,6,False,107.4,122.02,False,no box,-1,-1
+UR03,6,False,136.64,122.02,False,no box,-1,-1
+UR03,6,False,168.66,122.02,False,shares a box,1,1
+UR03,7,False,107.05,133.5,False,no box,-1,-1
+UR03,7,False,135.94,132.81,False,no box,-1,-1
+UR03,7,False,170.05,134.2,False,no box,-1,-1
+UR03,8,False,107.05,150.56,False,no box,-1,-1
+UR03,8,False,139.07,149.86,False,no box,-1,-1
+UR03,8,False,169.35,149.17,False,no box,-1,-1
+UR04,1,False,84.43,167.96,False,own box,0,1
+UR04,1,False,112.62,166.22,False,shares a box,1,1
+UR04,1,False,142.2,164.48,False,shares a box,1,1
+UR04,1,False,197.55,166.22,False,own box,2,1
+UR04,1,False,226.09,163.78,False,shares a box,3,1
+UR04,1,False,254.98,165.52,False,shares a box,3,1
+UR04,1,False,284.56,165.18,False,own box,4,1
+UR04,2,False,84.43,185.71,False,no box,-1,-1
+UR04,2,False,112.62,184.67,True,no box,-1,-1
+UR04,2,False,143.6,184.67,True,no box,-1,-1
+UR04,2,False,197.89,184.67,True,no box,-1,-1
+UR04,2,False,226.78,184.32,True,no box,-1,-1
+UR04,2,False,257.41,183.97,True,no box,-1,-1
+UR04,2,False,286.3,182.93,True,no box,-1,-1
+UR06,1,False,59.37,140.46,False,shares a box,1,1
+UR06,1,False,88.6,139.77,False,shares a box,2,1
+UR06,1,False,116.8,138.72,False,shares a box,3,1
+UR06,1,False,146.03,138.72,False,shares a box,4,1
+UR06,1,False,172.14,138.03,False,shares a box,5,1
+UR06,1,False,201.37,138.72,False,no box,-1,-1
+UR06,1,False,229.22,136.98,False,shares a box,6,1
+UR06,2,False,59.02,146.73,False,shares a box,1,1
+UR06,2,False,88.26,146.03,False,shares a box,2,1
+UR06,2,False,117.49,143.6,False,shares a box,3,1
+UR06,2,False,146.03,143.6,False,shares a box,4,1
+UR06,2,False,173.18,143.25,False,shares a box,5,1
+UR06,2,False,201.03,142.9,False,no box,-1,-1
+UR06,2,False,229.22,142.9,False,shares a box,6,1
+UR06,3,False,59.02,156.13,False,shares a box,1,1
+UR06,3,False,90.0,153.34,False,shares a box,2,1
+UR06,3,False,116.8,152.65,False,shares a box,3,1
+UR06,3,False,144.64,152.65,False,shares a box,4,1
+UR06,3,False,174.57,151.25,False,shares a box,5,1
+UR06,3,False,199.63,151.25,False,no box,-1,-1
+UR06,3,False,229.91,151.25,False,shares a box,6,1
+UR06,4,False,60.06,165.18,False,no box,-1,-1
+UR06,4,False,88.95,163.44,False,no box,-1,-1
+UR06,4,False,115.75,161.35,False,no box,-1,-1
+UR06,4,False,144.64,160.65,False,no box,-1,-1
+UR06,4,False,174.92,161.0,False,no box,-1,-1
+UR06,4,False,200.33,161.35,False,no box,-1,-1
+UR06,4,False,229.91,160.65,False,no box,-1,-1
+UR06,5,False,59.02,172.14,False,no box,-1,-1
+UR06,5,False,89.65,171.44,False,no box,-1,-1
+UR06,5,False,117.49,170.05,False,no box,-1,-1
+UR06,5,False,143.94,169.7,False,no box,-1,-1
+UR06,5,False,173.88,168.66,False,no box,-1,-1
+UR06,5,False,200.33,169.0,False,no box,-1,-1
+UR06,5,False,230.26,168.66,False,no box,-1,-1
+UR08,1,False,96.96,122.36,False,no box,-1,-1
+UR08,1,False,125.5,121.67,False,no box,-1,-1
+UR08,1,False,154.39,122.71,False,no box,-1,-1
+UR08,2,False,95.22,154.04,False,no box,-1,-1
+UR08,2,False,124.11,151.25,False,no box,-1,-1
+UR08,2,False,154.39,153.34,False,no box,-1,-1
