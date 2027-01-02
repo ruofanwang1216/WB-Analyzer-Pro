@@ -119,26 +119,37 @@ class TemplateLibraryMixin:
         self._measured_btn.clicked.connect(self._on_use_measured_bands)
         actions_layout.addWidget(self._measured_btn, 0, 0, 1, 2)
 
+        # One of the densitometries saved under a name in Quantify & Plot
+        # (several experiments on one blot): its band rows become the figure.
+        self._saved_densitometry_btn = styled(
+            QPushButton("Open a Saved Densitometry"), "step1SavedDensitometryButton", "plain",
+            "Build the figure from a densitometry saved with Save Densitometry in "
+            "Quantify & Plot: its boxes go back on the blots and become the strips.", 30,
+        )
+        self._saved_densitometry_btn.clicked.connect(self._on_open_saved_densitometry)
+        self._saved_densitometry_btn.setVisible(bool(self._saved_densitometry_names))
+        actions_layout.addWidget(self._saved_densitometry_btn, 1, 0, 1, 2)
+
         create_btn = styled(
             QPushButton("New Blot Frames"), "step1PrimaryButton", "outline",
             "Empty layout: choose how many blot frames and lanes", 36,
         )
         create_btn.clicked.connect(self._on_create_template)
-        actions_layout.addWidget(create_btn, 1, 0, 1, 2)
+        actions_layout.addWidget(create_btn, 2, 0, 1, 2)
 
         create_condition_btn = styled(
             QPushButton("Add Conditions"), "step1SecondaryButton", "outline",
             "Add the +/− condition labels above the lanes", 36,
         )
         create_condition_btn.clicked.connect(self._on_create_condition_template)
-        actions_layout.addWidget(create_condition_btn, 2, 0, 1, 2)
+        actions_layout.addWidget(create_condition_btn, 3, 0, 1, 2)
 
         self._saved_templates_btn = styled(
             QPushButton("Open a Saved Template"), "step1SavedTemplatesButton", "plain",
             "Reuse a saved layout", 30,
         )
         self._saved_templates_btn.clicked.connect(self._show_saved_templates_dialog)
-        actions_layout.addWidget(self._saved_templates_btn, 4, 0, 1, 2)
+        actions_layout.addWidget(self._saved_templates_btn, 5, 0, 1, 2)
 
         add_blot_btn = styled(
             QPushButton("+ Frame"), "step1TextButton", "plain",
@@ -146,7 +157,7 @@ class TemplateLibraryMixin:
             30,
         )
         add_blot_btn.clicked.connect(self._on_add_blot_frame)
-        actions_layout.addWidget(add_blot_btn, 5, 0)
+        actions_layout.addWidget(add_blot_btn, 6, 0)
 
         # Size marks ("42 kDa") to the left of every strip, on or off.
         self._size_marks_btn = styled(
@@ -161,14 +172,14 @@ class TemplateLibraryMixin:
               "border-color:#1F6B4A; color:#134A32; font-weight:600; }"
         )
         self._size_marks_btn.clicked.connect(self._on_size_marks_toggled)
-        actions_layout.addWidget(self._size_marks_btn, 5, 1)
+        actions_layout.addWidget(self._size_marks_btn, 6, 1)
 
         self._saved_blot_files_btn = styled(
             QPushButton("Open a Saved Blot"), "step1SavedBlotFilesButton", "plain",
             "Reopen a figure you saved earlier", 30,
         )
         self._saved_blot_files_btn.clicked.connect(self._show_saved_blot_files_dialog)
-        actions_layout.addWidget(self._saved_blot_files_btn, 3, 0, 1, 2)
+        actions_layout.addWidget(self._saved_blot_files_btn, 4, 0, 1, 2)
         bl.addWidget(actions)
 
         # Hidden state controls keep structure values in sync with loaded or

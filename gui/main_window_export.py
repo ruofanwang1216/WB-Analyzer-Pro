@@ -125,6 +125,7 @@ class ExportMixin:
             self._quant_session.has_rows()
             or (table is not None and table.has_data())
             or bool(self._kept_densitometries)
+            or bool(self._saved_densitometries)
             or self._export_figure_window() is not None
         )
 
@@ -496,7 +497,23 @@ class ExportMixin:
             for other in row["boxes"][1:]:
                 box = box.united(other)
             label = row["name"] or tr("Row {row}", self._language, row=row["row_number"])
+            on_screen = self._saved_name_on_screen()
+            if on_screen:
+                label = f"{on_screen}: {label}"
             outlines.setdefault(row["image_path"], []).append((label, box))
+        # The band rows of the densitometries saved under a name, on the blots that are open.
+        path_of = {
+            self._blot_key(state["path"]): state["path"] for _index, state in self._export_slots()
+        }
+        for section in self._saved_sections():
+            for row in section.get("measured_rows") or []:
+                path = path_of.get(row.get("key"))
+                if path is None or not row.get("box"):
+                    continue
+                label = row.get("name") or tr("Row {row}", self._language, row=row.get("row"))
+                region = (f"{section['saved_as']}: {label}", QRectF(*row["box"]))
+                if region not in outlines.setdefault(path, []):
+                    outlines[path].append(region)
         return outlines
 
     def _export_blots(self, info: dict) -> tuple[list[dict], list[str]]:
@@ -843,6 +860,7 @@ class ExportMixin:
         table = self._embedded_column_table
         if table is not None and (
             table.has_data() or self._quant_session.has_rows() or self._kept_densitometries
+            or self._saved_densitometries
         ):
             densitometries: list[dict] = []
 

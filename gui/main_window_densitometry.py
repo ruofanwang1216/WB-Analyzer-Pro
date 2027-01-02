@@ -318,11 +318,18 @@ class DensitometryMixin:
     def _kept_for_export(self) -> list[dict]:
         """The kept densitometries that the open blots do not stand for, each marked if out of date."""
         open_keys = self._open_blot_keys()
+        # One saved under a name stands for itself: a blot of it closed later
+        # keeps the same values once more.
+        saved = [
+            (section.get("replicates"), section.get("target"))
+            for record in self._saved_densitometries for section in record.get("sections") or []
+        ]
         return [
             {**section, "outdated_files": sorted(self._changed_files(section).values())}
             for section in self._kept_densitometries
             if not section_keys(section) <= open_keys
-        ]
+            and (section.get("replicates"), section.get("target")) not in saved
+        ] + self._saved_sections()
 
     def _workbook_densitometries(self, live: list[dict]) -> list[dict]:
         """What the workbook holds: kept densitometries, then those of the open blots.
@@ -331,7 +338,13 @@ class DensitometryMixin:
         of a kept one (some of its blots were opened again).
         """
         live = [self._complete_densitometry(dict(section)) for section in live]
+        on_screen = self._saved_name_on_screen()
+        if on_screen:
+            live = [{**section, "saved_as": on_screen} for section in live]
         kept = self._kept_for_export()
+        if self._saved_densitometries:
+            # The empty table after Save Densitometry is no densitometry.
+            live = [now for now in live if self._has_values(now)]
         if kept:
             live = [
                 now for now in live
@@ -339,10 +352,10 @@ class DensitometryMixin:
                 if self._has_values(now) and not (section_keys(now) and any(
                     self._same_densitometry(now, section)
                     and section_keys(now) < section_keys(section)
-                    for section in kept
+                    for section in kept if not section.get("saved_as")
                 ))
             ]
-        return [*kept, *live]
+        return self._saved_in_order([*kept, *live])
 
     def _closed_blots_of_densitometries(self) -> list[dict]:
         """The blots of the kept densitometries, as they were shown, with the rows measured on them."""
@@ -520,7 +533,12 @@ class DensitometryMixin:
 
     def _densitometries_with_keys(self, names: dict[str, str]) -> list[dict]:
         """The kept densitometries with the path of each blot replaced as ``names`` says."""
-        out = json.loads(json.dumps(self._kept_densitometries))
+        return self._sections_with_keys(self._kept_densitometries, names)
+
+    @staticmethod
+    def _sections_with_keys(sections: list[dict], names: dict[str, str]) -> list[dict]:
+        """Densitometries with the path of each blot replaced as ``names`` says."""
+        out = json.loads(json.dumps(sections))
         for section in out:
             sources = [
                 source for replicate in section.get("replicates") or []

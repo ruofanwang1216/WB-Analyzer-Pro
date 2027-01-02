@@ -73,6 +73,7 @@ from gui.main_window_quantify import QuantifyMixin
 from gui.main_window_export import ExportMixin
 from gui.main_window_experiment import ExperimentMixin
 from gui.main_window_densitometry import DensitometryMixin
+from gui.main_window_saved import SavedDensitometryMixin
 from core import experiment_file
 from gui.localization import MessageBox, set_dialog_language
 
@@ -82,7 +83,8 @@ _MAX_IMAGE_PANELS = 4
 
 
 class MainWindow(
-    QuantifyMixin, ExportMixin, ExperimentMixin, DensitometryMixin, ImageOperationsMixin,
+    QuantifyMixin, ExportMixin, ExperimentMixin, DensitometryMixin, SavedDensitometryMixin,
+    ImageOperationsMixin,
     UploadMixin, QMainWindow
 ):
     def __init__(self) -> None:
@@ -144,6 +146,7 @@ class MainWindow(
         self._same_size_crops = False
         self._init_quantify_state()
         self._init_experiment_state()
+        self._init_saved_densitometries()
         self._image_transform_dialog: ImageTransformDialog | None = None
 
         self._persist_layout_on_close = False
@@ -1298,6 +1301,10 @@ class MainWindow(
         table_window.proteinChanged.connect(lambda _protein: self._refresh_quant_results())
         # "Divide by" under the data table is the choice of the Band rows list.
         table_window.referenceChanged.connect(self._on_quant_reference_changed)
+        table_window.saveDensitometryRequested.connect(self._on_save_densitometry)
+        table_window.savedDensitometryChosen.connect(self._on_saved_densitometry_chosen)
+        table_window.removeSavedDensitometryRequested.connect(self._on_remove_saved_densitometry)
+        table_window.set_saved_densitometries(self._saved_names(), self._saved_current)
         table_window.set_export_sheets_provider(self._quant_export_sheets)
         table_window.set_densitometry_provider(self._workbook_densitometries)
         self._embedded_column_table = table_window
@@ -1849,6 +1856,8 @@ class MainWindow(
             )
             self._figure_mode_window.set_same_size_crops_handler(self._set_same_size_crops)
             self._figure_mode_window.set_measured_rows_provider(self._measured_rows_for_figure)
+            self._figure_mode_window.set_saved_densitometry_opener(self.open_saved_densitometry)
+            self._figure_mode_window.set_saved_densitometries(self._saved_names())
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
             self._layout_workspace_layout.addWidget(self._figure_mode_window, 1)
         return self._figure_mode_window

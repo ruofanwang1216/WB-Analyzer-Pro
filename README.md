@@ -1298,6 +1298,40 @@ data: the methods text of the export says so when one was measured.
 Measurements are always taken from the unmodified image file. Contrast,
 rotation and flips change the display only.
 
+#### Several experiments on one blot: Save Densitometry
+
+One membrane often holds several experiments side by side, with the same
+proteins in each: nine lanes that are three treatments of three time points,
+on the target blot and on the loading blot. Boxes drawn one group after the
+other are replicates of one densitometry, so measure such a blot one experiment
+at a time:
+
+1. Box the lanes of the first experiment on the target blot and on the loading
+   blot. The Data table and the chart show it.
+2. Click **Save Densitometry** above the Data table and type a name (such as
+   the treatment, `24 h`). What is measured now is kept under that name: its
+   Data table, its chart and its boxes. The boxes are taken off the blots and
+   the Data table is empty again. The blots keep their roles: the loading blot
+   stays the loading control.
+3. Box the lanes of the next experiment, save it under its own name, and so on.
+
+The chooser beside **Save Densitometry** lists what was saved. Pick a name to
+put its boxes back on the blots, with its table and chart; changes made to it
+then are kept. **New (not saved)** goes back to what is measured and not saved
+yet. **Remove** takes the one shown off the list and leaves its boxes on the
+blots.
+
+Every saved densitometry has its own sheet in `densitometry_results.xlsx` and
+its own figure in `densitometry_figures/`, both named as it was saved, and its
+band rows are outlined in `uncropped_blots_labeled.pdf`. They are part of the
+experiment file. In Figure Layout, **Open a Saved Densitometry** builds the
+figure from the band rows of one of them.
+
+Replicates of one experiment (the same samples run again) are measured as
+before: box them one after the other without saving in between. Nothing is
+measured differently: a saved densitometry holds the same boxes and the same
+numbers as one that is not saved.
+
 ### ② Figure Layout
 
 The figure is there when the workspace opens: it is built from the rows

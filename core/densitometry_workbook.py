@@ -90,11 +90,13 @@ def row_source(source: dict | None) -> str:
 def sheet_title(section: dict) -> str:
     """What the sheet is about, "pERK ÷ GAPDH" or "pERK (not divided)"."""
     protein = section.get("protein") or "Target"
+    # A densitometry saved under a name (one experiment of several on a blot) says so first.
+    saved = f"{section['saved_as']}: " if section.get("saved_as") else ""
     if section.get("divided") and section.get("divided_by"):
-        return f"{protein} ÷ {section['divided_by']}"
+        return f"{saved}{protein} ÷ {section['divided_by']}"
     if section.get("divided"):
-        return f"{protein} ÷ loading control"
-    return f"{protein} (not divided)"
+        return f"{saved}{protein} ÷ loading control"
+    return f"{saved}{protein} (not divided)"
 
 
 def section_files(section: dict) -> list[str]:
@@ -136,9 +138,23 @@ def name_sheets(sections: list[dict]) -> list[dict]:
     a file name cannot hold.
     """
     used = {name.casefold() for name in _OTHER_SHEETS}
+    # How many proteins each saved densitometry has: with one, its name is the sheet.
+    proteins: dict[str, int] = {}
+    for section in sections:
+        if section.get("saved_as"):
+            proteins[section["saved_as"]] = proteins.get(section["saved_as"], 0) + 1
+
+    def base(section: dict, position: int) -> str:
+        saved = section.get("saved_as")
+        if not saved:
+            return section.get("protein") or f"Target {position}"
+        if proteins[saved] > 1 and section.get("protein"):
+            return f"{saved} {section['protein']}"
+        return saved
+
     return [
         section if section.get("sheet") else
-        {**section, "sheet": _sheet_name(section.get("protein") or f"Target {position}", used)}
+        {**section, "sheet": _sheet_name(base(section, position), used)}
         for position, section in enumerate(sections, start=1)
     ]
 
@@ -304,7 +320,13 @@ def write_section(sheet, section: dict) -> None:
     writer = _Writer(sheet, widths)
 
     writer.text(f"Densitometry: {sheet_title(section)}", _TITLE)
-    if section.get("kept"):
+    if section.get("kept") and section.get("saved_as"):
+        writer.text(
+            f"Saved as {section['saved_as']} with Save Densitometry"
+            + (f" ({section['measured']})" if section.get("measured") else "")
+            + ": the values as they were then.", _MUTED,
+        )
+    elif section.get("kept"):
         writer.text(
             "Kept from blots that were measured together and then closed"
             + (f" ({section['measured']})" if section.get("measured") else "")

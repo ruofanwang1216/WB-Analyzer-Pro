@@ -214,6 +214,8 @@ class ExperimentMixin:
             "figure": figure,
             # Measured on blots that were closed: the export's sheets for them.
             "densitometries": json.loads(json.dumps(self._kept_densitometries)),
+            # Saved under a name with Save Densitometry (gui.main_window_saved).
+            "saved_densitometries": self._saved_state(),
         }
 
     def _experiment_image_work(self, slot_index: int, session_state: dict | None = None) -> dict:
@@ -262,6 +264,7 @@ class ExperimentMixin:
         """The blot was taken off Uploaded Files: what was done to it goes with it."""
         self._kept_blots.pop(_resolved(source), None)
         self._forget_densitometries_of(source)
+        self._saved_forget_blot(source)
 
     def _restore_reopened_blot(self, slot_index: int, patience: int = 25) -> None:
         """A blot whose window was closed is open again: its boxes, roles and names come back."""
@@ -356,6 +359,10 @@ class ExperimentMixin:
         state["densitometries"] = [
             without_pictures(section) for section in state["densitometries"]
         ]
+        saved = state["saved_densitometries"]
+        for record in [*saved["saved"], *([saved["draft"]] if saved["draft"] else [])]:
+            record["sections"] = [without_pictures(section) for section in record["sections"]]
+            record.pop("measured", None)
         style = (state.get("table") or {}).get("style") or {}
         if style.get("plot_width_auto"):
             # The chart sets this width itself each time it is drawn.
@@ -365,7 +372,10 @@ class ExperimentMixin:
     def _experiment_has_unsaved_changes(self) -> bool:
         if self._pending_experiment is not None:
             return False
-        if self._experiment_path is None and not self._quant_session.has_rows() and not any(
+        if (
+            self._experiment_path is None and not self._quant_session.has_rows()
+            and not self._saved_densitometries
+        ) and not any(
             (kept.get("quant") or {}).get("detections") for kept in self._kept_blots.values()
         ):
             # Nothing was measured, also not on a blot whose window is closed:
@@ -409,6 +419,9 @@ class ExperimentMixin:
 
     def _write_experiment_file(self, path: str | Path) -> Path:
         target = experiment_file.with_extension(path)
+        # The saved densitometry on screen is saved as it is now.
+        self._saved_settle()
+        self._saved_store_current()
         state = self._experiment_state()
         files: list[tuple[str, str]] = []
         names: dict[str, str] = {}
@@ -428,6 +441,7 @@ class ExperimentMixin:
             names[_resolved(source)] = name
         # In the file a blot goes by its name in the archive.
         state["densitometries"] = self._densitometries_with_keys(names)
+        state["saved_densitometries"] = self._saved_state(names)
         state["saved"] = datetime.datetime.now().isoformat(timespec="seconds")
         experiment_file.write_experiment(target, state, files)
         log.info("Experiment saved: %s (%d image(s))", target, len(files))
@@ -603,6 +617,7 @@ class ExperimentMixin:
         self._unlisted_documents.clear()
         self._kept_blots.clear()
         self._kept_densitometries = []
+        self._saved_forget_all()
         self._refresh_uploaded_files_list()
         self._quant_session.clear()
         # New work is measured the default way, whatever the closed experiment used.
@@ -721,6 +736,10 @@ class ExperimentMixin:
             if isinstance(section, dict)
         ]
         self._kept_densitometries = self._densitometries_with_keys({
+            image["file"]: _resolved(source)
+            for image, source in [*pending["opened"], *(pending.get("listed") or [])]
+        })
+        self._saved_restore(manifest.get("saved_densitometries"), {
             image["file"]: _resolved(source)
             for image, source in [*pending["opened"], *(pending.get("listed") or [])]
         })
