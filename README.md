@@ -1321,7 +1321,8 @@ then are kept. **New (not saved)** goes back to what is measured and not saved
 yet. **Remove** takes the one shown off the list and leaves its boxes on the
 blots.
 
-Every saved densitometry has its own sheet in `densitometry_results.xlsx` and
+Once a densitometry is saved, the export holds the saved ones alone: what is
+measured and not saved gets no sheet and no figure. Every saved densitometry has its own sheet in `densitometry_results.xlsx` and
 its own figure in `densitometry_figures/`, both named as it was saved, and its
 band rows are outlined in `uncropped_blots_labeled.pdf`. They are part of the
 experiment file. In Figure Layout, **Use Measured Bands** builds the

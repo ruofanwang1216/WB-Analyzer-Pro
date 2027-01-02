@@ -155,6 +155,24 @@ class SavedDensitometryTests(FlowCase):
         book = load_workbook(package / "densitometry_results.xlsx")
         self.assertEqual(book.sheetnames[:4], ["Contents", "24 h", "48 h", "Calculations"])
 
+    def test_with_saved_ones_the_export_holds_them_alone(self) -> None:
+        # Skye, Jan 2 2027: a group measured and not saved is no sheet beside the saved ones.
+        window = self._window()
+        self._measure(window, LEFT)
+        self.assertTrue(self._save(window, "24 h"))
+        self._measure(window, RIGHT)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+
+        package, _written, _skipped = window.export_package(Path(folder.name), name="out")
+
+        book = load_workbook(package / "densitometry_results.xlsx")
+        self.assertNotIn("Contents", book.sheetnames)
+        self.assertEqual(book.sheetnames[0], "24 h")
+        self.assertFalse([name for name in book.sheetnames if name.startswith("Target")])
+        figures = sorted(path.name for path in (package / "densitometry_figures").iterdir())
+        self.assertEqual(figures, ["24 h.pdf", "24 h.tiff"])
+
     def test_the_experiment_file_holds_them(self) -> None:
         window = self._two_saved()
         folder = tempfile.TemporaryDirectory()

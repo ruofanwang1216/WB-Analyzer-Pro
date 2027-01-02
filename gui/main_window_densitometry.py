@@ -355,7 +355,12 @@ class DensitometryMixin:
                     for section in kept if not section.get("saved_as")
                 ))
             ]
-        return self._saved_in_order([*kept, *live])
+        sections = self._saved_in_order([*kept, *live])
+        if self._saved_densitometries:
+            # Skye, Jan 2 2027: once densitometries are saved under a name,
+            # the export holds those alone (no "Target 1", "Target 2" beside them).
+            sections = [section for section in sections if section.get("saved_as")]
+        return sections
 
     def _closed_blots_of_densitometries(self) -> list[dict]:
         """The blots of the kept densitometries, as they were shown, with the rows measured on them."""
