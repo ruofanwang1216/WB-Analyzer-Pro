@@ -66,8 +66,8 @@ application) and locked (`review/LOCKED.json`) before the run:
    of scans and rows set aside.
 
 **Primary outcome now: share of the rows not flagged doubtful and not set aside that are All boxed in
-Final.** The scoring script was changed for this and still reproduces the tables of the second run
-exactly. Tried on the three development samples (one set aside): 3 of 3 rows, and 4 of 4 with nothing
+Final.** The scoring script was changed for this and still gives the same result for each of the
+99 rows of the second run (checked). Tried on the three development samples (one set aside): 3 of 3 rows, and 4 of 4 with nothing
 set aside.
 
 ## Regions
