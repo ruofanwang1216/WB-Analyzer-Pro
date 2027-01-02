@@ -206,6 +206,13 @@ check that pairing in the data table before you report it.
 The data table holds every measured row and lane, however many there are.
 (Only a table typed by hand is limited, to 24 groups and 12 replicates.)
 
+To take the data table into Excel or Prism, select cells (click and drag, or
+**Cmd/Ctrl+A** for all) and press **Cmd/Ctrl+C**, or right-click and choose
+**Copy**. Several cells are copied with the group names above them and the
+Replicate and Role of each row, as tab-separated text that pastes into a
+sheet cell by cell; the values are copied in full, not as the table shortens
+them. One cell is copied alone.
+
 The value in the table and chart is the **band intensity** (the net volume):
 what stands above a baseline drawn under the band on its lane profile.
 
@@ -1598,7 +1605,7 @@ measured with, because numbers can differ between versions (see
 [CHANGELOG.md](CHANGELOG.md)). The About window and every export name the
 version.
 
-> Wang, R. (2027). WB Analyzer Pro (v1.1.0). Zenodo.
+> Wang, R. (2027). WB Analyzer Pro (v1.1.1). Zenodo.
 > https://doi.org/10.5281/zenodo.24988537
 
 This DOI stands for all versions of the app and opens the newest one. Every

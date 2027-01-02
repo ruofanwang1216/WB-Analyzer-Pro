@@ -8,6 +8,48 @@ All versions are archived on Zenodo under one DOI, which opens the newest
 version: https://doi.org/10.5281/zenodo.24988537. The DOI of each single
 version is given under its heading.
 
+## 1.1.1 (not released yet)
+
+DOI of this version: not known yet; it is issued when the version is
+published.
+
+### Numbers are the same as in 1.1.0
+
+Nothing that measures was changed: the code that finds bands, places boxes,
+finds the background and measures a band is that of 1.1.0. On the 24 sample
+blots (raw 16-bit scans, Detect Band on the whole image, `python main.py
+--batch`) 1.1.1 gives the same boxes and the same band intensities as 1.1.0:
+`batch_bands.csv` is identical byte for byte, and in `densitometry_results.xlsx`
+every cell of every sheet is the same (19,862 cells), except the line of the
+Method sheet that names the version. An analysis made with 1.1.0 gives the
+same numbers in 1.1.1, so a paper that cites 1.1.0 need not change.
+
+### Several experiments on one blot: Save Densitometry
+
+- **Save Densitometry** above the Data table keeps what is measured under a
+  name (such as the treatment, `24 h`) and starts the next densitometry empty.
+  One blot that holds several independent experiments side by side is then
+  measured one experiment at a time, each with its own Data table and chart,
+  instead of the later groups being counted as replicates of the first. The
+  blots keep their roles.
+- The chooser beside it lists the saved densitometries: picking one puts its
+  boxes back on the blots with its table and chart; **New (not saved)** goes
+  back to what is not saved yet; **Remove** takes one off the list.
+- Once a densitometry is saved, the export holds the saved ones alone: each
+  has its own sheet in `densitometry_results.xlsx` and its own figure in
+  `densitometry_figures/`, named as it was saved, and its band rows are
+  outlined in `uncropped_blots_labeled.pdf`. With nothing saved the export is
+  as in 1.1.0. Saved densitometries are kept in the experiment file.
+- In Figure Layout, **Use Measured Bands** builds the figure of the
+  densitometry shown in Quantify & Plot.
+
+### Data table: Copy
+
+- **Cmd/Ctrl+C**, or right-click ▸ **Copy**, copies every selected cell of the
+  Data table, with the group names above them and the Replicate and Role of
+  each row, as tab-separated text that pastes into Excel cell by cell. Before,
+  only one number was copied.
+
 ## 1.1.0 (2027-01-01)
 
 DOI of this version: https://doi.org/10.5281/zenodo.25857443. The date is
