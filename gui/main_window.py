@@ -1856,8 +1856,6 @@ class MainWindow(
             )
             self._figure_mode_window.set_same_size_crops_handler(self._set_same_size_crops)
             self._figure_mode_window.set_measured_rows_provider(self._measured_rows_for_figure)
-            self._figure_mode_window.set_saved_densitometry_opener(self.open_saved_densitometry)
-            self._figure_mode_window.set_saved_densitometries(self._saved_names())
             self._figure_mode_window.set_focus_request_handler(lambda: self._set_workspace_focus_target("figure"))
             self._layout_workspace_layout.addWidget(self._figure_mode_window, 1)
         return self._figure_mode_window

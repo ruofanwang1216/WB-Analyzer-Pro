@@ -172,22 +172,38 @@ class SavedDensitometryTests(FlowCase):
         self._pump(0.1)
         self.assertEqual(self._values(other), self.second)
 
-    def test_figure_layout_opens_a_saved_densitometry(self) -> None:
+    def test_use_measured_bands_takes_the_densitometry_shown(self) -> None:
         window = self._two_saved()
+        window._on_saved_densitometry_chosen(0)
+        self._pump(0.2)
         window._open_layout_workspace()
         self._pump(0.2)
         figure = window._figure_mode_window
 
-        self.assertFalse(figure._saved_densitometry_btn.isHidden())
-        self.assertTrue(figure.open_saved_densitometry("24 h"))
-        self._pump(0.2)
+        def strips() -> list:
+            return [
+                slot for panel in figure.saved_state()["project"]["panels"]
+                for slot in panel["blot_slots"]
+            ]
 
-        self.assertEqual(window._saved_name_on_screen(), "24 h")
-        slots = [
-            slot for panel in figure.saved_state()["project"]["panels"]
-            for slot in panel["blot_slots"]
-        ]
-        self.assertEqual(len(slots), 2)
+        def build() -> dict:
+            measured = figure._measured_rows_provider()
+            figure.build_from_measured_rows(
+                list(measured["rows"]), list(measured.get("lane_names") or [])
+            )
+            self._pump(0.2)
+            return measured
+
+        first = build()
+        self.assertEqual(len(strips()), 2)
+
+        # Back in Quantify & Plot the other one is picked: the figure is made of it.
+        window._on_saved_densitometry_chosen(1)
+        self._pump(0.2)
+        second = build()
+        self.assertEqual(window._saved_name_on_screen(), "48 h")
+        self.assertEqual(len(strips()), 2)
+        self.assertNotEqual(repr(first["rows"]), repr(second["rows"]))
 
     def test_removing_keeps_the_boxes_as_one_that_is_not_saved(self) -> None:
         from PySide6.QtWidgets import QMessageBox

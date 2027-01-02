@@ -1524,8 +1524,8 @@ class FigureModeStructureTests(unittest.TestCase):
         self.assertEqual(
             button_texts,
             [
-                "Use Measured Bands", "Open a Saved Densitometry", "New Blot Frames",
-                "Add Conditions", "Open a Saved Template", "+ Frame", "kDa Marks", "Open a Saved Blot",
+                "Use Measured Bands", "New Blot Frames", "Add Conditions",
+                "Open a Saved Template", "+ Frame", "kDa Marks", "Open a Saved Blot",
             ],
         )
         self.assertNotIn("Apply Template", button_texts)
@@ -1595,23 +1595,19 @@ class FigureModeStructureTests(unittest.TestCase):
         )
         grid = create_frame.parentWidget().layout()
         self.assertEqual(grid.getItemPosition(grid.indexOf(window._measured_btn)), (0, 0, 1, 2))
-        # Under Use Measured Bands: the densitometries saved under a name (hidden while there is none).
-        self.assertEqual(
-            grid.getItemPosition(grid.indexOf(window._saved_densitometry_btn)), (1, 0, 1, 2)
-        )
-        self.assertEqual(grid.getItemPosition(grid.indexOf(create_frame)), (2, 0, 1, 2))
-        self.assertEqual(grid.getItemPosition(grid.indexOf(conditions)), (3, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(create_frame)), (1, 0, 1, 2))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(conditions)), (2, 0, 1, 2))
         self.assertEqual(
             [
                 grid.getItemPosition(grid.indexOf(button))
                 for button in (window._saved_blot_files_btn, window._saved_templates_btn)
             ],
-            [(4, 0, 1, 2), (5, 0, 1, 2)],
+            [(3, 0, 1, 2), (4, 0, 1, 2)],
         )
         # "+ Frame" shares its line with the switch for the size marks.
-        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (6, 0, 1, 1))
+        self.assertEqual(grid.getItemPosition(grid.indexOf(add_extra)), (5, 0, 1, 1))
         self.assertEqual(
-            grid.getItemPosition(grid.indexOf(window._size_marks_btn)), (6, 1, 1, 1)
+            grid.getItemPosition(grid.indexOf(window._size_marks_btn)), (5, 1, 1, 1)
         )
         self.assertEqual(create_frame.objectName(), "step1PrimaryButton")
         self.assertEqual(add_extra.objectName(), "step1TextButton")

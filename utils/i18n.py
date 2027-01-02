@@ -613,8 +613,6 @@ _ZH_CN: dict[str, str] = {
     "Copy Citation": "复制引用信息",
     "Copy": "复制",
     "Save Densitometry": "保存 densitometry",
-    "Open a Saved Densitometry": "打开已保存的 densitometry",
-    "Build the figure from a densitometry saved with Save Densitometry in Quantify & Plot: its boxes go back on the blots and become the strips.": "用 Quantify & Plot 里 Save Densitometry 保存的某个 densitometry 生成 figure：它的 box 放回 blot，并成为 figure 的 strip。",
     "Remove": "移除",
     "New (not saved)": "新的（未保存）",
     "Remove Saved Densitometry": "移除已保存的 densitometry",

@@ -37,7 +37,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QDialogButtonBox, QFormLayout, QFrame, QCheckBox,
-    QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QInputDialog,
+    QHBoxLayout, QLabel, QMessageBox, QPushButton, QInputDialog,
     QListWidget, QListWidgetItem,
     QScrollArea, QSizePolicy, QSplitter, QSpinBox, QToolButton, QToolTip, QVBoxLayout,
     QWidget,
@@ -123,8 +123,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         self._auto_fit_overlay_handler: Callable[[QRectF | None], None] | None = None
         self._same_size_crops_handler: Callable[[bool], None] | None = None
         self._measured_rows_provider: Callable[[], dict] | None = None
-        self._saved_densitometry_opener: Callable[[str], bool] | None = None
-        self._saved_densitometry_names: list[str] = []
         self._focus_requested: Callable[[], None] | None = None
         self._context_controls_widget: QWidget | None = None
         self._template_preview_canvas: FigureCanvas | None = None
@@ -182,37 +180,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
         ``image_transform``, ``geometry_transform``.
         """
         self._measured_rows_provider = provider
-
-    # ── Figure from a saved densitometry ──────────────────────────────────
-
-    def set_saved_densitometry_opener(self, opener: Callable[[str], bool]) -> None:
-        """``opener(name)`` shows the saved densitometry ``name`` in Quantify & Plot."""
-        self._saved_densitometry_opener = opener
-
-    def set_saved_densitometries(self, names: list[str]) -> None:
-        """The names saved with Save Densitometry; the button is there once there is one."""
-        self._saved_densitometry_names = [str(name) for name in names]
-        button = getattr(self, "_saved_densitometry_btn", None)
-        if button is not None:
-            button.setVisible(bool(self._saved_densitometry_names))
-
-    def _on_open_saved_densitometry(self) -> None:
-        menu = QMenu(self)
-        for name in self._saved_densitometry_names:
-            menu.addAction(name, lambda chosen=name: self.open_saved_densitometry(chosen))
-        button = self._saved_densitometry_btn
-        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
-
-    def open_saved_densitometry(self, name: str) -> bool:
-        """The figure of one saved densitometry: its band rows as strips."""
-        opener = self._saved_densitometry_opener
-        if opener is None or not opener(name):
-            return False
-        measured = self._measured_rows_provider() if self._measured_rows_provider else {}
-        rows = list(measured.get("rows") or [])
-        if not rows:
-            return False
-        return self.build_from_measured_rows(rows, list(measured.get("lane_names") or []))
 
     # ── Figure from the measured band rows ────────────────────────────────
 
@@ -759,7 +726,6 @@ class FigureModeWindow(FigureExportMixin, FigureStructureMixin, CanvasToolbarMix
             heading.setText(tr(self._STEP_TITLES[index - 1], self._language))
         self._fill_help_btn.setToolTip(tr(self._STEP_DESCRIPTIONS[1], self._language))
         self._saved_blot_files_btn.setText(tr("Open a Saved Blot", self._language))
-        self._saved_densitometry_btn.setText(tr("Open a Saved Densitometry", self._language))
         self._saved_templates_btn.setText(tr("Open a Saved Template", self._language))
 
     def _show_fill_help(self) -> None:

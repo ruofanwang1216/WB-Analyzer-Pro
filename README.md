@@ -1324,8 +1324,9 @@ blots.
 Every saved densitometry has its own sheet in `densitometry_results.xlsx` and
 its own figure in `densitometry_figures/`, both named as it was saved, and its
 band rows are outlined in `uncropped_blots_labeled.pdf`. They are part of the
-experiment file. In Figure Layout, **Open a Saved Densitometry** builds the
-figure from the band rows of one of them.
+experiment file. In Figure Layout, **Use Measured Bands** builds the
+figure from the one shown in Quantify & Plot: to make the figure of another,
+pick it in the list beside Save Densitometry first.
 
 Replicates of one experiment (the same samples run again) are measured as
 before: box them one after the other without saving in between. Nothing is
