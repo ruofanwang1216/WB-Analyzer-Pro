@@ -20,8 +20,9 @@ finds the background and measures a band is that of 1.1.0. On the 24 sample
 blots (raw 16-bit scans, Detect Band on the whole image, `python main.py
 --batch`) 1.1.1 gives the same boxes and the same band intensities as 1.1.0:
 `batch_bands.csv` is identical byte for byte, and in `densitometry_results.xlsx`
-every cell of every sheet is the same (19,862 cells), except the line of the
-Method sheet that names the version. An analysis made with 1.1.0 gives the
+every cell of every sheet is the same (19,862 cells in 21 workbooks; the
+other 3 blots have nothing boxed in either version), except the two lines of
+the Method sheet that name the version and the time of the export. An analysis made with 1.1.0 gives the
 same numbers in 1.1.1, so a paper that cites 1.1.0 need not change.
 
 ### Several experiments on one blot: Save Densitometry
