@@ -6,6 +6,24 @@ to Skye, including the side-by-side pictures of both. Skye found the rule-made r
 offered to draw the regions herself, as she does in ordinary use. The application (v1.1.0) is unchanged.
 This is the last run on set U; no fourth run will be added.
 
+## Rotation (added 2 January 2027, 12:50, before any region was drawn)
+
+Skye pointed out that in the application she levels the blot before dragging a region; on a tilted blot a
+region has to be taller and takes in bands of neighbouring rows. So each scan is levelled first:
+
+- The tool starts each scan at the angle Auto Straighten of v1.1.0 gives (the application's own code,
+  `core/auto_straighten.py` and `core/image_transform.py`, frozen copy beside the tool). Where Auto
+  Straighten finds no clear bands the scan starts unrotated.
+- Skye may set another angle by hand (as with Rotate > Custom in the application). The angle and where
+  it came from are saved with the regions and locked with them.
+- In the run, a scan with the Auto Straighten angle is levelled by the application's own Auto Straighten
+  (the script checks that it gives the saved angle); a scan with a hand-set angle gets that rotation
+  through the application's image operation. The region is then dragged in the levelled picture.
+- Scoring: the truth marks, made on the unrotated scan, are moved into the levelled picture with the
+  application's own geometry (`GeometryTransform.map_points_to_canvas`) and scored there as before.
+- Tried on the three development samples (two levelled by Auto Straighten, one left unrotated): 4 of 4
+  rows All boxed in Final.
+
 ## Regions
 
 - Drawn by Skye with `draw_roi.py` (on the SSD beside the marking tool; copy of the code in
@@ -22,7 +40,7 @@ This is the last run on set U; no fourth run will be added.
 As `PLAN_ROI.md`, with the drawn region in place of the rule-made one: same build and driver, each row
 on cleared boxes, First = drag and Detect Band, Final = where the number of boxes is not the number of
 marked lanes (visible and not visible), that number typed in Lanes; no box edited. Run once
-(`roi_run.py --rois`). Scoring by `score_roi.py`, unchanged: tolerance 2 px (0 and 4 as sensitivity),
+(`roi_run.py --rois`; scoring on `marks_levelled/` written by the run). Scoring by `score_roi.py`, unchanged: tolerance 2 px (0 and 4 as sensitivity),
 bootstrap over scans, 2,000 resamples, seed 20270102, doubtful rows apart.
 
 **Primary outcome: share of rows not flagged doubtful that are All boxed in Final.** First is reported

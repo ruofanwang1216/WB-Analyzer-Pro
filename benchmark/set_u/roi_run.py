@@ -80,12 +80,37 @@ def main() -> None:
                 assert drawn.get("scan_sha256", data["scan_sha256"]) == data["scan_sha256"], path.stem
                 lanes = {region["mrow"]: region["lanes"] for region in regions}
                 assert sorted(lanes) == sorted(q["row"] for q in drawn["rois"]), path.stem
+                print(path.stem, "rotation", drawn.get("rotation"), drawn.get("rotation_from"), flush=True)
                 regions = [{"mrow": q["row"], "lanes": lanes[q["row"]], "x0": q["x0"], "y0": q["y0"], "x1": q["x1"], "y1": q["y1"]}
                            for q in sorted(drawn["rois"], key=lambda q: q["row"])]
             if not regions:
                 print(path.stem, "no row", flush=True)
                 continue
             win.open(path)
+            if args.rois:
+                import numpy as np
+                from core.image_transform import GeometryTransform
+                geometry = GeometryTransform(rotation=float(drawn.get("rotation", 0.0))).sanitized()
+                window = win.window
+                if drawn.get("rotation_from") == "auto straighten":
+                    window._on_auto_straighten_requested()     # the button of the application itself
+                    win.settle()
+                    got = window.canvas.get_geometry_transform().rotation
+                    assert abs(got - geometry.rotation) < 1e-6, (path.stem, got, geometry.rotation)
+                elif not geometry.is_identity():
+                    window._commit_image_operation(geometry, window._image_operation_snapshot(), "")
+                    win.settle()
+                # the truth marks in the levelled picture, for the scoring (pixel-centre convention kept)
+                width, height = int(data["image_width"]), int(data["image_height"])
+                moved = json.loads(json.dumps(data))
+                for row in moved["rows"]:
+                    for point in row["points"]:
+                        x, y = geometry.map_points_to_canvas(np.array([[point["x"] + 0.5, point["y"] + 0.5]]), width, height)[0]
+                        point["x"], point["y"] = float(x) - 0.5, float(y) - 0.5
+                moved["rotation"] = geometry.rotation
+                _, (moved["image_width"], moved["image_height"]) = geometry.affine(width, height)
+                (args.out / "marks_levelled").mkdir(exist_ok=True)
+                (args.out / "marks_levelled" / f"{data['id']}.json").write_text(json.dumps(moved, indent=1), encoding="utf-8")
             for region in regions:
                 win.clear()
                 win.drag(region["x0"], region["y0"], region["x1"], region["y1"])

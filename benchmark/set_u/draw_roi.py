@@ -6,9 +6,14 @@ Detect Band.  The tool shows the raw scan and her own locked marks only:
 nothing from WB Analyzer Pro is shown (no Detect Band, no boxes, no result of
 an earlier run).  The marks files are read and never written.
 
-Saved per scan in rois/Uxx.json: one rectangle per marked row, in pixel edges
-of the original image (x0, y0 = left / top edge, x1, y1 = right / bottom edge;
-pixel column c spans c .. c+1), whole pixels.
+The scan is shown levelled, as in the application: the angle is the one Auto
+Straighten of v1.1.0 gives (its own code, frozen copy in _app_v1.1.0/), and the
+user may set another angle, as with Rotate > Custom.  Only the rotation of the
+application is used; nothing is detected or boxed.
+
+Saved per scan in rois/Uxx.json: the rotation, and one rectangle per marked
+row in pixel edges of the levelled picture as the application lays it out
+(x0, y0 = left / top edge, x1, y1 = right / bottom edge), whole pixels.
 
 Run:  python3 draw_roi.py            (set U)
       python3 draw_roi.py --practice (practice scans, not in set U)
@@ -34,8 +39,12 @@ from PySide6.QtWidgets import (
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from mark_bands import COLOURS, load_scn_pixels, now, scan_list, sha256  # noqa: E402
+sys.path.insert(0, str(HERE / "_app_v1.1.0"))
+from core.auto_straighten import estimate_band_tilt, straightened_geometry  # noqa: E402
+from core.image_transform import GeometryTransform, apply_geometry_to_display  # noqa: E402
 
-TOOL_VERSION = "ROI 1.0 (2027-01-02)"
+TOOL_VERSION = "ROI 1.1 (2027-01-02)"
+FINER = 3  # the levelled picture is drawn on a grid this many times finer, as the application does
 
 
 class View(QGraphicsView):
@@ -159,7 +168,18 @@ class Main(QMainWindow):
         rv.addWidget(self.next_btn)
         self.saved = QLabel(""); self.saved.setStyleSheet("color:#2f7d32")
         rv.addWidget(self.saved)
-        rv.addSpacing(16)
+        rv.addSpacing(12)
+        rv.addWidget(QLabel("<b>Rotate（先把 band 调水平，再画 ROI）</b>"))
+        self.angle = QDoubleSpinBox(); self.angle.setRange(-45.0, 45.0); self.angle.setDecimals(2)
+        self.angle.setSingleStep(0.1); self.angle.setSuffix(" °"); self.angle.setKeyboardTracking(False)
+        self.angle.valueChanged.connect(self.angle_typed); rv.addWidget(self.angle)
+        ar = QHBoxLayout()
+        b = QPushButton("Auto Straighten"); b.clicked.connect(self.auto_straighten); ar.addWidget(b)
+        b = QPushButton("不旋转 (0°)"); b.clicked.connect(lambda: self.set_rotation(0.0, "manual")); ar.addWidget(b)
+        rv.addLayout(ar)
+        self.angle_note = QLabel(""); self.angle_note.setWordWrap(True); self.angle_note.setStyleSheet("color:#555")
+        rv.addWidget(self.angle_note)
+        rv.addSpacing(12)
         rv.addWidget(QLabel("<b>显示（只改显示，不改数据）</b>"))
         self.low = QSlider(Qt.Horizontal); self.high = QSlider(Qt.Horizontal)
         for s in (self.low, self.high):
@@ -241,10 +261,12 @@ class Main(QMainWindow):
         if not d:
             h, w = self.pixels.shape
             d = {"id": s["ID"], "scan_sha256": actual, "image_width": int(w), "image_height": int(h),
-                 "coordinates": "pixel edges of the original image: x0, y0 = left / top edge, x1, y1 = right / bottom edge; pixel column c spans c .. c+1",
+                 "coordinates": "pixel edges of the picture after the rotation, laid out as WB Analyzer Pro 1.1.0 does (GeometryTransform.affine): x0, y0 = left / top edge, x1, y1 = right / bottom edge",
                  "tool_version": TOOL_VERSION, "tool_sha256": self.tool_sha, "started": now(),
                  "last_saved": None, "rois": []}
+            d.update(self.auto_angle())
         self.data = d
+        self.set_geometry()
         have = {r["row"] for r in d["rois"]}
         self.current_row = next((r["row"] for r in s["rows"] if r["row"] not in have), s["rows"][0]["row"])
         self.title.setText(f"{s['ID']}  ·  {s['File']}" + (f"\nfolder: {s['Folder']}" if s.get("Folder") else ""))
@@ -276,7 +298,55 @@ class Main(QMainWindow):
     def fit(self):
         if self.pixels is not None:
             self.view.resetTransform()
-            self.view.fitInView(QRectF(0, 0, self.pixels.shape[1], self.pixels.shape[0]), Qt.KeepAspectRatio)
+            self.view.fitInView(QRectF(0, 0, self.canvas_w, self.canvas_h), Qt.KeepAspectRatio)
+
+    # ---------- rotation ----------
+    def auto_angle(self) -> dict:
+        """The rotation Auto Straighten of v1.1.0 would set on this scan."""
+        est = estimate_band_tilt(self.pixels)
+        out = {"auto_tilt": float(est.angle_deg), "auto_confidence": float(est.confidence), "auto_reliable": bool(est.reliable)}
+        if est.reliable:
+            out.update(rotation=float(straightened_geometry(GeometryTransform(), est.angle_deg).rotation), rotation_from="auto straighten")
+        else:
+            out.update(rotation=0.0, rotation_from="none (auto straighten found no clear bands)")
+        return out
+
+    def set_geometry(self):
+        h, w = self.pixels.shape
+        self.geometry = GeometryTransform(rotation=float(self.data.get("rotation", 0.0))).sanitized()
+        _, (self.canvas_w, self.canvas_h) = self.geometry.affine(w, h)
+        self.data["canvas_width"], self.data["canvas_height"] = int(self.canvas_w), int(self.canvas_h)
+        self.angle.blockSignals(True); self.angle.setValue(self.geometry.rotation); self.angle.blockSignals(False)
+        self.angle.setEnabled(not self.locked)
+        self.angle_note.setText(f"现在：{self.geometry.rotation:+.2f}°（{self.data.get('rotation_from', '')}）。改角度会清掉这张已画的 ROI。")
+
+    def set_rotation(self, value: float, source: str):
+        if self.locked or self.data is None:
+            return
+        value = float(GeometryTransform(rotation=value).sanitized().rotation)
+        if abs(value - float(self.data.get("rotation", 0.0))) < 1e-9:
+            self.set_geometry()
+            return
+        if self.data["rois"] and QMessageBox.question(self, "改角度", "改角度会清掉这张已经画的 ROI，确定吗？") != QMessageBox.Yes:
+            self.set_geometry()
+            return
+        self.undo.append(json.dumps(self.data)); del self.undo[:-200]
+        self.data["rotation"], self.data["rotation_from"], self.data["rois"] = value, source, []
+        self.current_row = self.scans[self.cur]["rows"][0]["row"]
+        self.set_geometry()
+        self.save(); self.redraw_image(); self.fit(); self.refresh_rows()
+
+    def angle_typed(self, value: float):
+        self.set_rotation(value, "manual")
+
+    def auto_straighten(self):
+        if self.locked or self.data is None:
+            return
+        a = self.auto_angle()
+        if not a["auto_reliable"]:
+            QMessageBox.information(self, "Auto Straighten", "Auto Straighten 在这张图上找不到清楚的 band，没有改角度。可以自己填角度。")
+            return
+        self.set_rotation(a["rotation"], "auto straighten")
 
     # ---------- display ----------
     def _auto_sliders(self):
@@ -304,6 +374,8 @@ class Main(QMainWindow):
         if self.invert.isChecked():
             v = 1 - v
         g = np.ascontiguousarray((v * 255).astype(np.uint8))
+        self._finer = 1 if self.geometry.is_axis_aligned() else FINER
+        g = apply_geometry_to_display(g, self.geometry, scale=self._finer)
         h, w = g.shape
         self._qimg = QImage(g.data, w, h, w, QImage.Format_Grayscale8).copy()
         self.draw_all()
@@ -314,22 +386,25 @@ class Main(QMainWindow):
         self.scene.clear()
         pix = QGraphicsPixmapItem(QPixmap.fromImage(self._qimg))
         pix.setTransformationMode(Qt.FastTransformation)
+        pix.setScale(1.0 / self._finer)
         self.scene.addItem(pix)
-        self.scene.setSceneRect(QRectF(-20, -10, self._qimg.width() + 40, self._qimg.height() + 20))
+        self.scene.setSceneRect(QRectF(-20, -10, self.canvas_w + 40, self.canvas_h + 20))
         s = self.scans[self.cur]
+        raw_h, raw_w = self.pixels.shape
         if self.show_marks.isChecked():
             for r in s["rows"]:
                 col = QColor(COLOURS[(r["row"] - 1) % len(COLOURS)])
                 on = r["row"] == self.current_row
                 pen = QPen(col, 2 if on else 1); pen.setCosmetic(True)
                 for p in r["points"]:
+                    cx, cy = self.geometry.map_points_to_canvas(np.array([[p["x"] + 0.5, p["y"] + 0.5]]), raw_w, raw_h)[0]
                     g = QGraphicsItemGroup()
                     arms = ((4, 4), (4, -4)) if p.get("not_visible") else ((5, 0), (0, 5))
                     for dx, dy in arms:
                         ln = QGraphicsLineItem(-dx, -dy, dx, dy); ln.setPen(pen); g.addToGroup(ln)
                     g.setFlag(QGraphicsItem.ItemIgnoresTransformations)
                     g.setOpacity(1.0 if on else 0.45)
-                    g.setPos(p["x"] + 0.5, p["y"] + 0.5)
+                    g.setPos(cx, cy)
                     self.scene.addItem(g)
         for q in self.data["rois"]:
             col = QColor(COLOURS[(q["row"] - 1) % len(COLOURS)])
@@ -374,7 +449,7 @@ class Main(QMainWindow):
     def set_roi(self, xa, ya, xb, yb):
         if not self.can_draw():
             return
-        h, w = self.pixels.shape
+        h, w = self.canvas_h, self.canvas_w
         x0 = max(0, min(w, math.floor(min(xa, xb) + 0.5)))
         x1 = max(0, min(w, math.floor(max(xa, xb) + 0.5)))
         y0 = max(0, min(h, math.floor(min(ya, yb) + 0.5)))
@@ -404,7 +479,8 @@ class Main(QMainWindow):
         if self.locked or not self.undo:
             return
         self.data = json.loads(self.undo.pop())
-        self.save(); self.refresh_rows(); self.draw_all()
+        self.set_geometry()
+        self.save(); self.redraw_image(); self.refresh_rows()
 
     def lock_all(self):
         if self.locked:
