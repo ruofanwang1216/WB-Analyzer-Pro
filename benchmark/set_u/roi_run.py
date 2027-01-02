@@ -99,7 +99,12 @@ def main() -> None:
                     window._on_auto_straighten_requested()     # the button of the application itself
                     win.settle()
                     got = window.canvas.get_geometry_transform().rotation
-                    assert abs(got - float(drawn["auto_rotation"])) < 1e-6, (path.stem, got, drawn["auto_rotation"])
+                    # Below its smallest correction the button leaves the picture as it is; the drawing tool
+                    # turned it by that small angle all the same, and the region is run at the angle drawn on.
+                    small = abs(float(drawn["auto_rotation"])) < 0.15 and got == 0.0  # MIN_AUTO_STRAIGHTEN_DEG of v1.1.0
+                    assert small or abs(got - float(drawn["auto_rotation"])) < 1e-6, (path.stem, got, drawn["auto_rotation"])
+                    if small:
+                        print(path.stem, "auto straighten leaves the picture unturned; drawn at", drawn["auto_rotation"], flush=True)
                 (args.out / "marks_levelled").mkdir(exist_ok=True)
             for region in regions:
                 if args.rois:
