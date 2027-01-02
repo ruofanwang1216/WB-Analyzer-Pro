@@ -1,0 +1,100 @@
+"""Set U, the ordinary use: one region dragged round each marked band row, then Detect Band.
+
+    python roi_run.py --repo SOURCE_OF_v1.1.0 --scans FOLDER --marks MARKS_DIR --out OUT
+
+Rules: PLAN_ROI.md.  The window is the app's own (benchmark/box_placement/app_window.py hands the
+region over as the canvas does).  For each marked row: boxes cleared, region dragged (step 1); when the
+number of boxes is not the number of marked lanes, that number is typed in Lanes (step 2).
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HALF_HEIGHT = 12      # px above and below the marks of a row with no marked row beside it
+DEFAULT_PITCH = 28.0  # px between lanes for a row with one mark on a scan with no other row
+
+
+def regions_of(data: dict, width: int, height: int) -> list[dict]:
+    rows = [r for r in data.get("rows", []) if r.get("points")]
+    spans = {r["row"]: (min(p["y"] for p in r["points"]), max(p["y"] for p in r["points"])) for r in rows}
+    pitches = {}
+    for r in rows:
+        xs = sorted(p["x"] for p in r["points"])
+        if len(xs) > 1:
+            pitches[r["row"]] = float(np.median(np.diff(xs)))
+    out = []
+    for r in rows:
+        if all(p.get("not_visible") for p in r["points"]):
+            continue
+        xs = [p["x"] for p in r["points"]]
+        pitch = pitches.get(r["row"]) or (float(np.median(list(pitches.values()))) if pitches else DEFAULT_PITCH)
+        low, high = spans[r["row"]]
+        above = [s[1] for k, s in spans.items() if k != r["row"] and s[1] < low]
+        below = [s[0] for k, s in spans.items() if k != r["row"] and s[0] > high]
+        top = max(low - HALF_HEIGHT, (low + max(above)) / 2) if above else low - HALF_HEIGHT
+        bottom = min(high + HALF_HEIGHT, (high + min(below)) / 2) if below else high + HALF_HEIGHT
+        # marks are pixel centres; the region is given in the canvas's edge coordinates (+0.5), whole pixels
+        x0 = max(0, int(np.floor(min(xs) - pitch / 2 + 0.5)))
+        x1 = min(width, int(np.ceil(max(xs) + pitch / 2 + 0.5)))
+        y0 = max(0, int(np.floor(top + 0.5)))
+        y1 = min(height, int(np.ceil(bottom + 0.5)))
+        out.append({"mrow": int(r["row"]), "lanes": len(r["points"]), "x0": x0, "y0": y0, "x1": x1, "y1": y1})
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--scans", type=Path, required=True)
+    parser.add_argument("--marks", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.repo / "benchmark" / "box_placement"))
+    from app_window import AppWindow
+
+    marks = {}
+    for path in sorted(args.marks.glob("*.json")):
+        if path.name != "LOCKED.json":
+            data = json.loads(path.read_text(encoding="utf-8"))
+            marks[data["id"]] = marks[Path(data["file"]).stem] = data
+    args.out.mkdir(parents=True, exist_ok=True)
+    win = AppWindow()
+    with open(args.out / "roi_regions.csv", "w", newline="", encoding="utf-8") as rf, \
+            open(args.out / "roi_boxes.csv", "w", newline="", encoding="utf-8") as bf:
+        regions_out = csv.writer(rf)
+        boxes_out = csv.writer(bf)
+        regions_out.writerow(["scan", "marked row", "lanes marked", "x0", "y0", "x1", "y1", "boxes step 1", "lanes typed", "boxes step 2"])
+        boxes_out.writerow(["scan", "marked row", "step", "Row", "Box x", "Box y", "Box width", "Box height", "lanes from"])
+        for path in sorted(args.scans.glob("*.scn")):
+            data = marks[path.stem]
+            regions = regions_of(data, int(data["image_width"]), int(data["image_height"]))
+            if not regions:
+                print(path.stem, "no row", flush=True)
+                continue
+            win.open(path)
+            for region in regions:
+                win.clear()
+                win.drag(region["x0"], region["y0"], region["x1"], region["y1"])
+                first = win.boxes()
+                second = None
+                if len(first) != region["lanes"]:
+                    win.type_lanes(region["lanes"])
+                    second = win.boxes()
+                for step, boxes in ((1, first), (2, second)):
+                    for box in boxes or []:
+                        boxes_out.writerow([path.stem, region["mrow"], step, box["row"], box["x"], box["y"], box["w"], box["h"], box["lanes_from"]])
+                regions_out.writerow([path.stem, region["mrow"], region["lanes"], region["x0"], region["y0"], region["x1"], region["y1"],
+                                      len(first), "yes" if second is not None else "no", len(second) if second is not None else ""])
+            rf.flush()
+            bf.flush()
+            print(path.stem, len(regions), "rows", flush=True)
+
+
+if __name__ == "__main__":
+    main()
