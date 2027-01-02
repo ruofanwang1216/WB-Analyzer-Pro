@@ -58,23 +58,46 @@ def main() -> None:
     tables = {}
     for tolerance in (TOLERANCE, *SENSITIVITY):
         rows = []
-        for region in regions.itertuples(index=False):
-            scan, mrow = region[0], int(region[1])
+        if "piece" not in regions:
+            regions["piece"], boxes["piece"] = 1, 1
+        for (scan, mrow), pieces in regions.groupby(["scan", "marked row"], sort=False):
+            mrow = int(mrow)
             entry = marks[scan]
             doubtful = next(p["doubtful"] for p in entry["points"] if p["mrow"] == mrow)
-            mine = boxes[(boxes["scan"] == scan) & (boxes["marked row"] == mrow)]
-            typed = region[8] == "yes"
-            points = entry["points"]
-            if args.by_row:
-                import tempfile, shutil
-                with tempfile.TemporaryDirectory() as one:
-                    shutil.copy(args.by_row / f"{entry['id']}__row{mrow}.json", Path(one) / "m.json")
-                    points = load_marks(Path(one))[entry["id"]]["points"]
-            first = score_row(points, mrow, mine[mine["step"] == 1], tolerance)
-            final = score_row(points, mrow, mine[mine["step"] == 2], tolerance) if typed else first
+            parts = {"first": [], "final": []}
+            for region in pieces.itertuples(index=False):
+                piece = int(region.piece)
+                points = entry["points"]
+                if args.by_row:
+                    import shutil
+                    import tempfile
+                    with tempfile.TemporaryDirectory() as one:
+                        shutil.copy(args.by_row / f"{entry['id']}__row{mrow}__p{piece}.json", Path(one) / "m.json")
+                        points = load_marks(Path(one))[entry["id"]]["points"]
+                mine = boxes[(boxes["scan"] == scan) & (boxes["marked row"] == mrow) & (boxes["piece"] == piece)]
+                first = score_row(points, mrow, mine[mine["step"] == 1], tolerance)
+                parts["first"].append(first)
+                parts["final"].append(score_row(points, mrow, mine[mine["step"] == 2], tolerance) if region[8] == "yes" else first)
+            # A row drawn as several regions is one row: its counts are added, and marks of the row that
+            # lie in none of its regions count as bands with no box.
+            visible = sum(p["mrow"] == mrow and not p["not_visible"] for p in entry["points"])
+            hidden = sum(p["mrow"] == mrow and p["not_visible"] for p in entry["points"])
+            joined = {}
+            for step, scored in parts.items():
+                total = {k: sum(part[k] for part in scored) for k in scored[0] if k != "result"}
+                total["no box"] += visible - total["bands"]
+                total["bands"], total["not visible"] = visible, hidden
+                if total["own box"] == visible and total["extra boxes"] == 0 and total["boxes reaching another marked row"] == 0:
+                    total["result"] = "All boxed"
+                elif total["own box"] < visible / 2:
+                    total["result"] = "Failed"
+                else:
+                    total["result"] = "Part"
+                joined[step] = total
             base = {"scan": scan, "id": entry["id"], "source": source.get(entry["id"], ""), "marked row": mrow,
-                    "doubtful": doubtful, "lanes marked": int(region[2]), "lanes typed": typed}
-            rows.append({**base, **{f"first: {k}": v for k, v in first.items()}, **{f"final: {k}": v for k, v in final.items()}})
+                    "doubtful": doubtful, "lanes marked": visible + hidden, "regions": len(pieces),
+                    "lanes typed": bool((pieces.iloc[:, 8] == "yes").any())}
+            rows.append({**base, **{f"first: {k}": v for k, v in joined["first"].items()}, **{f"final: {k}": v for k, v in joined["final"].items()}})
         tables[tolerance] = pd.DataFrame(rows)
     table = tables[TOLERANCE]
     table.to_csv(args.out / "roi_rows_scored.csv", index=False)

@@ -34,13 +34,26 @@ button and the angle checked). The marks are moved into the picture as turned fo
 (`marks_levelled/<scan>__row<n>.json`; `score_roi.py --by-row`). Tried on the three development samples
 with two angles on one of them: 4 of 4 rows All boxed in Final.
 
+### A row may be drawn as several regions (added 2 January 2027, 13:10, before any region of set U was drawn)
+
+Skye found on a practice scan that one marked row can be two groups of lanes (far apart, or tilted
+differently), which she drags as two regions in the application. A marked row may therefore have
+several regions, each with its own angle (tool 1.3); the tool counts a row as finished when every mark
+of the row lies in one of its regions. Each region is run by itself on cleared boxes; its lane count
+for Final is the number of the row's marks (visible and not visible) inside it. **The row stays the unit
+of the result**: the counts of its regions are added, a mark of the row in none of its regions counts as
+a band with no box, and the row is All boxed only if every visible band of the row has its own box and
+no region has an extra box or a box holding a band of another marked row. The scoring script was
+changed for this and gives the same row results as before on the second run (99 rows, checked). Tried
+on the three development samples with one row drawn as two regions: 4 of 4 rows All boxed in Final.
+
 ## Regions
 
 - Drawn by Skye with `draw_roi.py` (on the SSD beside the marking tool; copy of the code in
   `benchmark/set_u/draw_roi.py`). The tool shows the raw scan and her own locked marks only; it runs no
   Detect Band and shows no box and no result of an earlier run. The truth marks are not changed.
-- One region for **every** marked band row (99 rows on 39 scans), so that no row is picked or left out
-  after seeing results. Each region is meant to hold that one band row only.
+- **Every** marked band row is drawn (99 rows on 39 scans), so that no row is picked or left out after
+  seeing results. Each region is meant to hold one band row only (one group of its lanes, or all).
 - Practice first on the three development samples. When all 99 are drawn she locks them
   (`rois/LOCKED.json`, SHA-256 of every file); the run starts only after the lock and the regions are
   not edited afterwards.

@@ -11,7 +11,9 @@ Straighten of v1.1.0 gives (its own code, frozen copy in _app_v1.1.0/), and the
 user may set another angle, as with Rotate > Custom.  Only the rotation of the
 application is used; nothing is detected or boxed.
 
-Each row may have its own angle (two groups of lanes on one blot can be tilted
+A marked row may be drawn as several regions (two groups of lanes of one row,
+far apart or tilted differently): a row is finished when every one of its
+marks lies in one of its regions.  Each region may have its own angle (two groups of lanes on one blot can be tilted
 differently): the angle on screen when a region is drawn is saved with it.
 
 Saved per scan in rois/Uxx.json: one rectangle per marked row with its
@@ -47,8 +49,17 @@ sys.path.insert(0, str(HERE / "_app_v1.1.0"))
 from core.auto_straighten import estimate_band_tilt, straightened_geometry  # noqa: E402
 from core.image_transform import GeometryTransform, apply_geometry_to_display  # noqa: E402
 
-TOOL_VERSION = "ROI 1.2 (2027-01-02)"
+TOOL_VERSION = "ROI 1.3 (2027-01-02)"
 FINER = 3  # the levelled picture is drawn on a grid this many times finer, as the application does
+
+
+def marks_in(q: dict, row: dict, raw_w: int, raw_h: int) -> set:
+    """Indices of the marks of ``row`` inside region ``q``, in the picture turned as for ``q``."""
+    if not row["points"]:
+        return set()
+    pts = GeometryTransform(rotation=q["rotation"]).map_points_to_canvas(
+        np.array([[p["x"] + 0.5, p["y"] + 0.5] for p in row["points"]], dtype=float), raw_w, raw_h)
+    return {i for i, (x, y) in enumerate(pts) if q["x0"] <= x <= q["x1"] and q["y0"] <= y <= q["y1"]}
 
 
 class View(QGraphicsView):
@@ -156,16 +167,16 @@ class Main(QMainWindow):
         for txt, fn in (("放大 +", lambda: self.view.scale(1.25, 1.25)), ("缩小 −", lambda: self.view.scale(0.8, 0.8)),
                         ("适合窗口", self.fit)):
             b = QPushButton(txt); b.clicked.connect(fn); zr.addWidget(b)
-        zr.addWidget(QLabel("  按住左键拖 = 给当前这一排画 ROI（重新拖就替换）；画完自动跳到下一排；⌘Z = 撤销；⌘+滚轮 或 双指捏合 = 缩放"))
+        zr.addWidget(QLabel("  按住左键拖 = 给当前这一排画 ROI（一排分几组就画几个；重新框同一组 = 替换）；这一排的十字都框住后自动跳到下一排；⌘Z = 撤销；⌘+滚轮 或 双指捏合 = 缩放"))
         zr.addStretch(1)
         mv.addLayout(zr)
         split.addWidget(mid)
 
         right = QWidget(); rv = QVBoxLayout(right)
-        rv.addWidget(QLabel("<b>Rows（你标过的每一排，各画一个 ROI）</b>"))
+        rv.addWidget(QLabel("<b>Rows（每一排的十字都要被 ROI 框住；一排分成几组就画几个 ROI）</b>"))
         self.row_box = QListWidget(); self.row_box.currentRowChanged.connect(self.pick_row)
         rv.addWidget(self.row_box)
-        self.del_btn = QPushButton("删掉这一排的 ROI"); self.del_btn.clicked.connect(self.delete_roi)
+        self.del_btn = QPushButton("删掉这一排的所有 ROI"); self.del_btn.clicked.connect(self.delete_roi)
         rv.addWidget(self.del_btn)
         self.next_btn = QPushButton("下一张 →"); self.next_btn.clicked.connect(self.next_scan)
         self.next_btn.setStyleSheet("font-weight:bold; padding:8px")
@@ -216,15 +227,24 @@ class Main(QMainWindow):
         return d
 
     @staticmethod
-    def complete(scan: dict, data: dict) -> bool:
-        have = {r["row"] for r in data.get("rois", [])}
-        return all(r["row"] in have for r in scan["rows"])
+    def held(scan: dict, data: dict, row: dict) -> set:
+        """Indices of the row's marks that lie in one of the row's regions."""
+        w, h = int(scan["marks"]["image_width"]), int(scan["marks"]["image_height"])
+        out = set()
+        for q in data.get("rois", []):
+            if q["row"] == row["row"]:
+                out |= marks_in(q, row, w, h)
+        return out
+
+    @classmethod
+    def complete(cls, scan: dict, data: dict) -> bool:
+        return all(len(cls.held(scan, data, r)) == len(r["points"]) for r in scan["rows"])
 
     def save(self):
         if self.locked or self.data is None:
             return
         self.data["last_saved"] = now()
-        self.data["rois"].sort(key=lambda r: r["row"])
+        self.data["rois"].sort(key=lambda r: (r["row"], r["x0"]))
         p = self.path(self.data["id"])
         tmp = p.with_suffix(".json.part")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -239,11 +259,11 @@ class Main(QMainWindow):
         n_done = 0
         for s in self.scans:
             d = self.data if (self.data and self.data.get("id") == s["ID"]) else self.load(s["ID"])
-            k = len(d.get("rois", []))
-            if self.complete(s, d):
+            k = sum(len(self.held(s, d, r)) == len(r["points"]) for r in s["rows"])
+            if k == len(s["rows"]):
                 mark = "✓"; n_done += 1
             else:
-                mark = "◐" if k else "○"
+                mark = "◐" if d.get("rois") else "○"
             self.scan_box.addItem(QListWidgetItem(f"{mark}  {s['ID']}  {k}/{len(s['rows'])} 排"))
         self.scan_box.setCurrentRow(row if keep else -1)
         self.scan_box.blockSignals(False)
@@ -279,8 +299,7 @@ class Main(QMainWindow):
                     d[key] = value
         self.data = d
         self.set_geometry()
-        have = {r["row"] for r in d["rois"]}
-        self.current_row = next((r["row"] for r in s["rows"] if r["row"] not in have), s["rows"][0]["row"])
+        self.current_row = next((r["row"] for r in s["rows"] if len(self.held(s, d, r)) < len(r["points"])), s["rows"][0]["row"])
         self.angle_of_row()
         self.set_geometry()
         self.title.setText(f"{s['ID']}  ·  {s['File']}" + (f"\nfolder: {s['Folder']}" if s.get("Folder") else ""))
@@ -333,7 +352,7 @@ class Main(QMainWindow):
         self.data["canvas_width"], self.data["canvas_height"] = int(self.canvas_w), int(self.canvas_h)
         self.angle.blockSignals(True); self.angle.setValue(self.geometry.rotation); self.angle.blockSignals(False)
         self.angle.setEnabled(not self.locked)
-        self.angle_note.setText(f"现在：{self.geometry.rotation:+.2f}°（{self.data.get('rotation_from', '')}）。每一排可以用不同的角度：角度跟着这一排的 ROI 一起保存。只有改「当前这一排」已画好的 ROI 的角度时，才需要重画这一排。")
+        self.angle_note.setText(f"现在：{self.geometry.rotation:+.2f}°（{self.data.get('rotation_from', '')}）。角度跟着每个 ROI 一起保存：改角度只影响接下来画的 ROI，已经画好的不变。")
 
     def roi_of(self, row):
         return next((q for q in self.data["rois"] if q["row"] == row), None)
@@ -353,13 +372,8 @@ class Main(QMainWindow):
         if abs(value - float(self.data.get("rotation", 0.0))) < 1e-9:
             self.set_geometry()
             return
-        if self.roi_of(self.current_row) and QMessageBox.question(
-                self, "改角度", f"第 {self.current_row} 排已经画了 ROI。改角度要重画这一排（其他排不受影响），确定吗？") != QMessageBox.Yes:
-            self.set_geometry()
-            return
         self.undo.append(json.dumps(self.data)); del self.undo[:-200]
         self.data["rotation"], self.data["rotation_from"] = value, source
-        self.data["rois"] = [q for q in self.data["rois"] if q["row"] != self.current_row]
         self.set_geometry()
         self.save(); self.redraw_image(); self.fit(); self.refresh_rows()
 
@@ -459,9 +473,10 @@ class Main(QMainWindow):
         self.row_box.clear()
         for r in s["rows"]:
             n = r["row"]
-            q = have.get(n)
-            txt = f"第 {n} 排（{len(r['points'])} 条 band）" + ("  [不确定]" if r.get("uncertain") else "") + \
-                  (f"   ✓ ROI {q['x1'] - q['x0']} × {q['y1'] - q['y0']} px，{q['rotation']:+.2f}°" if q else "   还没画")
+            mine = [q for q in self.data["rois"] if q["row"] == n]
+            k = len(self.held(s, self.data, r))
+            txt = f"第 {n} 排" + ("  [不确定]" if r.get("uncertain") else "") + \
+                  f"   {'✓' if k == len(r['points']) else '…'} 已框 {k}/{len(r['points'])} 条 band，{len(mine)} 个 ROI"
             it = QListWidgetItem(txt); it.setForeground(QColor(COLOURS[(n - 1) % len(COLOURS)]))
             it.setData(Qt.UserRole, n)
             self.row_box.addItem(it)
@@ -492,16 +507,27 @@ class Main(QMainWindow):
         if x1 - x0 < 3 or y1 - y0 < 2:      # a click, not a drag
             self.draw_all()
             return
+        s = self.scans[self.cur]
+        raw_h, raw_w = self.pixels.shape
+        row = next(r for r in s["rows"] if r["row"] == self.current_row)
+        new = {"row": self.current_row, "x0": x0, "y0": y0, "x1": x1, "y1": y1,
+               "rotation": float(self.geometry.rotation), "rotation_from": self.data.get("rotation_from", ""),
+               "canvas_width": int(self.canvas_w), "canvas_height": int(self.canvas_h), "t": now()}
+        inside = marks_in(new, row, raw_w, raw_h)
+        if not inside:
+            self.draw_all()
+            self.saved.setText(f"这个框里没有第 {self.current_row} 排的十字，没有保存。先在右边选对排，再画。")
+            return
         self.undo.append(json.dumps(self.data)); del self.undo[:-200]
-        self.data["rois"] = [q for q in self.data["rois"] if q["row"] != self.current_row]
-        self.data["rois"].append({"row": self.current_row, "x0": x0, "y0": y0, "x1": x1, "y1": y1,
-                                  "rotation": float(self.geometry.rotation), "rotation_from": self.data.get("rotation_from", ""),
-                                  "canvas_width": int(self.canvas_w), "canvas_height": int(self.canvas_h), "t": now()})
-        have = {q["row"] for q in self.data["rois"]}
-        rows = [r["row"] for r in self.scans[self.cur]["rows"]]
-        later = [n for n in rows if n not in have and n > self.current_row] or [n for n in rows if n not in have]
-        if later:
-            self.current_row = later[0]
+        # a region that takes a mark another region of this row already holds replaces that region
+        self.data["rois"] = [q for q in self.data["rois"]
+                             if q["row"] != self.current_row or not (marks_in(q, row, raw_w, raw_h) & inside)]
+        self.data["rois"].append(new)
+        if len(self.held(s, self.data, row)) == len(row["points"]):      # this row is finished: on to the next
+            todo = [r["row"] for r in s["rows"] if len(self.held(s, self.data, r)) < len(r["points"])]
+            later = [n for n in todo if n > self.current_row] or todo
+            if later:
+                self.current_row = later[0]
         self.save(); self.refresh_rows(); self.draw_all()
 
     def delete_roi(self):
@@ -525,12 +551,11 @@ class Main(QMainWindow):
         missing = []
         for s in self.scans:
             d = self.data if (self.data and self.data.get("id") == s["ID"]) else self.load(s["ID"])
-            have = {q["row"] for q in d.get("rois", [])}
-            gone = [str(r["row"]) for r in s["rows"] if r["row"] not in have]
+            gone = [str(r["row"]) for r in s["rows"] if len(self.held(s, d, r)) < len(r["points"])]
             if gone:
                 missing.append(f"{s['ID']}（第 {'、'.join(gone)} 排）")
         if missing:
-            QMessageBox.information(self, "还不能锁定", "这些排还没有 ROI：\n" + "\n".join(missing) + "\n\n每一排都画完再锁定。")
+            QMessageBox.information(self, "还不能锁定", "这些排还有十字没被 ROI 框住：\n" + "\n".join(missing) + "\n\n每一排的十字都框住再锁定。")
             return
         if QMessageBox.question(self, "锁定 ROI", "锁定以后就不能再改了，之后 Claude 才会用 v1.1.0 按这些 ROI 跑一次。\n\n确定全部画完、要锁定吗？") != QMessageBox.Yes:
             return

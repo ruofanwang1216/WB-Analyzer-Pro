@@ -70,8 +70,8 @@ def main() -> None:
             open(args.out / "roi_boxes.csv", "w", newline="", encoding="utf-8") as bf:
         regions_out = csv.writer(rf)
         boxes_out = csv.writer(bf)
-        regions_out.writerow(["scan", "marked row", "lanes marked", "x0", "y0", "x1", "y1", "boxes step 1", "lanes typed", "boxes step 2"])
-        boxes_out.writerow(["scan", "marked row", "step", "Row", "Box x", "Box y", "Box width", "Box height", "lanes from"])
+        regions_out.writerow(["scan", "marked row", "lanes marked", "x0", "y0", "x1", "y1", "boxes step 1", "lanes typed", "boxes step 2", "piece", "rotation"])
+        boxes_out.writerow(["scan", "marked row", "step", "Row", "Box x", "Box y", "Box width", "Box height", "lanes from", "piece"])
         for path in sorted(args.scans.glob("*.scn")):
             data = marks[path.stem]
             regions = regions_of(data, int(data["image_width"]), int(data["image_height"]))
@@ -79,11 +79,13 @@ def main() -> None:
                 drawn = json.loads((args.rois / f"{data['id']}.json").read_text(encoding="utf-8")) if (args.rois / f"{data['id']}.json").exists() else {"rois": []}
                 assert drawn.get("scan_sha256", data["scan_sha256"]) == data["scan_sha256"], path.stem
                 lanes = {region["mrow"]: region["lanes"] for region in regions}
-                assert sorted(lanes) == sorted(q["row"] for q in drawn["rois"]), path.stem
+                assert {q["row"] for q in drawn["rois"]} <= set(lanes), path.stem
                 print(path.stem, "rotation", [(q["row"], q["rotation"], q["rotation_from"]) for q in drawn["rois"]], flush=True)
-                regions = [{"mrow": q["row"], "lanes": lanes[q["row"]], "x0": q["x0"], "y0": q["y0"], "x1": q["x1"], "y1": q["y1"],
-                            "rotation": float(q["rotation"])}
-                           for q in sorted(drawn["rois"], key=lambda q: q["row"])]
+                # a marked row may be drawn as several regions (groups of lanes): each is run by itself
+                regions = [{"mrow": q["row"], "x0": q["x0"], "y0": q["y0"], "x1": q["x1"], "y1": q["y1"], "rotation": float(q["rotation"])}
+                           for q in sorted(drawn["rois"], key=lambda q: (q["row"], q["x0"], q["y0"]))]
+                for region in regions:
+                    region["piece"] = 1 + sum(other["mrow"] == region["mrow"] for other in regions[:regions.index(region)])
             if not regions:
                 print(path.stem, "no row", flush=True)
                 continue
@@ -108,13 +110,27 @@ def main() -> None:
                     assert abs(window.canvas.get_geometry_transform().rotation - geometry.rotation) < 1e-9
                     # the truth marks in that picture, for the scoring (pixel-centre convention kept)
                     width, height = int(data["image_width"]), int(data["image_height"])
+                    # Marks of the row that lie in the region are its lanes; the row's marks in its other
+                    # regions are set apart (row number negative) and are scored with those regions.
                     moved = json.loads(json.dumps(data))
+                    apart = []
+                    region["lanes"] = 0
                     for row in moved["rows"]:
+                        kept = []
                         for point in row["points"]:
                             x, y = geometry.map_points_to_canvas(np.array([[point["x"] + 0.5, point["y"] + 0.5]]), width, height)[0]
                             point["x"], point["y"] = float(x) - 0.5, float(y) - 0.5
+                            inside = region["x0"] <= x <= region["x1"] and region["y0"] <= y <= region["y1"]
+                            if row["row"] == region["mrow"] and not inside:
+                                apart.append(point)
+                            else:
+                                kept.append(point)
+                                region["lanes"] += row["row"] == region["mrow"]
+                        row["points"] = kept
+                    if apart:
+                        moved["rows"].append({"row": -int(region["mrow"]), "uncertain": False, "points": apart})
                     moved["rotation"] = geometry.rotation
-                    (args.out / "marks_levelled" / f"{data['id']}__row{region['mrow']}.json").write_text(json.dumps(moved, indent=1), encoding="utf-8")
+                    (args.out / "marks_levelled" / f"{data['id']}__row{region['mrow']}__p{region['piece']}.json").write_text(json.dumps(moved, indent=1), encoding="utf-8")
                 win.clear()
                 win.drag(region["x0"], region["y0"], region["x1"], region["y1"])
                 first = win.boxes()
@@ -124,9 +140,10 @@ def main() -> None:
                     second = win.boxes()
                 for step, boxes in ((1, first), (2, second)):
                     for box in boxes or []:
-                        boxes_out.writerow([path.stem, region["mrow"], step, box["row"], box["x"], box["y"], box["w"], box["h"], box["lanes_from"]])
+                        boxes_out.writerow([path.stem, region["mrow"], step, box["row"], box["x"], box["y"], box["w"], box["h"], box["lanes_from"], region.get("piece", 1)])
                 regions_out.writerow([path.stem, region["mrow"], region["lanes"], region["x0"], region["y0"], region["x1"], region["y1"],
-                                      len(first), "yes" if second is not None else "no", len(second) if second is not None else ""])
+                                      len(first), "yes" if second is not None else "no", len(second) if second is not None else "", region.get("piece", 1),
+                                      region.get("rotation", 0.0)])
             rf.flush()
             bf.flush()
             print(path.stem, len(regions), "rows", flush=True)
