@@ -24,6 +24,16 @@ region has to be taller and takes in bands of neighbouring rows. So each scan is
 - Tried on the three development samples (two levelled by Auto Straighten, one left unrotated): 4 of 4
   rows All boxed in Final.
 
+### One angle per row (added 2 January 2027, 13:00, before any region of set U was drawn)
+
+Skye found on a practice scan that two groups of lanes on one blot can be tilted differently. Each
+region is therefore saved with the angle the picture had when it was drawn, and each row may have its
+own angle (tool 1.2). In the run the picture is turned to the row's angle before its region is dragged
+(a scan on which a region uses the Auto Straighten angle is first levelled with the application's own
+button and the angle checked). The marks are moved into the picture as turned for that row
+(`marks_levelled/<scan>__row<n>.json`; `score_roi.py --by-row`). Tried on the three development samples
+with two angles on one of them: 4 of 4 rows All boxed in Final.
+
 ## Regions
 
 - Drawn by Skye with `draw_roi.py` (on the SSD beside the marking tool; copy of the code in

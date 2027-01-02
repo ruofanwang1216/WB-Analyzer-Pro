@@ -44,6 +44,7 @@ def main() -> None:
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--sources", type=Path)
+    parser.add_argument("--by-row", type=Path, help="marks_levelled/ of a run with drawn regions: the marks in the picture as levelled for each row")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     marks = load_marks(args.marks)
@@ -63,8 +64,14 @@ def main() -> None:
             doubtful = next(p["doubtful"] for p in entry["points"] if p["mrow"] == mrow)
             mine = boxes[(boxes["scan"] == scan) & (boxes["marked row"] == mrow)]
             typed = region[8] == "yes"
-            first = score_row(entry["points"], mrow, mine[mine["step"] == 1], tolerance)
-            final = score_row(entry["points"], mrow, mine[mine["step"] == 2], tolerance) if typed else first
+            points = entry["points"]
+            if args.by_row:
+                import tempfile, shutil
+                with tempfile.TemporaryDirectory() as one:
+                    shutil.copy(args.by_row / f"{entry['id']}__row{mrow}.json", Path(one) / "m.json")
+                    points = load_marks(Path(one))[entry["id"]]["points"]
+            first = score_row(points, mrow, mine[mine["step"] == 1], tolerance)
+            final = score_row(points, mrow, mine[mine["step"] == 2], tolerance) if typed else first
             base = {"scan": scan, "id": entry["id"], "source": source.get(entry["id"], ""), "marked row": mrow,
                     "doubtful": doubtful, "lanes marked": int(region[2]), "lanes typed": typed}
             rows.append({**base, **{f"first: {k}": v for k, v in first.items()}, **{f"final: {k}": v for k, v in final.items()}})

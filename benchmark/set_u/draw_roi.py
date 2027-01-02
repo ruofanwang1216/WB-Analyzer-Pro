@@ -11,9 +11,13 @@ Straighten of v1.1.0 gives (its own code, frozen copy in _app_v1.1.0/), and the
 user may set another angle, as with Rotate > Custom.  Only the rotation of the
 application is used; nothing is detected or boxed.
 
-Saved per scan in rois/Uxx.json: the rotation, and one rectangle per marked
-row in pixel edges of the levelled picture as the application lays it out
-(x0, y0 = left / top edge, x1, y1 = right / bottom edge), whole pixels.
+Each row may have its own angle (two groups of lanes on one blot can be tilted
+differently): the angle on screen when a region is drawn is saved with it.
+
+Saved per scan in rois/Uxx.json: one rectangle per marked row with its
+rotation, in pixel edges of the picture levelled by that rotation as the
+application lays it out (x0, y0 = left / top edge, x1, y1 = right / bottom
+edge), whole pixels.
 
 Run:  python3 draw_roi.py            (set U)
       python3 draw_roi.py --practice (practice scans, not in set U)
@@ -27,11 +31,11 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QEvent, QRectF, Qt
-from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt
+from PySide6.QtGui import QAction, QColor, QFont, QImage, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDoubleSpinBox, QGraphicsItem, QGraphicsItemGroup, QGraphicsLineItem,
-    QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
+    QGraphicsPixmapItem, QGraphicsPolygonItem, QGraphicsRectItem, QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView,
     QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPushButton,
     QSlider, QSplitter, QVBoxLayout, QWidget,
 )
@@ -43,7 +47,7 @@ sys.path.insert(0, str(HERE / "_app_v1.1.0"))
 from core.auto_straighten import estimate_band_tilt, straightened_geometry  # noqa: E402
 from core.image_transform import GeometryTransform, apply_geometry_to_display  # noqa: E402
 
-TOOL_VERSION = "ROI 1.1 (2027-01-02)"
+TOOL_VERSION = "ROI 1.2 (2027-01-02)"
 FINER = 3  # the levelled picture is drawn on a grid this many times finer, as the application does
 
 
@@ -205,7 +209,11 @@ class Main(QMainWindow):
 
     def load(self, sid: str) -> dict:
         p = self.path(sid)
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        d = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        for q in d.get("rois", []):        # files of tool 1.1 had one angle per scan
+            q.setdefault("rotation", float(d.get("rotation", 0.0)))
+            q.setdefault("rotation_from", d.get("rotation_from", ""))
+        return d
 
     @staticmethod
     def complete(scan: dict, data: dict) -> bool:
@@ -265,10 +273,16 @@ class Main(QMainWindow):
                  "tool_version": TOOL_VERSION, "tool_sha256": self.tool_sha, "started": now(),
                  "last_saved": None, "rois": []}
             d.update(self.auto_angle())
+        elif "auto_rotation" not in d and d.get("auto_reliable", True):
+            for key, value in self.auto_angle().items():
+                if key not in ("rotation", "rotation_from"):
+                    d[key] = value
         self.data = d
         self.set_geometry()
         have = {r["row"] for r in d["rois"]}
         self.current_row = next((r["row"] for r in s["rows"] if r["row"] not in have), s["rows"][0]["row"])
+        self.angle_of_row()
+        self.set_geometry()
         self.title.setText(f"{s['ID']}  ·  {s['File']}" + (f"\nfolder: {s['Folder']}" if s.get("Folder") else ""))
         for w in (self.low, self.high, self.gamma, self.invert):
             w.blockSignals(True)
@@ -307,6 +321,7 @@ class Main(QMainWindow):
         out = {"auto_tilt": float(est.angle_deg), "auto_confidence": float(est.confidence), "auto_reliable": bool(est.reliable)}
         if est.reliable:
             out.update(rotation=float(straightened_geometry(GeometryTransform(), est.angle_deg).rotation), rotation_from="auto straighten")
+            out["auto_rotation"] = out["rotation"]
         else:
             out.update(rotation=0.0, rotation_from="none (auto straighten found no clear bands)")
         return out
@@ -318,7 +333,18 @@ class Main(QMainWindow):
         self.data["canvas_width"], self.data["canvas_height"] = int(self.canvas_w), int(self.canvas_h)
         self.angle.blockSignals(True); self.angle.setValue(self.geometry.rotation); self.angle.blockSignals(False)
         self.angle.setEnabled(not self.locked)
-        self.angle_note.setText(f"现在：{self.geometry.rotation:+.2f}°（{self.data.get('rotation_from', '')}）。改角度会清掉这张已画的 ROI。")
+        self.angle_note.setText(f"现在：{self.geometry.rotation:+.2f}°（{self.data.get('rotation_from', '')}）。每一排可以用不同的角度：角度跟着这一排的 ROI 一起保存。只有改「当前这一排」已画好的 ROI 的角度时，才需要重画这一排。")
+
+    def roi_of(self, row):
+        return next((q for q in self.data["rois"] if q["row"] == row), None)
+
+    def angle_of_row(self) -> bool:
+        """Show the picture at the angle the current row's region was drawn on."""
+        q = self.roi_of(self.current_row)
+        if q is None or abs(q["rotation"] - float(self.data.get("rotation", 0.0))) < 1e-9:
+            return False
+        self.data["rotation"], self.data["rotation_from"] = q["rotation"], q["rotation_from"]
+        return True
 
     def set_rotation(self, value: float, source: str):
         if self.locked or self.data is None:
@@ -327,12 +353,13 @@ class Main(QMainWindow):
         if abs(value - float(self.data.get("rotation", 0.0))) < 1e-9:
             self.set_geometry()
             return
-        if self.data["rois"] and QMessageBox.question(self, "改角度", "改角度会清掉这张已经画的 ROI，确定吗？") != QMessageBox.Yes:
+        if self.roi_of(self.current_row) and QMessageBox.question(
+                self, "改角度", f"第 {self.current_row} 排已经画了 ROI。改角度要重画这一排（其他排不受影响），确定吗？") != QMessageBox.Yes:
             self.set_geometry()
             return
         self.undo.append(json.dumps(self.data)); del self.undo[:-200]
-        self.data["rotation"], self.data["rotation_from"], self.data["rois"] = value, source, []
-        self.current_row = self.scans[self.cur]["rows"][0]["row"]
+        self.data["rotation"], self.data["rotation_from"] = value, source
+        self.data["rois"] = [q for q in self.data["rois"] if q["row"] != self.current_row]
         self.set_geometry()
         self.save(); self.redraw_image(); self.fit(); self.refresh_rows()
 
@@ -409,9 +436,14 @@ class Main(QMainWindow):
         for q in self.data["rois"]:
             col = QColor(COLOURS[(q["row"] - 1) % len(COLOURS)])
             pen = QPen(col, 2 if q["row"] == self.current_row else 1.2); pen.setCosmetic(True)
-            it = QGraphicsRectItem(QRectF(q["x0"], q["y0"], q["x1"] - q["x0"], q["y1"] - q["y0"]))
+            # a region drawn at another angle is shown where it lies in the picture as now turned
+            other = GeometryTransform(rotation=q["rotation"])
+            corners = np.array([[q["x0"], q["y0"]], [q["x1"], q["y0"]], [q["x1"], q["y1"]], [q["x0"], q["y1"]]], dtype=float)
+            corners = self.geometry.map_points_to_canvas(other.map_points_to_raw(corners, raw_w, raw_h), raw_w, raw_h)
+            it = QGraphicsPolygonItem(QPolygonF([QPointF(float(x), float(y)) for x, y in corners]))
             it.setPen(pen)
             self.scene.addItem(it)
+            q = dict(q, x0=float(corners[0, 0]), y0=float(corners[0, 1]))
             t = QGraphicsSimpleTextItem(str(q["row"]))
             t.setBrush(col); fnt = QFont(); fnt.setBold(True); fnt.setPointSize(11); t.setFont(fnt)
             t.setFlag(QGraphicsItem.ItemIgnoresTransformations)
@@ -429,7 +461,7 @@ class Main(QMainWindow):
             n = r["row"]
             q = have.get(n)
             txt = f"第 {n} 排（{len(r['points'])} 条 band）" + ("  [不确定]" if r.get("uncertain") else "") + \
-                  (f"   ✓ ROI {q['x1'] - q['x0']} × {q['y1'] - q['y0']} px" if q else "   还没画")
+                  (f"   ✓ ROI {q['x1'] - q['x0']} × {q['y1'] - q['y0']} px，{q['rotation']:+.2f}°" if q else "   还没画")
             it = QListWidgetItem(txt); it.setForeground(QColor(COLOURS[(n - 1) % len(COLOURS)]))
             it.setData(Qt.UserRole, n)
             self.row_box.addItem(it)
@@ -441,7 +473,10 @@ class Main(QMainWindow):
         it = self.row_box.item(i)
         if it is not None:
             self.current_row = it.data(Qt.UserRole)
-            self.refresh_rows(); self.draw_all()
+            if self.angle_of_row():
+                self.set_geometry(); self.redraw_image(); self.refresh_rows()
+            else:
+                self.set_geometry(); self.refresh_rows(); self.draw_all()
 
     def can_draw(self) -> bool:
         return not self.locked and self.data is not None and self.current_row is not None
@@ -459,7 +494,9 @@ class Main(QMainWindow):
             return
         self.undo.append(json.dumps(self.data)); del self.undo[:-200]
         self.data["rois"] = [q for q in self.data["rois"] if q["row"] != self.current_row]
-        self.data["rois"].append({"row": self.current_row, "x0": x0, "y0": y0, "x1": x1, "y1": y1, "t": now()})
+        self.data["rois"].append({"row": self.current_row, "x0": x0, "y0": y0, "x1": x1, "y1": y1,
+                                  "rotation": float(self.geometry.rotation), "rotation_from": self.data.get("rotation_from", ""),
+                                  "canvas_width": int(self.canvas_w), "canvas_height": int(self.canvas_h), "t": now()})
         have = {q["row"] for q in self.data["rois"]}
         rows = [r["row"] for r in self.scans[self.cur]["rows"]]
         later = [n for n in rows if n not in have and n > self.current_row] or [n for n in rows if n not in have]
