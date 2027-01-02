@@ -8,10 +8,10 @@ All versions are archived on Zenodo under one DOI, which opens the newest
 version: https://doi.org/10.5281/zenodo.24988537. The DOI of each single
 version is given under its heading.
 
-## 1.1.1 (not released yet)
+## 1.1.1 (2027-01-02)
 
-DOI of this version: not known yet; it is issued when the version is
-published.
+DOI of this version: https://doi.org/10.5281/zenodo.25908390. The date is
+the day of the release in UTC.
 
 ### Numbers are the same as in 1.1.0
 

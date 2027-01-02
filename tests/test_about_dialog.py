@@ -178,6 +178,7 @@ class CitationInOnePieceTests(unittest.TestCase):
     ARCHIVED = {
         "1.0.0": "10.5281/zenodo.24988538",
         "1.1.0": "10.5281/zenodo.25857443",
+        "1.1.1": "10.5281/zenodo.25908390",
     }
 
     def test_citation_names_the_version_and_one_doi(self) -> None:
