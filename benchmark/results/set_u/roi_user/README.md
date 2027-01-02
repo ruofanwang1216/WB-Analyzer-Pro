@@ -81,6 +81,17 @@ or representative sample of the scans.
   identical to those of the full run (kept beside the run output, not in the repository).
 - The first line of `roi_tables.md` still names `PLAN_ROI.md` and "one region per marked row" (a fixed
   title of `score_roi.py`); the rules of this run are `PLAN_ROI_USER.md`.
+- **Main figure changed after the result (author's decision, 2 January 2027, 15:21 Toronto).** The rule
+  committed before the run counts a mark as in a box within 2 px and gave 44 of 52 rows All boxed
+  (84.6%); the no-tolerance count, 49 of 52 (94.2%), was committed as a sensitivity. After the result
+  the 8 rows not All boxed were looked at: in 5 (U01 row 1, U24 row 3, U26 row 1, U34 row 2, UR03
+  row 7) every band has its own box and the only fault is a box edge within 2 px of a mark of the
+  neighbouring row; in U05 row 1 the three boxes agree with those the author obtained in the
+  application window, and her mark of band 3 lies 2.3 px outside its box. The author decided that the
+  manuscript gives the no-tolerance figure (mark inside the box) as the main figure. Nothing in this
+  folder is recomputed: both figures stand in `roi_tables.md`, and the 2 px rule remains the rule
+  that was set before the run. With no tolerance the rows not All boxed are U05 row 1, U16 row 1
+  and U40 row 1.
 - The manuscript will report this run only (decision of the author, 2 January 2027; see `../README.md`,
   Departures). The two earlier runs and the unselected result stay in this repository.
 
