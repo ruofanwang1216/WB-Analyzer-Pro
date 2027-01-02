@@ -290,7 +290,7 @@ def figure(table: pd.DataFrame, out: Path) -> None:
         axis.set_xticks(ticks, labels, fontsize=7)
         axis.set_title(subset, fontsize=10)
         axis.spines[["top", "right"]].set_visible(False)
-    axes[0].set_ylabel("|Δ lane ratio| vs unmoved (%)\n● median   △ 90th percentile (95% CI)")
+    axes[0].set_ylabel("|Δ lane ratio| vs unmoved (%)\n● median   △ 90th percentile (95% CI)\n(a value of 0 is drawn at 0.001)")
     fig.suptitle("Box-placement test, WB Analyzer Pro 1.1.0: A app dragged region, B app boxes edited, "
                  "C ImageJ lane rectangles, D ImageJ base-line ends (k = shift in px)", fontsize=9)
     fig.tight_layout()
