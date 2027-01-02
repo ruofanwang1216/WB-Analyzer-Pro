@@ -611,6 +611,7 @@ _ZH_CN: dict[str, str] = {
     "Released under the {license}.": "以 {license} 发布。",
     "Newer versions are listed on the Releases page. The app does not go online by itself; the button opens the page in your browser.": "新版本列在发布页面上。软件本身不会联网；点击按钮会在浏览器中打开该页面。",
     "Copy Citation": "复制引用信息",
+    "Copy": "复制",
     "Releases Page": "发布页面",
     "Citation copied.": "引用信息已复制。",
     "Apply": "应用",

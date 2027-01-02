@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QImage,
+    QKeySequence,
     QPageLayout,
     QPageSize,
     QPainter,
@@ -25,6 +26,8 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QMenu,
     QApplication,
     QCheckBox,
     QColorDialog,
@@ -101,7 +104,75 @@ def _index_to_group_label(index: int) -> str:
 class _ColumnTableWidget(QTableWidget):
     deleteRequested = Signal()
 
+    copy_label: Callable[[], str] = staticmethod(lambda: "Copy")
+
+    def _label_text(self, row: int, column: int) -> str:
+        """Text of a label cell; a row inside a merged cell reads the cell above."""
+        while row >= 0:
+            item = self.item(row, column)
+            if item is not None:
+                return item.text()
+            row -= 1
+        return ""
+
+    def selection_as_text(self) -> str:
+        """The selected cells as tab-separated lines, for a spreadsheet.
+
+        One cell gives its own text.  Several cells give a rectangle: the
+        values in full (not as the narrow column shows them), with the group
+        names above and the Replicate and Role labels on the left.
+        """
+        cells = {
+            (index.row(), index.column()) for index in self.selectedIndexes()
+            if not self.isRowHidden(index.row()) and not self.isColumnHidden(index.column())
+        }
+        if not cells:
+            return ""
+        if len(cells) == 1:
+            row, column = next(iter(cells))
+            return self._label_text(row, column)
+        rows = sorted({row for row, _ in cells})
+        columns = sorted({column for _, column in cells if column >= 2})
+        head = [0, 1] + columns
+
+        def header(column: int) -> str:
+            item = self.horizontalHeaderItem(column)
+            return item.text() if item is not None else ""
+
+        def cell(row: int, column: int) -> str:
+            if column < 2:
+                return self._label_text(row, column)
+            item = self.item(row, column)
+            return item.text() if item is not None and (row, column) in cells else ""
+
+        lines = ["\t".join(header(column) for column in head)]
+        lines += ["\t".join(cell(row, column) for column in head) for row in rows]
+        return "\n".join(line.replace("\r", " ") for line in lines)
+
+    def copy_selection(self) -> None:
+        text = self.selection_as_text()
+        if text:
+            QApplication.clipboard().setText(text)
+
+    def contextMenuEvent(self, event) -> None:
+        if self.state() == QAbstractItemView.State.EditingState:
+            super().contextMenuEvent(event)
+            return
+        index = self.indexAt(event.pos())
+        if index.isValid() and not self.selectionModel().isSelected(index):
+            self.setCurrentCell(index.row(), index.column())
+        menu = QMenu(self)
+        action = menu.addAction(self.copy_label())
+        action.setShortcut(QKeySequence.StandardKey.Copy)
+        action.setEnabled(bool(self.selectedIndexes()))
+        action.triggered.connect(self.copy_selection)
+        menu.exec(event.globalPos())
+
     def keyPressEvent(self, event) -> None:
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_selection()
+            event.accept()
+            return
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.deleteRequested.emit()
             event.accept()
@@ -2511,6 +2582,7 @@ class ColumnTableWindow(QMainWindow):
         total_cols = self._samples + 2  # Replicate label + sub-row label + sample columns
         table = _ColumnTableWidget(total_rows, total_cols, self)
         table.setObjectName("prism_table")
+        table.copy_label = lambda: tr("Copy", self._language)
         table.setAlternatingRowColors(False)
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(False)
