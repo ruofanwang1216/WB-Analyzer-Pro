@@ -429,6 +429,10 @@ class QuantSession:
         self._names: dict[tuple[str, int], str] = {}
         # Target protein → what it is divided by (a protein id or REFERENCE_NONE).
         self._references: dict[str, str] = {}
+        # Image → the role its band rows take while none was chosen for them:
+        # the blot that was the loading control of a densitometry saved under
+        # a name is the loading control of the next one (gui.main_window_saved).
+        self.role_hints: dict[str, str] = {}
         self.metric = METRIC_NET
         # How the background of every box is found (see core.measure).
         self.background_method = METHOD_PROFILE
@@ -539,6 +543,7 @@ class QuantSession:
         self._role_overrides.clear()
         self._names.clear()
         self._references.clear()
+        self.role_hints = {}
 
     def _drop_stale_keys(self, image_key: str, row_count: int) -> None:
         for store in (self._role_overrides, self._names):
@@ -561,6 +566,16 @@ class QuantSession:
                     images.setdefault(image_key, {"roles": {}, "names": {}})[label][
                         str(row_number)
                     ] = value
+        # A role a row has from its blot (``role_hints``) is a role it keeps.
+        for image_key, role in self.role_hints.items():
+            entry = self._images.get(image_key)
+            if entry is None or role not in ROLES:
+                continue
+            for row_number in range(1, len(entry.rows) + 1):
+                if (image_key, row_number) not in self._role_overrides:
+                    images.setdefault(image_key, {"roles": {}, "names": {}})["roles"][
+                        str(row_number)
+                    ] = role
         return {
             "metric": self.metric,
             "background_method": self.background_method,
@@ -654,6 +669,10 @@ class QuantSession:
             if reference == old_id:
                 self._references[target] = new_id
 
+    def import_references(self, references: dict[str, str]) -> None:
+        """Every "Divide by" as it was kept with a saved densitometry."""
+        self._references = {str(key): str(value) for key, value in (references or {}).items()}
+
     def set_reference(self, target: str, reference: str | None) -> None:
         """What a target protein is divided by.
 
@@ -724,6 +743,8 @@ class QuantSession:
                 if role is None and previous is not None and _side_by_side(previous, measurements):
                     # A second group of bands on the same line shows the same protein.
                     role = beside_role
+                if role is None and self.role_hints.get(entry.key) in ROLES:
+                    role = self.role_hints[entry.key]
                 if role is None:
                     role = ROLE_TARGET if targets <= loadings else ROLE_LOADING
                 previous = measurements

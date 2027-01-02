@@ -206,6 +206,13 @@ check that pairing in the data table before you report it.
 The data table holds every measured row and lane, however many there are.
 (Only a table typed by hand is limited, to 24 groups and 12 replicates.)
 
+To take the data table into Excel or Prism, select cells (click and drag, or
+**Cmd/Ctrl+A** for all) and press **Cmd/Ctrl+C**, or right-click and choose
+**Copy**. Several cells are copied with the group names above them and the
+Replicate and Role of each row, as tab-separated text that pastes into a
+sheet cell by cell; the values are copied in full, not as the table shortens
+them. One cell is copied alone.
+
 The value in the table and chart is the **band intensity** (the net volume):
 what stands above a baseline drawn under the band on its lane profile.
 
@@ -1298,6 +1305,42 @@ data: the methods text of the export says so when one was measured.
 Measurements are always taken from the unmodified image file. Contrast,
 rotation and flips change the display only.
 
+#### Several experiments on one blot: Save Densitometry
+
+One membrane often holds several experiments side by side, with the same
+proteins in each: nine lanes that are three treatments of three time points,
+on the target blot and on the loading blot. Boxes drawn one group after the
+other are replicates of one densitometry, so measure such a blot one experiment
+at a time:
+
+1. Box the lanes of the first experiment on the target blot and on the loading
+   blot. The Data table and the chart show it.
+2. Click **Save Densitometry** above the Data table and type a name (such as
+   the treatment, `24 h`). What is measured now is kept under that name: its
+   Data table, its chart and its boxes. The boxes are taken off the blots and
+   the Data table is empty again. The blots keep their roles: the loading blot
+   stays the loading control.
+3. Box the lanes of the next experiment, save it under its own name, and so on.
+
+The chooser beside **Save Densitometry** lists what was saved. Pick a name to
+put its boxes back on the blots, with its table and chart; changes made to it
+then are kept. **New (not saved)** goes back to what is measured and not saved
+yet. **Remove** takes the one shown off the list and leaves its boxes on the
+blots.
+
+Once a densitometry is saved, the export holds the saved ones alone: what is
+measured and not saved gets no sheet and no figure. Every saved densitometry has its own sheet in `densitometry_results.xlsx` and
+its own figure in `densitometry_figures/`, both named as it was saved, and its
+band rows are outlined in `uncropped_blots_labeled.pdf`. They are part of the
+experiment file. In Figure Layout, **Use Measured Bands** builds the
+figure from the one shown in Quantify & Plot: to make the figure of another,
+pick it in the list beside Save Densitometry first.
+
+Replicates of one experiment (the same samples run again) are measured as
+before: box them one after the other without saving in between. Nothing is
+measured differently: a saved densitometry holds the same boxes and the same
+numbers as one that is not saved.
+
 ### ② Figure Layout
 
 The figure is there when the workspace opens: it is built from the rows
@@ -1562,7 +1605,7 @@ measured with, because numbers can differ between versions (see
 [CHANGELOG.md](CHANGELOG.md)). The About window and every export name the
 version.
 
-> Wang, R. (2027). WB Analyzer Pro (v1.1.0). Zenodo.
+> Wang, R. (2027). WB Analyzer Pro (v1.1.1). Zenodo.
 > https://doi.org/10.5281/zenodo.24988537
 
 This DOI stands for all versions of the app and opens the newest one. Every

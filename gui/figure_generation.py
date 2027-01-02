@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetrics,
     QImage,
+    QKeySequence,
     QPageLayout,
     QPageSize,
     QPainter,
@@ -25,6 +26,8 @@ from PySide6.QtGui import (
     QTransform,
 )
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QMenu,
     QApplication,
     QCheckBox,
     QColorDialog,
@@ -101,7 +104,75 @@ def _index_to_group_label(index: int) -> str:
 class _ColumnTableWidget(QTableWidget):
     deleteRequested = Signal()
 
+    copy_label: Callable[[], str] = staticmethod(lambda: "Copy")
+
+    def _label_text(self, row: int, column: int) -> str:
+        """Text of a label cell; a row inside a merged cell reads the cell above."""
+        while row >= 0:
+            item = self.item(row, column)
+            if item is not None:
+                return item.text()
+            row -= 1
+        return ""
+
+    def selection_as_text(self) -> str:
+        """The selected cells as tab-separated lines, for a spreadsheet.
+
+        One cell gives its own text.  Several cells give a rectangle: the
+        values in full (not as the narrow column shows them), with the group
+        names above and the Replicate and Role labels on the left.
+        """
+        cells = {
+            (index.row(), index.column()) for index in self.selectedIndexes()
+            if not self.isRowHidden(index.row()) and not self.isColumnHidden(index.column())
+        }
+        if not cells:
+            return ""
+        if len(cells) == 1:
+            row, column = next(iter(cells))
+            return self._label_text(row, column)
+        rows = sorted({row for row, _ in cells})
+        columns = sorted({column for _, column in cells if column >= 2})
+        head = [0, 1] + columns
+
+        def header(column: int) -> str:
+            item = self.horizontalHeaderItem(column)
+            return item.text() if item is not None else ""
+
+        def cell(row: int, column: int) -> str:
+            if column < 2:
+                return self._label_text(row, column)
+            item = self.item(row, column)
+            return item.text() if item is not None and (row, column) in cells else ""
+
+        lines = ["\t".join(header(column) for column in head)]
+        lines += ["\t".join(cell(row, column) for column in head) for row in rows]
+        return "\n".join(line.replace("\r", " ") for line in lines)
+
+    def copy_selection(self) -> None:
+        text = self.selection_as_text()
+        if text:
+            QApplication.clipboard().setText(text)
+
+    def contextMenuEvent(self, event) -> None:
+        if self.state() == QAbstractItemView.State.EditingState:
+            super().contextMenuEvent(event)
+            return
+        index = self.indexAt(event.pos())
+        if index.isValid() and not self.selectionModel().isSelected(index):
+            self.setCurrentCell(index.row(), index.column())
+        menu = QMenu(self)
+        action = menu.addAction(self.copy_label())
+        action.setShortcut(QKeySequence.StandardKey.Copy)
+        action.setEnabled(bool(self.selectedIndexes()))
+        action.triggered.connect(self.copy_selection)
+        menu.exec(event.globalPos())
+
     def keyPressEvent(self, event) -> None:
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_selection()
+            event.accept()
+            return
         if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.deleteRequested.emit()
             event.accept()
@@ -2265,6 +2336,9 @@ class ColumnTableWindow(QMainWindow):
     proteinChanged = Signal(str)      # another target protein was picked (its id)
     referenceChanged = Signal(str, str)   # target protein id, protein id or REFERENCE_NONE
     errorKindChanged = Signal(str)    # sd, sem or ci95
+    saveDensitometryRequested = Signal()          # "Save Densitometry" was clicked
+    savedDensitometryChosen = Signal(int)         # place of a saved one; -1: the one not saved yet
+    removeSavedDensitometryRequested = Signal()
     _ROWS_PER_REPLICATE = 3
 
     def __init__(self, samples: int, replicates: int, parent=None) -> None:
@@ -2313,6 +2387,12 @@ class ColumnTableWindow(QMainWindow):
         self._proteins: list[tuple[str, str]] = []
         self._protein_id: str | None = None
         self._protein_combo: QComboBox | None = None
+        # The densitometries saved under a name (the window keeps them; see
+        # gui.main_window_saved) and which of them is shown: None, one not saved yet.
+        self._saved_names: list[str] = []
+        self._saved_shown: int | None = None
+        self._saved_combo: QComboBox | None = None
+        self._saved_remove_btn: QPushButton | None = None
         self._target_name = ""
         self._reference_name = ""
         self._divided = True          # False: the target is reported without dividing
@@ -2371,6 +2451,7 @@ class ColumnTableWindow(QMainWindow):
             translate_widget_tree(self._figure_preview_host, language, combo_items=False)
         self._refresh_table_language()
         self._sync_divide_by()
+        self._fill_saved_combo()
         combo = self._y_axis_combo
         if combo is not None and isValid(combo):
             for index in range(combo.count()):
@@ -2507,10 +2588,52 @@ class ColumnTableWindow(QMainWindow):
         self._negative_btn.clicked.connect(self._on_select_negative_control_clicked)
         root.addLayout(top_row)
 
+        # One membrane can hold several experiments: each is measured, saved
+        # under a name here, and opened again from the chooser.
+        saved_row = QHBoxLayout()
+        saved_row.setContentsMargins(0, 0, 0, 0)
+        saved_row.setSpacing(6)
+        save_btn = QPushButton("Save Densitometry")
+        save_btn.setObjectName("saveDensitometryButton")
+        save_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_btn.setToolTip(
+            "Keep what is measured now (Data table, chart and boxes) under a name and start "
+            "the next one empty: for a blot that holds several experiments. Replicates of "
+            "one experiment are measured without saving in between."
+        )
+        save_btn.clicked.connect(self.saveDensitometryRequested.emit)
+        saved_row.addWidget(save_btn)
+        saved_combo = QComboBox()
+        saved_combo.setObjectName("savedDensitometryCombo")
+        saved_combo.setStyleSheet(_VALUES_COMBO_STYLE)
+        saved_combo.setCursor(Qt.CursorShape.PointingHandCursor)
+        saved_combo.setToolTip(
+            "The saved densitometries. Pick one to put its boxes, its table and its chart "
+            "back. Every one of them is exported."
+        )
+        saved_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        saved_combo.setMinimumWidth(150)
+        saved_combo.activated.connect(self._on_saved_combo_activated)
+        saved_row.addWidget(saved_combo)
+        remove_btn = QPushButton("Remove")
+        remove_btn.setObjectName("removeSavedDensitometryButton")
+        remove_btn.setStyleSheet(_BTN_SECONDARY_STYLE)
+        remove_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove_btn.setToolTip("Take the saved densitometry shown now off this list.")
+        remove_btn.clicked.connect(self.removeSavedDensitometryRequested.emit)
+        saved_row.addWidget(remove_btn)
+        saved_row.addStretch(1)
+        root.addLayout(saved_row)
+        self._saved_combo = saved_combo
+        self._saved_remove_btn = remove_btn
+        self._fill_saved_combo()
+
         total_rows = self._replicates * self._ROWS_PER_REPLICATE
         total_cols = self._samples + 2  # Replicate label + sub-row label + sample columns
         table = _ColumnTableWidget(total_rows, total_cols, self)
         table.setObjectName("prism_table")
+        table.copy_label = lambda: tr("Copy", self._language)
         table.setAlternatingRowColors(False)
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(False)
@@ -3254,6 +3377,48 @@ class ColumnTableWindow(QMainWindow):
             self._auto_y_title = DEFAULT_Y_TITLE
         self._figure_style_history.clear()
         self._figure_style_last_snapshot = _clone_style_config(cfg)
+
+    def set_saved_densitometries(self, names: list[str], shown: int | None) -> None:
+        """The densitometries saved under a name, and the place of the one on screen (None: not saved)."""
+        self._saved_names = [str(name) for name in names]
+        self._saved_shown = shown if shown is not None and 0 <= shown < len(names) else None
+        self._fill_saved_combo()
+
+    def _fill_saved_combo(self) -> None:
+        combo, remove = self._saved_combo, self._saved_remove_btn
+        if combo is None or not isValid(combo):
+            return
+        combo.blockSignals(True)
+        combo.clear()
+        for place, name in enumerate(self._saved_names):
+            combo.addItem(name, place)
+        combo.addItem(tr("New (not saved)", self._language), -1)
+        combo.setCurrentIndex(max(0, combo.findData(-1 if self._saved_shown is None else self._saved_shown)))
+        combo.blockSignals(False)
+        # Nothing saved yet: only the button is there.
+        combo.setVisible(bool(self._saved_names))
+        if remove is not None and isValid(remove):
+            remove.setVisible(self._saved_shown is not None)
+
+    def _on_saved_combo_activated(self, index: int) -> None:
+        combo = self._saved_combo
+        if combo is None or index < 0:
+            return
+        place = int(combo.itemData(index))
+        QTimer.singleShot(0, self, lambda: self.savedDensitometryChosen.emit(place))
+
+    def set_group_names(self, names: list[str]) -> None:
+        """Name the groups as a saved densitometry had them (those the table has)."""
+        changed = False
+        for index, name in enumerate(names[: self._samples]):
+            name = str(name).strip()
+            if name and name != self._group_names[index]:
+                self._group_names[index] = name
+                changed = True
+        if changed:
+            self._refresh_header_visuals()
+            self.auto_generate_figure()
+            self.groupNamesChanged.emit()
 
     def _fill_protein_combo(self) -> None:
         combo = self._protein_combo

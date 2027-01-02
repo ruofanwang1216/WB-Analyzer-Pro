@@ -3,7 +3,7 @@ from config.paths import APP_FOLDER_NAME, app_data_dir
 APP_NAME = "WB Analyzer Pro"
 # Single source of truth for the version: pyinstaller.spec and the Windows
 # installer build both read it from here.
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 # Where the source code and the installers are published; written into the
 # methods text and the analysis record of every export.
 APP_URL = "https://github.com/ruofanwang1216/WB-Analyzer-Pro"
@@ -19,7 +19,7 @@ APP_LICENSE = "MIT License"
 # one version alone is issued only when that version is published, so a build
 # cannot hold its own (CHANGELOG.md lists them), and the DOI of one version is
 # never given for another, because their numbers can differ.
-CITED_VERSION = "1.1.0"
+CITED_VERSION = "1.1.1"
 CITED_YEAR = "2027"
 CITED_DOI = "10.5281/zenodo.24988537"
 CITATION = (
