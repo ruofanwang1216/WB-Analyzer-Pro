@@ -76,3 +76,11 @@ pictures were not looked at to write them (numbers from the scored tables only).
 - `batch_boxes.csv` (box coordinates by ID), `batch_summary.csv`, `run_log.txt`
 - Not in the repository (SSD `WB-paper/validation/test-set/set-U-run-v1.1.0/`): the app's full output with
   band intensities and figures, `pictures_for_scoring/`, `pictures_with_marks/`, original file names, the marks.
+
+## Departures
+
+- 2 January 2027, 12:50 (Toronto): `PLAN_ROI.md` and `PLAN_ROI_USER.md` say that all runs on set U are
+  reported side by side. As passed on by the project coordinator, Skye decided in the manuscript thread
+  that the paper will not show or mention the first two runs (whole image; regions made from the marks
+  by rule). The committed rules are not rewritten and the results of both runs stay in this repository
+  (`README.md`, `roi/`). The third run (regions drawn by the user) is run as planned.
