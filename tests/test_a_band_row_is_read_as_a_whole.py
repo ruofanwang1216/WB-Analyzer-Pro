@@ -75,6 +75,9 @@ def test_the_runs_of_a_band_row_do_not_go_by_the_region_that_was_dragged():
     rows, lane, run = seen[0]
     assert run["count"] == len(CENTRES)
     assert rows[0] <= BAND_Y <= rows[1]
+    # The middle column of the band of each lane, left to right.
+    assert len(run["middles"]) == len(CENTRES)
+    assert all(abs(middle - centre) <= 1.5 for middle, centre in zip(run["middles"], CENTRES))
     assert 28.0 <= lane <= 32.0
     # The region of the run: half a lane and some room beyond its outermost
     # bands, and the rows from the low above the bands to the low below them.
@@ -135,6 +138,32 @@ def test_the_lows_above_and_below_a_band_row():
 
 
 # ── In the window ────────────────────────────────────────────────────────────
+
+
+def boxes_at(*columns: tuple[float, float]) -> list[dict]:
+    """Frames as Detect Band gives them, one box each, in the (left, right) columns given."""
+    return [
+        {"bands": [{"band_rect": QRectF(left, 50.0, right - left, 12.0)}]} for left, right in columns
+    ]
+
+
+def test_boxes_a_lane_off_are_not_on_the_bands_of_their_run():
+    middles = [40.0, 71.0, 99.0, 131.0, 160.0, 192.0]
+    on_the_bands = QuantifyMixin._on_the_bands_of_the_run
+    own = [(26.0, 54.0), (57.0, 85.0), (85.0, 113.0), (117.0, 145.0), (146.0, 174.0), (178.0, 206.0)]
+    assert on_the_bands(boxes_at(*own), middles)
+    # The order in which the boxes come does not matter.
+    assert on_the_bands(boxes_at(*reversed(own)), middles)
+    # A box that only misses the middle of its own band (a faint band to one
+    # side of its lane) is on no other lane: the boxes are not a lane off.
+    beside = [own[0], (44.0, 70.0), *own[2:]]
+    assert on_the_bands(boxes_at(*beside), middles)
+    # The second band without a box, each box after it on the band of the
+    # lane before, and the last band with two: a lane off.
+    off = [own[0], own[2], own[3], own[4], (178.0, 192.0), (192.0, 206.0)]
+    assert not on_the_bands(boxes_at(*off), middles)
+    # One box for each lane of the run.
+    assert not on_the_bands(boxes_at(*own[:5]), middles)
 
 
 def as_placed(self, slot_index, pixels, placed, kept, roi):
@@ -234,6 +263,56 @@ class ABandRowIsReadAsAWholeFlowTests(FlowCase):
             some = self._drag(window, 3, 4)
         self.assertEqual(some, placed)
         self.assertLessEqual(some[0][0] + some[0][2], some[1][0] + 1.0)
+
+    def test_boxes_of_the_row_that_are_a_lane_off_do_not_take_the_place_of_the_placed_ones(self) -> None:
+        # On a real blot the row was read with two lanes more than it had (a
+        # dark patch at the edge of the membrane), and the eight boxes placed
+        # in the region of the row lay a lane off: the second band had no
+        # box, the last band had two, and they took the place of six boxes
+        # that had each been on its band.
+        window = self._open(band_row(), detect=False)
+        with patch.object(QuantifyMixin, "_read_with_its_row", as_placed):
+            placed = self._drag(window, 1, 8)
+        read, settled, row_was_read = lane_count.runs_of_the_row, QuantifyMixin._settled_on_the_row, []
+
+        def reading(*given, **how):
+            row_was_read.append(True)
+            return read(*given, **how)
+
+        def settling(self, *given):
+            found = settled(self, *given)
+            if row_was_read and len(found["frames"]) == len(CENTRES):
+                # As if the boxes of the row came a lane off: none on the
+                # second band, the last band split between two.
+                bands = sorted(
+                    (frame["bands"][0] for frame in found["frames"]),
+                    key=lambda band: band["band_rect"].left(),
+                )
+                rects = [QRectF(band["band_rect"]) for band in bands]
+                half = 0.5 * rects[-1].width()
+                moved = [
+                    rects[0], *rects[2:-1],
+                    rects[-1].adjusted(0.0, 0.0, -half, 0.0), rects[-1].adjusted(half, 0.0, 0.0, 0.0),
+                ]
+                for band, rect in zip(bands, moved):
+                    band["band_rect"] = rect
+            return found
+
+        def second_band_has_a_box(boxes) -> bool:
+            return any(x <= CENTRES[1] <= x + width for x, _y, width, _height, *_more in boxes)
+
+        with patch.object(lane_count, "runs_of_the_row", reading), \
+                patch.object(QuantifyMixin, "_settled_on_the_row", settling):
+            whole = self._drag(window, 1, 8)
+            # Without the check these boxes did take the place of the placed ones.
+            row_was_read.clear()
+            with patch.object(
+                QuantifyMixin, "_on_the_bands_of_the_run", staticmethod(lambda frames, middles: True),
+            ):
+                unchecked = self._drag(window, 1, 8)
+        self.assertEqual(whole, placed)
+        self.assertTrue(second_band_has_a_box(whole))
+        self.assertFalse(second_band_has_a_box(unchecked))
 
     def test_the_lane_count_that_was_typed_stays(self) -> None:
         window = self._open(band_row(), detect=False)

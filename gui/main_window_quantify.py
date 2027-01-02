@@ -1173,6 +1173,38 @@ class QuantifyMixin:
             placed = again
         return placed
 
+    @staticmethod
+    def _on_the_bands_of_the_run(frames: list[dict], middles: list[float]) -> bool:
+        """Whether the boxes placed on a run of lanes are on the bands of their own lanes.
+
+        The band row is read first (``lane_count.runs_of_the_row``: where its
+        bands are, and so how many lanes a run has), and the run is then boxed
+        with that lane count in a region of its own.  Detect Band places as
+        many boxes as it is told, evenly apart, and in a region that also
+        holds something that is no band of the row (a dark patch at the edge
+        of the membrane that was read as two more lanes, the haze above the
+        bands) the boxes can come to lie a lane off: one band without a box,
+        the boxes after it each on the band of the lane before, another band
+        with two.  Such boxes were not placed on the run that was read.
+
+        ``middles`` holds the middle column of the band of each lane of the
+        run.  The boxes, left to right, are the lanes, left to right: no box
+        may hold the middle of the band of another lane.  A box that only
+        misses the middle of its own band (a faint band that is wider than
+        its lane, or lies to one side of it) is not a lane off and passes.
+        """
+        rects = sorted(
+            (frame["bands"][0]["band_rect"] for frame in frames), key=lambda rect: rect.left(),
+        )
+        middles = sorted(middles)
+        if len(rects) != len(middles):
+            return False
+        return not any(
+            rect.left() <= middle < rect.right()
+            for lane, rect in enumerate(rects)
+            for other, middle in enumerate(middles) if other != lane
+        )
+
     def _read_with_its_row(
         self, slot_index: int, pixels, placed: dict, kept: list[dict], roi: QRectF,
     ) -> dict:
@@ -1207,8 +1239,9 @@ class QuantifyMixin:
         hold the middle of the band row (it was dragged through the bands or
         beside them: what it holds is the say of the user), where the row
         cannot be read,
-        where a run of it does not give one box for each of its lanes or
-        gives boxes cut off at an edge, where a box of the row inside the
+        where a run of it does not give one box for each of its lanes,
+        gives a box that lies on the band of another lane
+        (``_on_the_bands_of_the_run``), or gives boxes cut off at an edge, where a box of the row inside the
         region is on the band of no box that was placed, or of two, and
         where a box of the row would reach more than a column further into
         the box beside it than the placed boxes did (the row then shows one
@@ -1268,6 +1301,8 @@ class QuantifyMixin:
             if any(len(frame["bands"]) != 1 for frame in again["frames"]):
                 return placed
             if self._cut_off_at_an_edge(slot_index, again, others):
+                return placed
+            if not self._on_the_bands_of_the_run(again["frames"], run["middles"]):
                 return placed
             given += [
                 frame for frame in again["frames"]

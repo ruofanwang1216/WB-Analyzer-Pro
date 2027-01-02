@@ -634,10 +634,29 @@ only: nothing outside the box is counted. So:
   placed. All boxes stay as they were placed where the region does not hold
   the middle of the band row (it was dragged through the bands or beside
   them), where the row cannot be read, where a run does not give one box
-  for each of its lanes, where a box of the row lies on the band of no box
+  for each of its lanes, where the boxes of a run lie a lane off (below),
+  where a box of the row lies on the band of no box
   that was placed, or of two, and where a box of the row would reach more
   than a column further into the box beside it than the placed boxes did
-  (the row then shows one band where two lanes were boxed). Whole-image **Detect Band** does not take
+  (the row then shows one band where two lanes were boxed).
+  Boxes a lane off: the bands of a run are kept as the row was read (the
+  middle column of each), and the boxes placed on the run, left to right,
+  are its lanes, left to right. Where a box holds the middle of the band of
+  another lane, the boxes of that run are not used. This was seen on one
+  real scan: a dark patch at the left edge of the membrane was read as two
+  more lanes of the row, the eight boxes placed in the region of the row
+  left the second band without a box and gave the last band two, and six
+  of them took the place of six boxes that had each been on its band. A
+  box that only misses the middle of its own band (a faint band to one
+  side of its lane) is not a lane off, and such boxes are used as before.
+  Checked on the sample blots, the build before against this one: 60 band
+  rows dragged in 928 ways (whole, moved by up to 3 pixels at each side,
+  and the first and the last lanes of a row alone; **Lanes** counted and
+  typed), 3,280 boxes: no box and no value differs. That scan is one of
+  the held-out test scans (set U) and was not opened with this build: the
+  rule was made after its result with 1.1.0 was known, and was checked on
+  the boxes and band middles that 1.1.0 gives there, and in a test that
+  hands the row such boxes. Whole-image **Detect Band** does not take
   this step: the 234 boxes of the 24 sample blots are what they were, digit
   for digit. A drag takes 0.2 to 0.8 s longer (measured on four blots).
   Checked, the build before against this one. On the scan with a faint row
@@ -1281,7 +1300,14 @@ two can be compared on the same boxes. Nothing else is worked out from it.
   box and the reach of a baseline go a little by which other boxes are on
   the image. A region that reaches far under such a faint row (on that
   scan nine rows, with only three lanes dragged) holds two band rows, and
-  its boxes may land on the other one (one of 29 runs, as before). And a row dragged whole no longer
+  its boxes may land on the other one (one of 29 runs, as before). Where
+  the row is read with lanes that are no lanes (a dark patch at the edge of
+  the membrane beside the first band) and its boxes come a lane off, those
+  boxes are not used, but the row is not read better for it: such a row
+  reads what the dragged region alone gives, as before the row was read as
+  a whole, and can go by how it was dragged. And the check is only for
+  boxes a lane off: a box of the row that misses its own band without
+  holding another is still used. And a row dragged whole no longer
   reads in every case what it read in the build before, because it is now
   boxed in the region that the row gives and not in the one that was
   dragged: of 2,680 boxes of 660 regions dragged by hand on the 24

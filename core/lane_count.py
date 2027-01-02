@@ -510,12 +510,14 @@ def runs_of_the_row(
 
     Returns ``{"row", "lane", "runs"}``: ``row`` the (first, last) row of the
     band row, ``lane`` the width of a lane, and for each run that has a band
-    in ``columns`` ``{"left", "right", "top", "bottom", "count", "inside"}``:
-    the region of the run (its columns with ``SIDE_ROOM`` to spare, and the
-    rows from the low above its bands to the low below them,
+    in ``columns`` ``{"left", "right", "top", "bottom", "count", "inside",
+    "middles"}``: the region of the run (its columns with ``SIDE_ROOM`` to
+    spare, and the rows from the low above its bands to the low below them,
     ``_from_low_to_low``, with ``LOW_ROOM`` to spare), how many lanes it has,
-    and how many of them have their middle in ``columns``.  None where the
-    row could not be read or shows no band in ``columns``.
+    how many of them have their middle in ``columns``, and the middle column
+    of the band of each lane, left to right (the bands the run was read by:
+    boxes placed on the run belong on these).  None where the row could not
+    be read or shows no band in ``columns``.
     """
     gray = lad._to_float_gray(pixels)
     img_h, img_w = gray.shape
@@ -586,6 +588,7 @@ def runs_of_the_row(
             "top": float(max(0, above - LOW_ROOM)),
             "bottom": float(min(img_h, below + 1 + LOW_ROOM)),
             "count": len(run), "inside": inside,
+            "middles": [float(middle) for middle in run],
         })
     if not held:
         return None

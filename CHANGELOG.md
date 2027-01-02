@@ -8,6 +8,27 @@ All versions are archived on Zenodo under one DOI, which opens the newest
 version: https://doi.org/10.5281/zenodo.24988537. The DOI of each single
 version is given under its heading.
 
+## Not in a version yet (after 1.1.1)
+
+### Numbers can differ from 1.1.1 in one case, for a dragged region
+
+- **Detect Band** in a dragged region no longer uses boxes that lie a lane
+  off. Once the boxes of a region are placed, the band row they lie on is
+  read as a whole and boxed again (since 1.1.0). On one real scan a dark
+  patch at the left edge of the membrane was read as two more lanes of the
+  row, and the boxes placed in the region of the row left the second of six
+  bands without a box and gave the last band two; they took the place of
+  six boxes that had each been on its band. Where a box of the row holds
+  the middle of the band of another lane, the boxes stay as they were
+  placed. Only such a region gives other boxes, and so other band
+  intensities, than in 1.1.1. On the sample blots nothing changes: 60 band
+  rows dragged in 928 ways give the same 3,280 boxes and values, and
+  `batch_bands.csv` of the 24 blots (Detect Band on the whole image, which
+  does not take this step) is identical byte for byte. The scan on which
+  this was seen is one of the held-out test scans (set U): the rule was
+  made after its result with 1.1.0 was known, so a result on set U with a
+  later version is not a result on unseen scans.
+
 ## 1.1.1 (not released yet)
 
 DOI of this version: not known yet; it is issued when the version is
