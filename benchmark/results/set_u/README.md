@@ -7,6 +7,12 @@ scans (each checked by SHA-256 against its locked truth file; the 40 truth files
 Whole image, no region drawn, no box edited. The scans stayed on the SSD. The command ran once and
 finished (exit code 1 only says that not every scan was exported).
 
+**Read with `roi/README.md`.** Detect Band on the whole image is not the ordinary use of the application
+(Skye, 2 January 2027): it is meant for a blot with one clear band row on a clean background. A second run,
+one region dragged round each marked row, was added after this result: 66 of 93 rows All boxed (71.0%).
+The number below is the whole-image mode on blots with many close rows, not the accuracy of Detect Band
+in ordinary use.
+
 Truth (Skye, locked before the run): 99 band rows (6 flagged doubtful), 576 visible bands (534 in rows
 not flagged doubtful), 17 bands marked "not visible", 1 scan flagged "no measurable band". Truth is every
 band row Skye can recognise as bands, target or nonspecific.
