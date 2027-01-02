@@ -2,7 +2,7 @@
 
 For every region drawn with draw_roi.py (locked, not changed here) the user
 states the number of lanes she would type in Lanes for it, and may set a scan
-or a marked row aside with a reason chosen from a fixed list.  The tool shows
+or a marked row aside (a note may be added; no reason is asked for).  The tool shows
 the raw scan, her marks and her regions only: nothing from WB Analyzer Pro
 (no Detect Band, no box, no result of an earlier run).
 
@@ -28,18 +28,7 @@ from PySide6.QtWidgets import (
 import draw_roi
 from draw_roi import COLOURS, HERE, Main, marks_in, now, sha256
 
-TOOL_VERSION = "review 1.0 (2027-01-02)"
-# Reasons to set a scan or a row aside.  None of them is about how hard the bands are to box.
-REASONS = [
-    "",
-    "A 这张 blot 不会拿来做 densitometry（严重 smear / 膜破损 / 曝光不对）",
-    "B band 我自己也认不准（位置或有没有 band 不确定）",
-    "C 不是 band（marker / 污点 / 背景）",
-    "D 和另一张是同一张膜的重复曝光",
-    "E 其他（在备注里写清楚）",
-]
-
-
+TOOL_VERSION = "review 1.1 (2027-01-02)"
 class Review(Main):
     def __init__(self, practice: bool):
         self.review_dir = HERE / ("review_practice" if practice else "review")
@@ -67,12 +56,12 @@ class Review(Main):
         self.ok_btn = QPushButton("确认这个 ROI → 下一个  (Enter)")
         self.ok_btn.setStyleSheet("font-weight:bold; padding:8px"); self.ok_btn.clicked.connect(self.confirm); widgets.append(self.ok_btn)
         widgets.append(QLabel("<b>这一排</b>：要不要"))
-        self.row_use = QComboBox(); self.row_use.addItems(["要（留在测试里）"] + ["不用：" + r for r in REASONS[1:]])
+        self.row_use = QComboBox(); self.row_use.addItems(["要（留在测试里）", "不用"])
         self.row_use.currentIndexChanged.connect(self.row_use_changed); widgets.append(self.row_use)
         widgets.append(QLabel("<b>这张图</b>：要不要"))
-        self.scan_use = QComboBox(); self.scan_use.addItems(["要（留在测试里）"] + ["不用：" + r for r in REASONS[1:]])
+        self.scan_use = QComboBox(); self.scan_use.addItems(["要（留在测试里）", "不用"])
         self.scan_use.currentIndexChanged.connect(self.scan_use_changed); widgets.append(self.scan_use)
-        widgets.append(QLabel("备注（选 E 时必须写）"))
+        widgets.append(QLabel("备注（可不填）"))
         self.note_edit = QLineEdit(); self.note_edit.editingFinished.connect(self.note_changed); widgets.append(self.note_edit)
         for k, w in enumerate(widgets):
             rv.insertWidget(at + k, w)
@@ -208,7 +197,7 @@ class Review(Main):
             w.blockSignals(True); w.setValue(value); w.blockSignals(False)
         for box, entry in ((self.row_use, self.rev["rows"][str(v["row"])]), (self.scan_use, self.rev["scan"])):
             box.blockSignals(True)
-            box.setCurrentIndex(0 if entry["use"] else max(1, REASONS.index(entry["reason"]) if entry["reason"] in REASONS else 5))
+            box.setCurrentIndex(0 if entry["use"] else 1)
             box.blockSignals(False)
         self.note_edit.setText(self.rev["scan"].get("note", ""))
         for w in (self.lanes, self.ok_btn, self.row_use, self.scan_use, self.note_edit):
@@ -268,13 +257,13 @@ class Review(Main):
         if self.review_locked or self.piece is None:
             return
         row = str(self.rev["regions"][self.piece]["row"])
-        self.rev["rows"][row] = {"use": index == 0, "reason": REASONS[index]}
+        self.rev["rows"][row] = {"use": index == 0, "reason": ""}
         self.rsave(); self.refresh_rows()
 
     def scan_use_changed(self, index: int):
         if self.review_locked or self.rev is None:
             return
-        self.rev["scan"].update(use=index == 0, reason=REASONS[index])
+        self.rev["scan"].update(use=index == 0, reason="")
         self.rsave(); self.refresh_rows()
 
     def note_changed(self):
@@ -293,11 +282,6 @@ class Review(Main):
         left = [f"{r['id']}（{len(self.needed(r))} 个 ROI）" for r in revs if self.needed(r)]
         if left:
             QMessageBox.information(self, "还不能锁定", "这些图还有 ROI 没确认 lane 数：\n" + "、".join(left))
-            return
-        no_note = [r["id"] for r in revs if not r["scan"].get("note") and
-                   (r["scan"]["reason"].startswith("E") or any(v["reason"].startswith("E") for v in r["rows"].values()))]
-        if no_note:
-            QMessageBox.information(self, "还不能锁定", "这些图选了「E 其他」，请在备注里写清楚原因：\n" + "、".join(no_note))
             return
         out_scans = sum(not r["scan"]["use"] for r in revs)
         out_rows = sum(not v["use"] for r in revs if r["scan"]["use"] for v in r["rows"].values())
